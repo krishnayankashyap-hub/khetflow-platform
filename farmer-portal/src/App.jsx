@@ -1,10 +1,9 @@
 import { BrowserRouter, Routes, Route, useNavigate, Navigate } from 'react-router-dom';
-import { useState, useEffect, useRef, createContext, useContext } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback, createContext, useContext } from 'react';
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged, signOut } from 'firebase/auth';
 import { doc, setDoc, getDoc, collection, getDocs, addDoc, deleteDoc, updateDoc, query, where, serverTimestamp, onSnapshot, orderBy, increment } from 'firebase/firestore';
 import { auth, db } from './firebase/config';
 import QRCode from 'react-qr-code';
-import { Html5QrcodeScanner } from 'html5-qrcode';
 import { 
   Leaf, Package, ShoppingBag, Clock, LogOut, Plus, Trash2, X, Download, 
   QrCode, ChevronRight, UploadCloud, TrendingUp, MapPin, Phone, User, 
@@ -27,12 +26,528 @@ const LANGUAGES = [
 ];
 
 const TRANSLATIONS = {
-  en: { heroSubtitle: 'Turn "Imperfect" Produce into Perfect Profit', heroDesc: 'Sell Grade B & C produce that would otherwise go to waste. Zero waste, better income, happy planet.', startSelling: 'Start Selling Now', betterPrices: 'Better Prices', zeroWaste: 'Zero Waste', happyBuyers: 'Happy Buyers', welcomeBack: 'Welcome back KhetFlow Farmer 🌱', joinKhetFlow: 'Join KhetFlow Farmer ', loginDesc: 'Login with your Email or Mobile Number', regDesc: 'Register your details to start earning', yourName: 'Your Name', farmName: 'Farm Name', email: 'Email Address', identifier: 'Email or Mobile Number', password: 'Password / PIN', phone: 'Mobile Number', location: 'Farm Location', login: 'Login', createAccount: 'Create Account', dontHaveAcc: "Don't have an account?", alreadyHaveAcc: "Already have an account?", createFarmerAcc: 'Create Farmer Account', loginHere: 'Login Here', listings: 'My Produce', orders: 'Orders', payments: 'Earnings', active: 'Active', earned: 'Earned', pending: 'Pending', yourHarvest: 'Your Harvest', addProduct: 'Add Product', addNewListing: 'Add New Produce', prodName: 'Product Name', qty: 'Quantity (kg)', price: 'Price / kg (₹)', grade: 'Grade', desc: 'Description', publish: 'Publish Listing', noListings: 'No produce listed yet', createFirst: 'Add your first harvest', receivedOrders: 'Received Orders', paymentHistory: 'Payment History', farmerDash: 'Farmer Dashboard', aiScan: 'AI Magic Scan', scanProduce: 'Scan Produce', khetScore: 'Khet Score', creditHistory: 'Credit History', loanEligible: 'Loan Eligibility', scoreGood: 'Good', scoreLow: 'Needs Improv.', scoreExcellent: 'Excellent', buildScore: 'Sell more to improve score', transport: 'Transport Pooling', shareTruck: 'Share a Truck', availablePools: 'Available Trucks', joinPool: 'Join Pool', capacityLeft: 'Capacity Left', mandiRates: 'Market Rates', mandi: 'Mandi', searchCrop: 'Search crop...', priceTrend: 'Price Trend' },
-  hi: { heroSubtitle: 'अपूर्ण उपज को सही मुनाफे में बदलें', heroDesc: 'ग्रेड बी और सी उपज बेचें जो अन्यथा बर्बाद हो जाती। शून्य अपशिष्ट, बेहतर आय, खुशहाल ग्रह।', startSelling: 'अब बेचना शुरू करें', betterPrices: 'बेहतर कीमतें', zeroWaste: 'शून्य अपशिष्ट', happyBuyers: 'खुश खरीदार', welcomeBack: 'वापसी पर स्वागत है खेतफ्लो किसान 🌱', joinKhetFlow: 'खेतफ्लो किसान से जुड़ें ', loginDesc: 'अपने ईमेल या मोबाइल नंबर से लॉगिन करें', regDesc: 'कमाई शुरू करने के लिए अपना विवरण पंजीकृत करें', yourName: 'आपका नाम', farmName: 'खेत का नाम', email: 'ईमेल पता', identifier: 'ईमेल या मोबाइल नंबर', password: 'पासवर्ड / पिन', phone: 'मोबाइल नंबर', location: 'खेत का स्थान', login: 'लॉगिन', createAccount: 'खाता बनाएं', dontHaveAcc: "खाता नहीं है?", alreadyHaveAcc: "पहले से खाता है?", createFarmerAcc: 'किसान खाता बनाएं', loginHere: 'यहाँ लॉगिन करें', listings: 'मेरी उपज', orders: 'ऑर्डर', payments: 'कमाई', active: 'सक्रिय', earned: 'कमाई', pending: 'लंबित', yourHarvest: 'आपकी फसल', addProduct: 'उत्पाद जोड़ें', addNewListing: 'नई उपज जोड़ें', prodName: 'उत्पाद का नाम', qty: 'मात्रा (किग्रा)', price: 'कीमत / किग्रा (₹)', grade: 'ग्रेड', desc: 'विवरण', publish: 'लिस्टिंग प्रकाशित करें', noListings: 'अभी कोई उपज नहीं', createFirst: 'पहली फसल जोड़ें', receivedOrders: 'प्राप्त ऑर्डर', paymentHistory: 'भुगतान इतिहास', farmerDash: 'किसान डैशबोर्ड', aiScan: 'AI मैजिक स्कैन', scanProduce: 'फसल स्कैन करें', khetScore: 'खेत स्कोर', creditHistory: 'क्रेडिट इतिहास', loanEligible: 'ऋण पात्रता', scoreGood: 'अच्छा', scoreLow: 'सुधार की आवश्यकता', scoreExcellent: 'बहुत बढ़िया', buildScore: 'स्कोर बढ़ाने के लिए अधिक बेचें', transport: 'परिवहन', shareTruck: 'ट्रक साझा करें', availablePools: 'उपलब्ध ट्रक', joinPool: 'शामिल हों', capacityLeft: 'बची हुई क्षमता', mandiRates: 'बाज़ार भाव', mandi: 'मंडी', searchCrop: 'फसल खोजें...', priceTrend: 'कीमत रुझान' },
-  as: { heroSubtitle: 'অসম্পূৰ্ণ উৎপাদনক সঠিক লাভলৈ পৰিৱৰ্তন কৰক', heroDesc: 'গ্ৰেড বি আৰু চি সামগ্ৰী বিক্ৰী কৰক যি নহলে নষ্ট হৈ যাব। শূন্য আৱৰ্জনা, উন্নত আয়।', startSelling: 'এতিয়াই বিক্ৰী আৰম্ভ কৰক', betterPrices: 'উন্নত দাম', zeroWaste: 'শূন্য আৱৰ্জনা', happyBuyers: 'সুখী ক্ৰেতা', welcomeBack: 'স্বাগতম KhetFlow কৃষক 🌱', joinKhetFlow: 'KhetFlow ত যোগদান কৰক ', loginDesc: 'আপোনাৰ ইমেইল বা ম’বাইল নম্বৰেৰে লগ ইন কৰক', regDesc: 'উপাৰ্জন আৰম্ভ কৰিবলৈ পঞ্জীয়ন কৰক', yourName: 'আপোনাৰ নাম', farmName: 'খেতিৰ নাম', email: 'ইমেইল ঠিকনা', identifier: 'ইমেইল বা ম’বাইল নম্বৰ', password: 'পাছৱৰ্ড', phone: 'ম’বাইল নম্বৰ', location: 'খেতিৰ স্থান', login: 'লগ ইন', createAccount: 'একাউণ্ট সৃষ্টি কৰক', dontHaveAcc: "একাউণ্ট নাই নেকি?", alreadyHaveAcc: "ইতিমধ্যে একাউণ্ট আছে?", createFarmerAcc: 'কৃষকৰ একাউণ্ট খোলক', loginHere: 'ইয়াত লগ ইন কৰক', listings: 'মোৰ শস্য', orders: 'অৰ্ডাৰ', payments: 'উপাৰ্জন', active: 'সক্ৰিয়', earned: 'উপাৰ্জন', pending: 'বাকী', yourHarvest: 'আপোনাৰ ফচল', addProduct: 'সামগ্ৰী যোগ কৰক', addNewListing: 'নতুন শস্য যোগ কৰক', prodName: 'সামগ্ৰীৰ নাম', qty: 'পৰিমাণ (কেজি)', price: 'দাম / কেজি (₹)', grade: 'গ্ৰেড', desc: 'বিৱৰণ', publish: 'প্ৰকাশ কৰক', noListings: 'কোনো তালিকা নাই', createFirst: 'প্ৰথম তালিকা সৃষ্টি কৰক', receivedOrders: 'প্ৰাপ্ত অৰ্ডাৰ', paymentHistory: 'পেমেন্টৰ ইতিহাস', farmerDash: 'কৃষক ডেশ্ববৰ্ড', aiScan: 'AI স্কেন', scanProduce: 'সামগ্ৰী স্কেন কৰক', khetScore: 'খেত স্কোৰ', creditHistory: 'ক্ৰেডিট ইতিহাস', loanEligible: 'ঋণৰ যোগ্যতা', scoreGood: 'ভাল', scoreLow: 'উন্নতিৰ প্ৰয়োজন', scoreExcellent: 'অতি উত্তম', buildScore: 'স্কোৰ বঢ়াবলৈ অধিক বিক্ৰী কৰক', transport: 'পৰিবহণ', shareTruck: 'ট্ৰাক ভাগ কৰক', availablePools: 'উপলব্ধ ট্ৰাক', joinPool: 'যোগদান কৰক', capacityLeft: 'বাকী থকা ক্ষমতা', mandiRates: 'বজাৰৰ দৰ', mandi: 'মাণ্ডি', searchCrop: 'শস্য বিচাৰক...', priceTrend: 'দৰৰ প্ৰৱণতা' },
-  pa: { heroSubtitle: 'ਅਧੂਰੀ ਉਪਜ ਨੂੰ ਪੂਰੇ ਮੁਨਾਫੇ ਵਿੱਚ ਬਦਲੋ', heroDesc: 'ਗ੍ਰੇਡ ਬੀ ਅਤੇ ਸੀ ਉਪਜ ਵੇਚੋ ਜੋ ਨਹੀਂ ਤਾਂ ਵਿਅਰਥ ਜਾਵੇਗੀ। ਜ਼ੀਰੋ ਵੇਸਟ, ਬਿਹਤਰ ਆਮਦਨ।', startSelling: 'ਹੁਣੇ ਵੇਚਣਾ ਸ਼ੁਰੂ ਕਰੋ', betterPrices: 'ਵਧੀਆ ਕੀਮਤਾਂ', zeroWaste: 'ਜ਼ੀਰੋ ਵੇਸਟ', happyBuyers: 'ਖੁਸ਼ ਖਰੀਦਦਾਰ', welcomeBack: 'ਜੀ ਆਇਆਂ ਨੂੰ ਖੇਤਫਲੋ ਕਿਸਾਨ 🌱', joinKhetFlow: 'ਖੇਤਫਲੋ ਨਾਲ ਜੁੜੋ ', loginDesc: 'ਆਪਣੇ ਈਮੇਲ ਜਾਂ ਮੋਬਾਈਲ ਨੰਬਰ ਨਾਲ ਲੌਗਇਨ ਕਰੋ', regDesc: 'ਕਮਾਈ ਸ਼ੁਰੂ ਕਰਨ ਲਈ ਰਜਿਸਟਰ ਕਰੋ', yourName: 'ਤੁਹਾਡਾ ਨਾਮ', farmName: 'ਖੇਤ ਦਾ ਨਾਮ', email: 'ਈਮੇਲ ਪਤਾ', identifier: 'ਈਮੇਲ ਜਾਂ ਮੋਬਾਈਲ ਨੰਬਰ', password: 'ਪਾਸਵਰਡ', phone: 'ਮੋਬਾਈਲ ਨੰਬਰ', location: 'ਖੇਤ ਦਾ ਟਿਕਾਣਾ', login: 'ਲੌਗਇਨ', createAccount: 'ਖਾਤਾ ਬਣਾਓ', dontHaveAcc: "ਕੀ ਖਾਤਾ ਨਹੀਂ ਹੈ?", alreadyHaveAcc: "ਪਹਿਲਾਂ ਹੀ ਖਾਤਾ ਹੈ?", createFarmerAcc: 'ਕਿਸਾਨ ਖਾਤਾ ਬਣਾਓ', loginHere: 'ਇੱਥੇ ਲੌਗਇਨ ਕਰੋ', listings: 'ਮੇਰੀ ਉਪਜ', orders: 'ਆਰਡਰ', payments: 'ਕਮਾਈ', active: 'ਸਰਗਰਮ', earned: 'ਕਮਾਈ', pending: 'ਬਕਾਇਆ', yourHarvest: 'ਤੁਹਾਡੀ ਫਸਲ', addProduct: 'ਉਤਪਾਦ ਸ਼ਾਮਲ ਕਰੋ', addNewListing: 'ਨਵੀਂ ਉਪਜ ਸ਼ਾਮਲ ਕਰੋ', prodName: 'ਉਤਪਾਦ ਦਾ ਨਾਮ', qty: 'ਮਾਤਰਾ (ਕਿਲੋ)', price: 'ਕੀਮਤ / ਕਿਲੋ (₹)', grade: 'ਗ੍ਰੇਡ', desc: 'ਵੇਰਵਾ', publish: 'ਸੂਚੀ ਪ੍ਰਕਾਸ਼ਿਤ ਕਰੋ', noListings: 'ਅਜੇ ਕੋਈ ਸੂਚੀ ਨਹੀਂ', createFirst: 'ਪਹਿਲੀ ਸੂਚੀ ਬਣਾਓ', receivedOrders: 'ਪ੍ਰਾਪਤ ਆਰਡਰ', paymentHistory: 'ਭੁਗਤਾਨ ਇਤਿਹਾਸ', farmerDash: 'ਕਿਸਾਨ ਡੈਸ਼ਬੋਰਡ', aiScan: 'AI ਸਕੈਨ', scanProduce: 'ਉਪਜ ਸਕੈਨ ਕਰੋ', khetScore: 'ਖੇਤ ਸਕੋਰ', creditHistory: 'ਕ੍ਰੈਡਿਟ ਇਤਿਹਾਸ', loanEligible: 'ਕਰਜ਼ਾ ਯੋਗਤਾ', scoreGood: 'ਵਧੀਆ', scoreLow: 'ਸੁਧਾਰ ਦੀ ਲੋੜ', scoreExcellent: 'ਬਹੁਤ ਵਧੀਆ', buildScore: 'ਸਕੋਰ ਵਧਾਉਣ ਲਈ ਹੋਰ ਵੇਚੋ', transport: 'ਆਵਾਜਾਈ', shareTruck: 'ਟਰੱਕ ਸਾਂਝਾ ਕਰੋ', availablePools: 'ਉਪਲਬਧ ਟਰੱਕ', joinPool: 'ਸ਼ਾਮਲ ਹੋਵੋ', capacityLeft: 'ਬਾਕੀ ਸਮਰੱਥਾ', mandiRates: 'ਮੰਡੀ ਦੇ ਭਾਅ', mandi: 'ਮੰਡੀ', searchCrop: 'ਫਸਲ ਖੋਜੋ...', priceTrend: 'ਕੀਮਤ ਦਾ ਰੁਝਾਨ' },
-  ur: { heroSubtitle: 'نامکمل پیداوار کو مکمل منافع میں بدلیں', heroDesc: 'گریڈ بی اور سی کی پیداوار بیچیں جو ورنہ ضائع ہو جاتی۔ صفر فضلہ، بہتر آمدنی۔', startSelling: 'اب بیچنا شروع کریں', betterPrices: 'بہتر قیمتیں', zeroWaste: 'صفر فضلہ', happyBuyers: 'خوش خریدار', welcomeBack: 'خوش آمدید کھیت فلو کسان 🌱', joinKhetFlow: 'کھیت فلو میں شامل ہوں ', loginDesc: 'اپنے ای میل یا موبائل نمبر کے ساتھ لاگ ان کریں', regDesc: 'کمانا شروع کرنے کے لیے رجسٹر کریں', yourName: 'آپ کا نام', farmName: 'کھیت کا نام', email: 'ای میل پتہ', identifier: 'ای میل یا موبائل نمبر', password: 'پاس ورڈ', phone: 'موبائل نمبر', location: 'کھیت کا مقام', login: 'لاگ ان', createAccount: 'اکاؤنٹ بنائیں', dontHaveAcc: "اکاؤنٹ نہیں ہے؟", alreadyHaveAcc: "پہلے سے اکاؤنٹ ہے؟", createFarmerAcc: 'کسان اکاؤنٹ بنائیں', loginHere: 'یہاں لاگ ان کریں', listings: 'میری پیداوار', orders: 'آرڈرز', payments: 'آمدنی', active: 'فعال', earned: 'کمایا', pending: 'زیر التوا', yourHarvest: 'آپ کی فصل', addProduct: 'پروڈکٹ شامل کریں', addNewListing: 'نئی پیداوار شامل کریں', prodName: 'پروڈکٹ کا نام', qty: 'مقدار (کلوگرام)', price: 'قیمت / کلوگرام (₹)', grade: 'گریڈ', desc: 'تفصیل', publish: 'فہرست شائع کریں', noListings: 'ابھی کوئی فہرست نہیں', createFirst: 'پہلی فہرست بنائیں', receivedOrders: 'موصولہ آرڈرز', paymentHistory: 'ادائیگی کی تاریخ', farmerDash: 'کسان ڈیش بورڈ', aiScan: 'AI اسکین', scanProduce: 'پیداوار اسکین کریں', khetScore: 'کھیت اسکور', creditHistory: 'کریڈٹ ہسٹری', loanEligible: 'قرض کی اہلیت', scoreGood: 'اچھا', scoreLow: 'بہتری کی ضرورت', scoreExcellent: 'بہترین', buildScore: 'اسکور بڑھانے کے لیے مزید بیچیں', transport: 'نقل و حمل', shareTruck: 'ٹرک شیئر کریں', availablePools: 'دستیاب ٹرک', joinPool: 'شامل ہوں', capacityLeft: 'باقی گنجائش', mandiRates: 'منڈی کے نرخ', mandi: 'منڈی', searchCrop: 'فصل تلاش کریں...', priceTrend: 'قیمت کا رجحان' },
-  hr: { heroSubtitle: 'हल्की फसल का भी बढ़िया मुनाफा कमाओ', heroDesc: 'B और C ग्रेड की फसल बेचो जो वैसे ही खराब हो जावे थी। ना बर्बादी, ज्यादा कमाई, खुशहाली।', startSelling: 'इब बेचना शुरू करो', betterPrices: 'बढ़िया भाव', zeroWaste: 'ना होवे बर्बादी', happyBuyers: 'राजी गाहक', welcomeBack: 'राम राम जी खेतफ्लो किसान 🌱', joinKhetFlow: 'खेतफ्लो तै जुड़ो ', loginDesc: 'अपने ईमेल या मोबाइल नंबर तै लॉगिन करो', regDesc: 'कमाई शुरू करण खातिर रजिस्टर करो', yourName: 'थारा नाम', farmName: 'खेत का नाम', email: 'ईमेल', identifier: 'ईमेल या मोबाइल नंबर', password: 'पासवर्ड / पिन', phone: 'मोबाइल नंबर', location: 'खेत कित्त सै', login: 'लॉगिन', createAccount: 'खाता बणाओ', dontHaveAcc: "खाता कोनी के?", alreadyHaveAcc: "पहलां ई खाता सै?", createFarmerAcc: 'जमींदार खाता बणाओ', loginHere: 'उरे लॉगिन करो', listings: 'मेरी फसल', orders: 'ऑर्डर', payments: 'कमाई', active: 'चालू', earned: 'कमाई', pending: 'रुक रया', yourHarvest: 'थारी फसल', addProduct: 'फसल जोड़ो', addNewListing: 'नई फसल चढ़ाओ', prodName: 'फसल का नाम', qty: 'वजन (किलो)', price: 'भाव / किलो (₹)', grade: 'ग्रेड', desc: 'ब्यौरा', publish: 'लिस्टिंग लगाओ', noListings: 'इब तक कोई फसल कोनी', createFirst: 'पहली फसल चढ़ाओ', receivedOrders: 'आये होये ऑर्डर', paymentHistory: 'लेन-देन का हिसाब', farmerDash: 'जमींदार डैशबोर्ड', aiScan: 'AI स्कैन', scanProduce: 'फसल देखो', khetScore: 'खेत स्कोर', creditHistory: 'उधारी खाता', loanEligible: 'लोन मिल सकै', scoreGood: 'बढ़िया', scoreLow: 'हल्का सै', scoreExcellent: 'कती ए जहर', buildScore: 'स्कोर बढ़ावण खातिर और बेचो', transport: 'ढुलाई', shareTruck: 'ट्रक साझा करो', availablePools: 'चालू ट्रक', joinPool: 'मिल के चलो', capacityLeft: 'जगह बची सै', mandiRates: 'मंडी का भाव', mandi: 'मंडी', searchCrop: 'फसल ढूंढो...', priceTrend: 'भाव का हाल' }
+  en: {
+    heroSubtitle: 'Turn "Imperfect" Produce into Perfect Profit',
+    heroDesc: 'Sell Grade B & C produce that would otherwise go to waste. Zero waste, better income, happy planet.',
+    startSelling: 'Start Selling Now',
+    betterPrices: 'Better Prices',
+    zeroWaste: 'Zero Waste',
+    happyBuyers: 'Happy Buyers',
+    brandDesc: 'Sell Grade B & C produce directly to commercial kitchens. Zero waste, transparent pricing, instant digital credit.',
+    statIncome: 'FARMER INCOME',
+    statZeroWaste: 'ZERO WASTE',
+    statBuyers: 'HORECA BUYERS',
+    welcomeBack: 'Welcome Back',
+    joinKhetFlow: 'Create Account',
+    loginDesc: 'Enter your details to access the marketplace',
+    regDesc: 'Register your farm details to start earning',
+    yourName: 'Your Name',
+    farmName: 'Farm Name',
+    email: 'Email Address',
+    identifier: 'Email or Mobile Number',
+    identifierPlaceholder: 'Email or 10-digit mobile',
+    namePlaceholder: 'Ramesh Saikia',
+    farmPlaceholder: 'Green Valley Farms',
+    locationPlaceholder: 'City, District, State',
+    phonePlaceholder: '10-digit mobile number',
+    optionalPhone: 'Contact Mobile (For Rider Pickup)',
+    password: 'Password / PIN',
+    phone: 'Mobile Number',
+    location: 'Farm Location',
+    login: 'Login Securely',
+    createAccount: 'Create Account',
+    dontHaveAcc: 'New to KhetFlow?',
+    alreadyHaveAcc: 'Already have an account?',
+    createFarmerAcc: 'Create an account',
+    loginHere: 'Log in here',
+    ownTransport: 'I have my own transport vehicle',
+    vehicleType: 'Vehicle Type',
+    selectVehicle: 'Select vehicle',
+    vehiclePlate: 'Vehicle Plate No.',
+    vehiclePlatePlaceholder: 'e.g. AS-01-AB-1234',
+    learnMore: 'How KhetFlow Works',
+    invalidIdentifier: 'Please enter a valid 10-digit mobile number or email.',
+    invalidCreds: 'Incorrect mobile/email or password.',
+    alreadyRegistered: 'This account is already registered.',
+    missingTransportDetails: 'Please select your vehicle type and enter its license plate number.',
+    listings: 'My Produce',
+    orders: 'Orders',
+    payments: 'Earnings',
+    active: 'Active',
+    earned: 'Earned',
+    pending: 'Pending',
+    yourHarvest: 'Your Harvest',
+    addProduct: 'Add Product',
+    addNewListing: 'Add New Produce',
+    prodName: 'Product Name',
+    qty: 'Quantity (kg)',
+    price: 'Price / kg (₹)',
+    grade: 'Grade',
+    desc: 'Description',
+    publish: 'Publish Listing',
+    noListings: 'No produce listed yet',
+    createFirst: 'Add your first harvest',
+    receivedOrders: 'Received Orders',
+    paymentHistory: 'Payment History',
+    farmerDash: 'Farmer Dashboard',
+    aiScan: 'AI Magic Scan',
+    scanProduce: 'Scan Produce',
+    khetScore: 'Khet Score',
+    creditHistory: 'Credit History',
+    loanEligible: 'Loan Eligibility',
+    scoreGood: 'Good',
+    scoreLow: 'Needs Improv.',
+    scoreExcellent: 'Excellent',
+    buildScore: 'Sell more to improve score',
+    transport: 'Transport Pooling',
+    shareTruck: 'Share a Truck',
+    availablePools: 'Available Trucks',
+    joinPool: 'Join Pool',
+    capacityLeft: 'Capacity Left',
+    mandiRates: 'Market Rates',
+    mandi: 'Mandi',
+    searchCrop: 'Search crop...',
+    priceTrend: 'Price Trend',
+    confirmDeleteTitle: 'Remove Harvest Listing?',
+    confirmDeleteDesc: 'This produce lot will be removed from the B2B marketplace.',
+    cancel: 'Cancel',
+    confirmDeleteBtn: 'Remove Listing'
+  },
+  hi: {
+    heroSubtitle: 'अपूर्ण उपज को सही मुनाफे में बदलें',
+    heroDesc: 'ग्रेड बी और सी उपज बेचें जो अन्यथा बर्बाद हो जाती। शून्य अपशिष्ट, बेहतर आय, खुशहाल ग्रह।',
+    startSelling: 'अब बेचना शुरू करें',
+    betterPrices: 'बेहतर कीमतें',
+    zeroWaste: 'शून्य अपशिष्ट',
+    happyBuyers: 'खुश खरीदार',
+    brandDesc: 'ग्रेड B और C उपज सीधे कमर्शियल किचन को बेचें। शून्य बर्बादी, पारदर्शी भाव, और तुरंत डिजिटल क्रेडिट।',
+    statIncome: 'किसान आय',
+    statZeroWaste: 'शून्य बर्बादी',
+    statBuyers: 'होटल खरीदार',
+    welcomeBack: 'वापसी पर स्वागत है',
+    joinKhetFlow: 'किसान खाता बनाएं',
+    loginDesc: 'मार्केटप्लेस खोलने के लिए विवरण दर्ज करें',
+    regDesc: 'कमाई शुरू करने के लिए अपने खेत की जानकारी भरें',
+    yourName: 'आपका नाम',
+    farmName: 'खेत का नाम',
+    email: 'ईमेल पता',
+    identifier: 'ईमेल या मोबाइल नंबर',
+    identifierPlaceholder: 'ईमेल या 10 अंकों का मोबाइल',
+    namePlaceholder: 'रमेश सैकिया',
+    farmPlaceholder: 'ग्रीन वैली फार्म्स',
+    locationPlaceholder: 'गांव / शहर, राज्य',
+    phonePlaceholder: '10 अंकों का मोबाइल नंबर',
+    optionalPhone: 'संपर्क मोबाइल (राइडर पिकअप हेतु)',
+    password: 'पासवर्ड / पिन',
+    phone: 'मोबाइल नंबर',
+    location: 'खेत का स्थान',
+    login: 'सुरक्षित लॉगिन',
+    createAccount: 'खाता बनाएं',
+    dontHaveAcc: 'नए किसान हैं?',
+    alreadyHaveAcc: 'पहले से खाता है?',
+    createFarmerAcc: 'खाता बनाएं',
+    loginHere: 'यहाँ लॉगिन करें',
+    ownTransport: 'मेरे पास अपना वाहन है',
+    vehicleType: 'वाहन का प्रकार',
+    selectVehicle: 'वाहन चुनें',
+    vehiclePlate: 'गाड़ी नंबर',
+    vehiclePlatePlaceholder: 'जैसे AS-01-AB-1234',
+    learnMore: 'खेतफ्लो कैसे काम करता है',
+    invalidIdentifier: 'कृपया सही ईमेल या 10 अंकों का मोबाइल नंबर डालें।',
+    invalidCreds: 'मोबाइल/ईमेल या पासवर्ड गलत है।',
+    alreadyRegistered: 'यह खाता पहले से पंजीकृत है।',
+    missingTransportDetails: 'कृपया वाहन का प्रकार और गाड़ी नंबर दर्ज करें।',
+    listings: 'मेरी उपज',
+    orders: 'ऑर्डर',
+    payments: 'कमाई',
+    active: 'सक्रिय',
+    earned: 'कमाई',
+    pending: 'लंबित',
+    yourHarvest: 'आपकी फसल',
+    addProduct: 'उत्पाद जोड़ें',
+    addNewListing: 'नई उपज जोड़ें',
+    prodName: 'उत्पाद का नाम',
+    qty: 'मात्रा (किग्रा)',
+    price: 'कीमत / किग्रा (₹)',
+    grade: 'ग्रेड',
+    desc: 'विवरण',
+    publish: 'लिस्टिंग प्रकाशित करें',
+    noListings: 'अभी कोई उपज नहीं',
+    createFirst: 'पहली फसल जोड़ें',
+    receivedOrders: 'प्राप्त ऑर्डर',
+    paymentHistory: 'भुगतान इतिहास',
+    farmerDash: 'किसान डैशबोर्ड',
+    aiScan: 'AI मैजिक स्कैन',
+    scanProduce: 'फसल स्कैन करें',
+    khetScore: 'खेत स्कोर',
+    creditHistory: 'क्रेडिट इतिहास',
+    loanEligible: 'ऋण पात्रता',
+    scoreGood: 'अच्छा',
+    scoreLow: 'सुधार की आवश्यकता',
+    scoreExcellent: 'बहुत बढ़िया',
+    buildScore: 'स्कोर बढ़ाने के लिए अधिक बेचें',
+    transport: 'परिवहन',
+    shareTruck: 'ट्रक साझा करें',
+    availablePools: 'उपलब्ध ट्रक',
+    joinPool: 'शामिल हों',
+    capacityLeft: 'बची हुई क्षमता',
+    mandiRates: 'बाज़ार भाव',
+    mandi: 'मंडी',
+    searchCrop: 'फसल खोजें...',
+    priceTrend: 'कीमत रुझान',
+    confirmDeleteTitle: 'लिस्टिंग हटाएं?',
+    confirmDeleteDesc: 'यह फसल बाज़ार से हटा दी जाएगी।',
+    cancel: 'रद्द करें',
+    confirmDeleteBtn: 'हटाएं'
+  },
+  as: {
+    heroSubtitle: 'অসম্পূৰ্ণ উৎপাদনক সঠিক লাভলৈ পৰিৱৰ্তন কৰক',
+    heroDesc: 'গ্ৰেড বি আৰু চি সামগ্ৰী বিক্ৰী কৰক যি নহলে নষ্ট হৈ যাব। শূন্য আৱৰ্জনা, উন্নত আয়।',
+    startSelling: 'এতিয়াই বিক্ৰী আৰম্ভ কৰক',
+    betterPrices: 'উন্নত দাম',
+    zeroWaste: 'শূন্য আৱৰ্জনা',
+    happyBuyers: 'সুখী ক্ৰেতা',
+    brandDesc: 'গ্ৰেড B আৰু C শস্য পোনপটীয়াকৈ হোটেল-ৰেস্তোৰাঁত বিক্ৰী কৰক। শূন্য অপচয়, ন্যায্য মূল্য, তাৎক্ষণিক ডিজিটেল ক্ৰেডিট।',
+    statIncome: 'কৃষকৰ আয়',
+    statZeroWaste: 'শূন্য অপচয়',
+    statBuyers: 'গ্ৰাহক',
+    welcomeBack: 'স্বাগতম',
+    joinKhetFlow: 'একাউণ্ট সৃষ্টি কৰক',
+    loginDesc: 'বজাৰত প্ৰৱেশ কৰিবলৈ আপোনাৰ তথ্য দিয়ক',
+    regDesc: 'উপাৰ্জন আৰম্ভ কৰিবলৈ আপোনাৰ খেতিৰ বিৱৰণ দিয়ক',
+    yourName: 'আপোনাৰ নাম',
+    farmName: 'খেতিৰ নাম',
+    email: 'ইমেইল ঠিকনা',
+    identifier: 'ইমেইল বা ম’বাইল নম্বৰ',
+    identifierPlaceholder: 'ইমেইল বা ১০ অংকৰ ম’বাইল',
+    namePlaceholder: 'ৰমেশ শইকীয়া',
+    farmPlaceholder: 'গ্ৰীণ ভেলী ফাৰ্ম',
+    locationPlaceholder: 'চহৰ / জিলা, অসম',
+    phonePlaceholder: '১০ অংকৰ ম’বাইল নম্বৰ',
+    optionalPhone: 'যোগাযোগ নম্বৰ (পিকআপৰ বাবে)',
+    password: 'পাছৱৰ্ড',
+    phone: 'ম’বাইল নম্বৰ',
+    location: 'খেতিৰ স্থান',
+    login: 'লগ ইন',
+    createAccount: 'একাউণ্ট সৃষ্টি কৰক',
+    dontHaveAcc: 'নতুন ব্যৱহাৰকাৰী নেকি?',
+    alreadyHaveAcc: 'ইতিমধ্যে একাউণ্ট আছে?',
+    createFarmerAcc: 'কৃষক একাউণ্ট খোলক',
+    loginHere: 'ইয়াত লগ ইন কৰক',
+    ownTransport: 'মোৰ নিজা পৰিবহণ বাহন আছে',
+    vehicleType: 'বাহনৰ প্ৰকাৰ',
+    selectVehicle: 'বাহন বাছনি কৰক',
+    vehiclePlate: 'বাহন নম্বৰ',
+    vehiclePlatePlaceholder: 'যেনে AS-01-AB-1234',
+    learnMore: 'KhetFlow কেনেকৈ কাম কৰে',
+    invalidIdentifier: 'অনুগ্ৰহ কৰি বৈধ ইমেইল বা ১০ অংকৰ ম’বাইল দিয়ক।',
+    invalidCreds: 'ম’বাইল/ইমেইল বা পাছৱৰ্ড ভুল হৈছে।',
+    alreadyRegistered: 'এই একাউণ্টটো ইতিমধ্যে পঞ্জীয়ন কৰা হৈছে।',
+    missingTransportDetails: 'অনুগ্ৰহ কৰি বাহনৰ প্ৰকাৰ আৰু প্লেট নম্বৰ দিয়ক।',
+    listings: 'মোৰ শস্য',
+    orders: 'অৰ্ডাৰ',
+    payments: 'উপাৰ্জন',
+    active: 'সক্ৰিয়',
+    earned: 'উপাৰ্জন',
+    pending: 'বাকী',
+    yourHarvest: 'আপোনাৰ ফচল',
+    addProduct: 'সামগ্ৰী যোগ কৰক',
+    addNewListing: 'নতুন শস্য যোগ কৰক',
+    prodName: 'সামগ্ৰীৰ নাম',
+    qty: 'পৰিমাণ (কেজি)',
+    price: 'দাম / কেজি (₹)',
+    grade: 'গ্ৰেড',
+    desc: 'বিৱৰণ',
+    publish: 'প্ৰকাশ কৰক',
+    noListings: 'কোনো তালিকা নাই',
+    createFirst: 'প্ৰথম তালিকা সৃষ্টি কৰক',
+    receivedOrders: 'প্ৰাপ্ত অৰ্ডাৰ',
+    paymentHistory: 'পেমেন্টৰ ইতিহাস',
+    farmerDash: 'কৃষক ডেশ্ববৰ্ড',
+    aiScan: 'AI স্কেন',
+    scanProduce: 'সামগ্ৰী স্কেন কৰক',
+    khetScore: 'খেত স্কোৰ',
+    creditHistory: 'ক্ৰেডিট ইতিহাস',
+    loanEligible: 'ঋণৰ যোগ্যতা',
+    scoreGood: 'ভাল',
+    scoreLow: 'উন্নতিৰ প্ৰয়োজন',
+    scoreExcellent: 'অতি উত্তম',
+    buildScore: 'স্কোৰ বঢ়াবলৈ অধিক বিক্ৰী কৰক',
+    transport: 'পৰিবহণ',
+    shareTruck: 'ট্ৰাক ভাগ কৰক',
+    availablePools: 'উপলব্ধ ট্ৰাক',
+    joinPool: 'যোগদান কৰক',
+    capacityLeft: 'বাকী থকা ক্ষমতা',
+    mandiRates: 'বজাৰৰ দৰ',
+    mandi: 'মাণ্ডি',
+    searchCrop: 'শস্য বিচাৰক...',
+    priceTrend: 'দৰৰ প্ৰৱণতা',
+    confirmDeleteTitle: 'তালিকা মচিব নেকি?',
+    confirmDeleteDesc: 'এই সামগ্ৰী বজাৰৰ পৰা আঁতৰোৱা হ’ব।',
+    cancel: 'বাতিল',
+    confirmDeleteBtn: 'আঁতৰাওক'
+  },
+  pa: {
+    heroSubtitle: 'ਅਧੂਰੀ ਉਪਜ ਨੂੰ ਪੂਰੇ ਮੁਨਾਫੇ ਵਿੱਚ ਬਦਲੋ',
+    heroDesc: 'ਗ੍ਰੇਡ ਬੀ ਅਤੇ ਸੀ ਉਪਜ ਵੇਚੋ ਜੋ ਨਹੀਂ ਤਾਂ ਵਿਅਰਥ ਜਾਵੇਗੀ। ਜ਼ੀਰੋ ਵੇਸਟ, ਬਿਹਤਰ ਆਮਦਨ।',
+    startSelling: 'ਹੁਣੇ ਵੇਚਣਾ ਸ਼ੁਰੂ ਕਰੋ',
+    betterPrices: 'ਵਧੀਆ ਕੀਮਤਾਂ',
+    zeroWaste: 'ਜ਼ੀਰੋ ਵੇਸਟ',
+    happyBuyers: 'ਖੁਸ਼ ਖਰੀਦਦਾਰ',
+    brandDesc: 'ਗ੍ਰੇਡ B ਅਤੇ C ਉਪਜ ਸਿੱਧੇ ਵਪਾਰਕ ਰਸੋਈਆਂ ਨੂੰ ਵੇਚੋ। ਜ਼ੀਰੋ ਵੇਸਟ, ਪਾਰਦਰਸ਼ੀ ਕੀਮਤ, ਤੁਰੰਤ ਡਿਜੀਟਲ ਕ੍ਰੈਡਿਟ।',
+    statIncome: 'ਕਿਸਾਨ ਆਮਦਨ',
+    statZeroWaste: 'ਜ਼ੀਰੋ ਵੇਸਟ',
+    statBuyers: 'ਖਰੀਦਦਾਰ',
+    welcomeBack: 'ਜੀ ਆਇਆਂ ਨੂੰ',
+    joinKhetFlow: 'ਖਾਤਾ ਬਣਾਓ',
+    loginDesc: 'ਮਾਰਕੀਟਪਲੇਸ ਖੋਲ੍ਹਣ ਲਈ ਆਪਣੇ ਵੇਰਵੇ ਭਰੋ',
+    regDesc: 'ਕਮਾਈ ਸ਼ੁਰੂ ਕਰਨ ਲਈ ਖੇਤ ਦੀ ਜਾਣਕਾਰੀ ਦਰਜ ਕਰੋ',
+    yourName: 'ਤੁਹਾਡਾ ਨਾਮ',
+    farmName: 'ਖੇਤ ਦਾ ਨਾਮ',
+    email: 'ਈਮੇਲ ਪਤਾ',
+    identifier: 'ਈਮੇਲ ਜਾਂ ਮੋਬਾਈਲ ਨੰਬਰ',
+    identifierPlaceholder: 'ਈਮੇਲ ਜਾਂ 10-ਅੰਕੀ ਮੋਬਾਈਲ',
+    namePlaceholder: 'ਰਮੇਸ਼ ਸੈਕੀਆ',
+    farmPlaceholder: 'ਗ੍ਰੀਨ ਵੈਲੀ ਫਾਰਮ',
+    locationPlaceholder: 'ਸ਼ਹਿਰ, ਜ਼ਿਲ੍ਹਾ, ਰਾਜ',
+    phonePlaceholder: '10-ਅੰਕੀ ਮੋਬਾਈਲ ਨੰਬਰ',
+    optionalPhone: 'ਸੰਪਰਕ ਮੋਬਾਈਲ (ਪਿਕਅੱਪ ਲਈ)',
+    password: 'ਪਾਸਵਰਡ',
+    phone: 'ਮੋਬਾਈਲ ਨੰਬਰ',
+    location: 'ਖੇਤ ਦਾ ਟਿਕਾਣਾ',
+    login: 'ਸੁਰੱਖਿਅਤ ਲੌਗਇਨ',
+    createAccount: 'ਖਾਤਾ ਬਣਾਓ',
+    dontHaveAcc: 'KhetFlow ਤੇ ਨਵੇਂ ਹੋ?',
+    alreadyHaveAcc: 'ਪਹਿਲਾਂ ਹੀ ਖਾਤਾ ਹੈ?',
+    createFarmerAcc: 'ਖਾਤਾ ਬਣਾਓ',
+    loginHere: 'ਇੱਥੇ ਲੌਗਇਨ ਕਰੋ',
+    ownTransport: 'ਮੇਰੇ ਕੋਲ ਆਪਣੀ ਢੋਆ-ਢੁਆਈ ਗੱਡੀ ਹੈ',
+    vehicleType: 'ਵਾਹਨ ਦੀ ਕਿਸਮ',
+    selectVehicle: 'ਵਾਹਨ ਚੁਣੋ',
+    vehiclePlate: 'ਗੱਡੀ ਨੰਬਰ',
+    vehiclePlatePlaceholder: 'ਜਿਵੇਂ PB-01-AB-1234',
+    learnMore: 'KhetFlow ਕਿਵੇਂ ਕੰਮ ਕਰਦਾ ਹੈ',
+    invalidIdentifier: 'ਕਿਰਪਾ ਕਰਕੇ ਸਹੀ ਈਮੇਲ ਜਾਂ 10-ਅੰਕੀ ਮੋਬਾਈਲ ਭਰੋ।',
+    invalidCreds: 'ਈਮੇਲ/ਮੋਬਾਈਲ ਜਾਂ ਪਾਸਵਰਡ ਗਲਤ ਹੈ।',
+    alreadyRegistered: 'ਇਹ ਖਾਤਾ ਪਹਿਲਾਂ ਹੀ ਰਜਿਸਟਰ ਹੈ।',
+    missingTransportDetails: 'ਕਿਰਪਾ ਕਰਕੇ ਵਾਹਨ ਦੀ ਕਿਸਮ ਅਤੇ ਨੰਬਰ ਪਲੇਟ ਭਰੋ।',
+    listings: 'ਮੇਰੀ ਉਪਜ',
+    orders: 'ਆਰਡਰ',
+    payments: 'ਕਮਾਈ',
+    active: 'ਸਰਗਰਮ',
+    earned: 'ਕਮਾਈ',
+    pending: 'ਬਕਾਇਆ',
+    yourHarvest: 'ਤੁਹਾਡੀ ਫਸਲ',
+    addProduct: 'ਉਤਪਾਦ ਸ਼ਾਮਲ ਕਰੋ',
+    addNewListing: 'ਨਵੀਂ ਉਪਜ ਸ਼ਾਮਲ ਕਰੋ',
+    prodName: 'ਉਤਪਾਦ ਦਾ ਨਾਮ',
+    qty: 'ਮਾਤਰਾ (ਕਿਲੋ)',
+    price: 'ਕੀਮਤ / ਕਿਲੋ (₹)',
+    grade: 'ਗ੍ਰੇਡ',
+    desc: 'ਵੇਰਵਾ',
+    publish: 'ਸੂਚੀ ਪ੍ਰਕਾਸ਼ਿਤ ਕਰੋ',
+    noListings: 'ਅਜੇ ਕੋਈ ਸੂਚੀ ਨਹੀਂ',
+    createFirst: 'ਪਹਿਲੀ ਸੂਚੀ ਬਣਾਓ',
+    receivedOrders: 'ਪ੍ਰਾਪਤ ਆਰਡਰ',
+    paymentHistory: 'ਭੁਗਤਾਨ ਇਤਿਹਾਸ',
+    farmerDash: 'ਕਿਸਾਨ ਡੈਸ਼ਬੋਰਡ',
+    aiScan: 'AI ਸਕੈਨ',
+    scanProduce: 'ਉਪਜ ਸਕੈਨ ਕਰੋ',
+    khetScore: 'ਖੇਤ ਸਕੋਰ',
+    creditHistory: 'ਕ੍ਰੈਡਿਟ ਇਤਿਹਾਸ',
+    loanEligible: 'ਕਰਜ਼ਾ ਯੋਗਤਾ',
+    scoreGood: 'ਵਧੀਆ',
+    scoreLow: 'ਸੁਧਾਰ ਦੀ ਲੋੜ',
+    scoreExcellent: 'ਬਹੁਤ ਵਧੀਆ',
+    buildScore: 'ਸਕੋਰ ਵਧਾਉਣ ਲਈ ਹੋਰ ਵੇਚੋ',
+    transport: 'ਆਵਾਜਾਈ',
+    shareTruck: 'ਟਰੱਕ ਸਾਂਝਾ ਕਰੋ',
+    availablePools: 'ਉਪਲਬਧ ਟਰੱਕ',
+    joinPool: 'ਸ਼ਾਮਲ ਹੋਵੋ',
+    capacityLeft: 'ਬਾਕੀ ਸਮਰੱਥਾ',
+    mandiRates: 'ਮੰਡੀ ਦੇ ਭਾਅ',
+    mandi: 'ਮੰਡੀ',
+    searchCrop: 'ਫਸਲ ਖੋਜੋ...',
+    priceTrend: 'ਕੀਮਤ ਦਾ ਰੁਝਾਨ',
+    confirmDeleteTitle: 'ਸੂਚੀ ਹਟਾਉਣੀ ਹੈ?',
+    confirmDeleteDesc: 'ਇਹ ਉਤਪਾਦ ਮਾਰਕੀਟਪਲੇਸ ਤੋਂ ਹਟਾ ਦਿੱਤਾ ਜਾਵੇਗਾ।',
+    cancel: 'ਰੱਦ ਕਰੋ',
+    confirmDeleteBtn: 'ਹਟਾਓ'
+  },
+  ur: {
+    heroSubtitle: 'نامکمل پیداوار کو مکمل منافع میں بدلیں',
+    heroDesc: 'گریڈ بی اور سی کی پیداوار بیچیں جو ورنہ ضائع ہو جاتی۔ صفر فضلہ، بہتر آمدنی۔',
+    startSelling: 'اب بیچنا شروع کریں',
+    betterPrices: 'بہتر قیمتیں',
+    zeroWaste: 'صفر فضلہ',
+    happyBuyers: 'خوش خریدار',
+    brandDesc: 'گریڈ B اور C پیداوار براہ راست کمرشل کچن کو بیچیں۔ صفر فضلہ، شفاف قیمت، فوری ڈیجیٹل کریڈٹ۔',
+    statIncome: 'کسان کی آمدنی',
+    statZeroWaste: 'صفر فضلہ',
+    statBuyers: 'تجارتی خریدار',
+    welcomeBack: 'خوش آمدید',
+    joinKhetFlow: 'اکاؤنٹ بنائیں',
+    loginDesc: 'مارکیٹ پلیس تک رسائی کے لیے تفصیلات درج کریں',
+    regDesc: 'کمانا شروع کرنے کے لیے فارم کی تفصیلات درج کریں',
+    yourName: 'آپ کا نام',
+    farmName: 'کھیت کا نام',
+    email: 'ای میل پتہ',
+    identifier: 'ای میل یا موبائل نمبر',
+    identifierPlaceholder: 'ای میل یا 10 ہندسوں کا نمبر',
+    namePlaceholder: 'رمیش سائکیا',
+    farmPlaceholder: 'گرین ویلی فارمز',
+    locationPlaceholder: 'شہر، ضلع، ریاست',
+    phonePlaceholder: '10 ہندسوں کا موبائل نمبر',
+    optionalPhone: 'رابطہ نمبر (پک اپ کے لیے)',
+    password: 'پاس ورڈ / پن',
+    phone: 'موبائل نمبر',
+    location: 'کھیت کا مقام',
+    login: 'محفوظ لاگ ان',
+    createAccount: 'اکاؤنٹ بنائیں',
+    dontHaveAcc: 'KhetFlow پر نئے ہیں؟',
+    alreadyHaveAcc: 'پہلے سے اکاؤنٹ ہے؟',
+    createFarmerAcc: 'اکاؤنٹ بنائیں',
+    loginHere: 'یہاں لاگ ان کریں',
+    ownTransport: 'میرے پاس اپنی ٹرانسپورٹ گاڑی ہے',
+    vehicleType: 'گاڑی کی قسم',
+    selectVehicle: 'گاڑی منتخب کریں',
+    vehiclePlate: 'گاڑی کا نمبر',
+    vehiclePlatePlaceholder: 'مثلاً AS-01-AB-1234',
+    learnMore: 'KhetFlow کیسے کام کرتا ہے',
+    invalidIdentifier: 'درست ای میل یا 10 ہندسوں کا موبائل نمبر درج کریں۔',
+    invalidCreds: 'موبائل/ای میل یا پاس ورڈ غلط ہے۔',
+    alreadyRegistered: 'یہ اکاؤنٹ پہلے سے رجسٹرڈ ہے۔',
+    missingTransportDetails: 'براہ کرم گاڑی کی قسم اور نمبر پلیٹ درج کریں۔',
+    listings: 'میری پیداوار',
+    orders: 'آرڈرز',
+    payments: 'آمدنی',
+    active: 'فعال',
+    earned: 'کمایا',
+    pending: 'زیر التوا',
+    yourHarvest: 'آپ کی فصل',
+    addProduct: 'پروڈکٹ شامل کریں',
+    addNewListing: 'نئی پیداوار شامل کریں',
+    prodName: 'پروڈکٹ کا نام',
+    qty: 'مقدار (کلوگرام)',
+    price: 'قیمت / کلوگرام (₹)',
+    grade: 'گریڈ',
+    desc: 'تفصیل',
+    publish: 'فہرست شائع کریں',
+    noListings: 'ابھی کوئی فہرست نہیں',
+    createFirst: 'پہلی فہرست بنائیں',
+    receivedOrders: 'موصولہ آرڈرز',
+    paymentHistory: 'ادائیگی کی تاریخ',
+    farmerDash: 'کسان ڈیش بورڈ',
+    aiScan: 'AI اسکین',
+    scanProduce: 'پیداوار اسکین کریں',
+    khetScore: 'کھیت اسکور',
+    creditHistory: 'کریڈٹ ہسٹری',
+    loanEligible: 'قرض کی اہلیت',
+    scoreGood: 'اچھا',
+    scoreLow: 'بہتری کی ضرورت',
+    scoreExcellent: 'بہترین',
+    buildScore: 'اسکور بڑھانے کے لیے مزید بیچیں',
+    transport: 'نقل و حمل',
+    shareTruck: 'ٹرک شیئر کریں',
+    availablePools: 'دستیاب ٹرک',
+    joinPool: 'شامل ہوں',
+    capacityLeft: 'باقی گنجائش',
+    mandiRates: 'منڈی کے نرخ',
+    mandi: 'منڈی',
+    searchCrop: 'فصل تلاش کریں...',
+    priceTrend: 'قیمت کا رجحان',
+    confirmDeleteTitle: 'فہرست حذف کریں؟',
+    confirmDeleteDesc: 'یہ فصل مارکیٹ پلیس سے ہٹا دی جائے گی۔',
+    cancel: 'منسوخ',
+    confirmDeleteBtn: 'حذف کریں'
+  },
+  hr: {
+    heroSubtitle: 'हल्की फसल का भी बढ़िया मुनाफा कमाओ',
+    heroDesc: 'B और C ग्रेड की फसल बेचो जो वैसे ही खराब हो जावे थी। ना बर्बादी, ज्यादा कमाई, खुशहाली।',
+    startSelling: 'इब बेचना शुरू करो',
+    betterPrices: 'बढ़िया भाव',
+    zeroWaste: 'ना होवे बर्बादी',
+    happyBuyers: 'राजी गाहक',
+    brandDesc: 'B अर C ग्रेड फसल सीधी बड़े होटलां नै बेचो। ना कोई बर्बादी, पक्का मोल अर डिजिटल हिसाब।',
+    statIncome: 'जमींदार कमाई',
+    statZeroWaste: 'जीरो बर्बादी',
+    statBuyers: 'बड़े गाहक',
+    welcomeBack: 'राम राम जी',
+    joinKhetFlow: 'नया खाता बणाओ',
+    loginDesc: 'मंडी में जाण खातिर अपनी डिटेल भरो',
+    regDesc: 'कमाई शुरू करण खातिर खेत की डिटेल भरो',
+    yourName: 'थारा नाम',
+    farmName: 'खेत का नाम',
+    email: 'ईमेल',
+    identifier: 'ईमेल या मोबाइल नंबर',
+    identifierPlaceholder: 'ईमेल या 10 अंक का नंबर',
+    namePlaceholder: 'रमेश सैकिया',
+    farmPlaceholder: 'हरियाला फार्म',
+    locationPlaceholder: 'गाम, जिला, राज्य',
+    phonePlaceholder: '10 अंक का मोबाइल नंबर',
+    optionalPhone: 'संपर्क नंबर (पिकअप खातिर)',
+    password: 'पासवर्ड / पिन',
+    phone: 'मोबाइल नंबर',
+    location: 'खेत कित्त सै',
+    login: 'पक्का लॉगिन',
+    createAccount: 'खाता बणाओ',
+    dontHaveAcc: 'खेतफ्लो पै नए हो?',
+    alreadyHaveAcc: 'पहलां ई खाता सै?',
+    createFarmerAcc: 'खाता बणाओ',
+    loginHere: 'उरे लॉगिन करो',
+    ownTransport: 'मेरे धोरे खुद की गाड़ी सै',
+    vehicleType: 'गाड़ी किस्म',
+    selectVehicle: 'गाड़ी चुनो',
+    vehiclePlate: 'गाड़ी नंबर',
+    vehiclePlatePlaceholder: 'जैसे HR-10-AB-1234',
+    learnMore: 'खेतफ्लो कित्यूं काम करै',
+    invalidIdentifier: 'सही ईमेल या 10 अंकां का मोबाइल नंबर लिखो।',
+    invalidCreds: 'मोबाइल/ईमेल या पासवर्ड गलत सै।',
+    alreadyRegistered: 'यो खाता पहलां ई बण्या होया सै।',
+    missingTransportDetails: 'अपणी गाड़ी की किस्म अर नंबर प्लेट लिखो।',
+    listings: 'मेरी फसल',
+    orders: 'ऑर्डर',
+    payments: 'कमाई',
+    active: 'चालू',
+    earned: 'कमाई',
+    pending: 'रुक रया',
+    yourHarvest: 'थारी फसल',
+    addProduct: 'फसल जोड़ो',
+    addNewListing: 'नई फसल चढ़ाओ',
+    prodName: 'फसल का नाम',
+    qty: 'वजन (किलो)',
+    price: 'भाव / किलो (₹)',
+    grade: 'ग्रेड',
+    desc: 'ब्यौरा',
+    publish: 'लिस्टिंग लगाओ',
+    noListings: 'इब तक कोई फसल कोनी',
+    createFirst: 'पहली फसल चढ़ाओ',
+    receivedOrders: 'आये होये ऑर्डर',
+    paymentHistory: 'लेन-देन का हिसाब',
+    farmerDash: 'जमींदार डैशबोर्ड',
+    aiScan: 'AI स्कैन',
+    scanProduce: 'फसल देखो',
+    khetScore: 'खेत स्कोर',
+    creditHistory: 'उधारी खाता',
+    loanEligible: 'लोन मिल सकै',
+    scoreGood: 'बढ़िया',
+    scoreLow: 'हल्का सै',
+    scoreExcellent: 'कती ए जहर',
+    buildScore: 'स्कोर बढ़ावण खातिर और बेचो',
+    transport: 'ढुलाई',
+    shareTruck: 'ट्रक साझा करो',
+    availablePools: 'चालू ट्रक',
+    joinPool: 'मिल के चलो',
+    capacityLeft: 'जगह बची सै',
+    mandiRates: 'मंडी का भाव',
+    mandi: 'मंडी',
+    searchCrop: 'फसल ढूंढो...',
+    priceTrend: 'भाव का हाल',
+    confirmDeleteTitle: 'लिस्टिंग हटाणी सै?',
+    confirmDeleteDesc: 'या फसल मंडी तै हट ज्यागी।',
+    cancel: 'रद्द करो',
+    confirmDeleteBtn: 'हटाओ'
+  }
 };
 
 const BOT_TRANSLATIONS = {
@@ -49,13 +564,123 @@ const BOT_TRANSLATIONS = {
       { id: 'scan', text: "How to use AI Scan?" }
     ],
     answers: {
-      sell: "To sell: Go to the 'Listings' tab, click the + 'Add Product' button. You can upload a photo manually or use our AI Camera to auto-detect the grade.",
-      score: "KhetScore is your digital credit history. It starts at 0. Every time you deliver an order successfully, you get +25 points. Earning revenue also boosts it!",
-      loan: "Once your KhetScore reaches 650+, the 'Loan Eligibility' button in the Khet Score tab will unlock. You can then apply for low-interest micro-loans directly.",
-      payment: "Payments are processed 24 hours after the buyer confirms delivery. Check the 'Payments' tab to see your transaction history.",
-      support: "For urgent issues, call our farmer helpline at 1800-KHET-FLOW (1800-543-8356) between 8 AM and 8 PM.",
-      scan: "Click the 'AI Scan' button on the dashboard. Point your camera at the produce. Our Qwen 3.8-27B Vision engine will identify the vegetable and estimate its grade automatically.",
-      default: "I'm not sure about that yet. Please try one of the guided options below or contact support."
+      sell: "To sell: Go to 'My Produce', click + 'Add', upload a photo or use AI Scan to set your Grade B/C price and publish.",
+      score: "KhetScore is your digital credit profile starting at a 760 baseline. Each QR-verified delivery adds +25 pts, ₹1,000 earned adds +5 pts, and each unique crop adds +10 pts (up to 900).",
+      loan: "Once your KhetScore reaches 650+, you unlock Loan Eligibility inside the Khet Score tab for partner bank micro-loans.",
+      payment: "Payouts (90% net after 10% platform logistics fee) settle to Earned balance as soon as delivery is confirmed in the Earnings tab.",
+      support: "For urgent issues, reach our farmer helpline at 1800-KHET-FLOW (1800-543-8356) between 8 AM and 8 PM.",
+      scan: "Click 'AI Scan' on the dashboard and capture or upload a crop photo to segregate Grade B and Grade C weights automatically.",
+      default: "Please pick one of the quick options below or contact our farmer helpline."
+    }
+  },
+  hi: {
+    title: "खेतफ्लो गाइड",
+    welcome: "नमस्ते! मैं खेतफ्लो में आपकी मदद के लिए यहाँ हूँ। आज आपको क्या सहायता चाहिए?",
+    placeholder: "अपना सवाल लिखें...",
+    options: [
+      { id: 'sell', text: "फसल कैसे बेचें?" },
+      { id: 'score', text: "खेत स्कोर क्या है?" },
+      { id: 'loan', text: "लोन कैसे मिलेगा?" },
+      { id: 'payment', text: "भुगतान कैसे देखें?" },
+      { id: 'support', text: "सहायता नंबर" },
+      { id: 'scan', text: "AI स्कैन कैसे चलाएं?" }
+    ],
+    answers: {
+      sell: "'मेरी उपज' टैब में '+ Add' दबाएं या AI स्कैन से ग्रेड B/C फसल की कीमत तय करके लिस्टिंग डालें।",
+      score: "खेत स्कोर आपकी डिजिटल क्रेडिट साख है (बेसलाइन 760)। हर सफल QR डिलीवरी पर +25, हर ₹1,000 कमाई पर +5 और हर नई फसल पर +10 अंक जुड़ते हैं।",
+      loan: "650+ खेत स्कोर होने पर 'खेत स्कोर' टैब में माइक्रो-लोन पात्रता खुल जाती है।",
+      payment: "डिलीवरी की पुष्टि होते ही 90% राशि आपके 'कमाई' खाते में जुड़ जाती है।",
+      support: "सुबह 8 से रात 8 बजे तक किसान हेल्पलाइन 1800-543-8356 पर कॉल करें।",
+      scan: "डैशबोर्ड पर 'AI Scan' दबाकर फसल की फोटो लें, ग्रेड B और C अपने आप अलग हो जाएंगे।",
+      default: "नीचे दिए गए विकल्प चुनें या हेल्पलाइन से संपर्क करें।"
+    }
+  },
+  as: {
+    title: "KhetFlow সহায়",
+    welcome: "নমস্কাৰ! মই আপোনাক KhetFlow ব্যৱহাৰত সহায় কৰিবলৈ আছোঁ। কি সহায় লাগে কওক?",
+    placeholder: "আপোনাৰ প্ৰশ্ন লিখক...",
+    options: [
+      { id: 'sell', text: "শস্য কেনেকৈ বিক্ৰী কৰিম?" },
+      { id: 'score', text: "খেত স্কোৰ কি?" },
+      { id: 'loan', text: "ঋণ কেনেকৈ পাম?" },
+      { id: 'payment', text: "পেমেন্ট ক’ত চাম?" },
+      { id: 'support', text: "সহায় নম্বৰ" },
+      { id: 'scan', text: "AI স্কেন কেনেকৈ কৰিম?" }
+    ],
+    answers: {
+      sell: "'মোৰ শস্য' টেবত '+ Add' বা AI স্কেন ব্যৱহাৰ কৰি গ্ৰেড B/C সামগ্ৰী প্ৰকাশ কৰক।",
+      score: "খেত স্কোৰ ৭৬০ৰ পৰা আৰম্ভ হয়। প্ৰতিটো সফল ডেলিভাৰীত +২৫ পইণ্ট, ₹১,০০০ উপাৰ্জনত +৫ পইণ্ট যোগ হয়।",
+      loan: "৬৫০+ স্কোৰ হ’লেই খেত স্কোৰ টেবত ঋণৰ সুবিধা মুকলি হয়।",
+      payment: "ডেলিভাৰী নিশ্চিত হ’লেই 'উপাৰ্জন' টেবত ধন জমা দেখা পাব।",
+      support: "সহায়ৰ বাবে পুৱা ৮-ৰ পৰা নিশা ৮ বজালৈ 1800-543-8356 নম্বৰত ফোন কৰক।",
+      scan: "'AI Scan' বুটাম টিপি ফটো লওক, গ্ৰেড B আৰু C স্বয়ংক্ৰিয়ভাৱে পৃথক হ’ব।",
+      default: "তলৰ যিকোনো এটা বিকল্প বাছনি কৰক।"
+    }
+  },
+  pa: {
+    title: "ਖੇਤਫਲੋ ਗਾਈਡ",
+    welcome: "ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ! KhetFlow ਵਰਤਣ ਵਿੱਚ ਮੈਂ ਤੁਹਾਡੀ ਕਿਵੇਂ ਮਦਦ ਕਰ ਸਕਦਾ ਹਾਂ?",
+    placeholder: "ਆਪਣਾ ਸਵਾਲ ਲਿਖੋ...",
+    options: [
+      { id: 'sell', text: "ਫਸਲ ਕਿਵੇਂ ਵੇਚੀਏ?" },
+      { id: 'score', text: "ਖੇਤ ਸਕੋਰ ਕੀ ਹੈ?" },
+      { id: 'loan', text: "ਕਰਜ਼ਾ ਕਿਵੇਂ ਮਿਲੇਗਾ?" },
+      { id: 'payment', text: "ਭੁਗਤਾਨ ਸਥਿਤੀ" },
+      { id: 'support', text: "ਸਹਾਇਤਾ ਨੰਬਰ" },
+      { id: 'scan', text: "AI ਸਕੈਨ ਕਿਵੇਂ ਕਰੀਏ?" }
+    ],
+    answers: {
+      sell: "'ਮੇਰੀ ਉਪਜ' ਵਿੱਚ '+ Add' ਦਬਾਓ ਜਾਂ AI ਸਕੈਨ ਨਾਲ ਗ੍ਰੇਡ B/C ਫਸਲ ਲਿਸਟ ਕਰੋ।",
+      score: "ਖੇਤ ਸਕੋਰ 760 ਤੋਂ ਸ਼ੁਰੂ ਹੁੰਦਾ ਹੈ। ਹਰ ਸਫਲ ਡਿਲੀਵਰੀ +25 ਅੰਕ ਅਤੇ ਹਰ ₹1,000 ਕਮਾਈ +5 ਅੰਕ ਜੋੜਦੀ ਹੈ।",
+      loan: "650+ ਸਕੋਰ ਤੇ ਖੇਤ ਸਕੋਰ ਟੈਬ ਵਿੱਚ ਮਾਈਕ੍ਰੋ-ਲੋਨ ਯੋਗਤਾ ਖੁੱਲ੍ਹਦੀ ਹੈ।",
+      payment: "ਡਿਲੀਵਰੀ ਪੂਰੀ ਹੁੰਦੇ ਹੀ 'ਕਮਾਈ' ਟੈਬ ਵਿੱਚ ਰਕਮ ਜੁੜ ਜਾਂਦੀ ਹੈ।",
+      support: "ਮਦਦ ਲਈ 1800-543-8356 ਤੇ ਸਵੇਰੇ 8 ਤੋਂ ਰਾਤ 8 ਵਜੇ ਤੱਕ ਕਾਲ ਕਰੋ।",
+      scan: "ਡੈਸ਼ਬੋਰਡ ਤੇ 'AI Scan' ਦਬਾਓ ਅਤੇ ਫਸਲ ਦੀ ਫੋਟੋ ਲਓ।",
+      default: "ਕਿਰਪਾ ਕਰਕੇ ਹੇਠਾਂ ਦਿੱਤੇ ਵਿਕਲਪਾਂ ਵਿੱਚੋਂ ਚੁਣੋ।"
+    }
+  },
+  ur: {
+    title: "کھیت فلو گائیڈ",
+    welcome: "السلام علیکم! کھیت فلو استعمال کرنے میں آج میں آپ کی کیا مدد کر سکتا ہوں؟",
+    placeholder: "اپنا سوال لکھیں...",
+    options: [
+      { id: 'sell', text: "فصل کیسے بیچیں؟" },
+      { id: 'score', text: "کھیت اسکور کیا ہے؟" },
+      { id: 'loan', text: "قرض کیسے ملے گا؟" },
+      { id: 'payment', text: "ادائیگی دیکھیں" },
+      { id: 'support', text: "مدد نمبر" },
+      { id: 'scan', text: "AI اسکین کیسے کریں؟" }
+    ],
+    answers: {
+      sell: "'میری پیداوار' میں جا کر '+ Add' دبائیں یا AI اسکین سے گریڈ B/C فصل شائع کریں۔",
+      score: "کھیت اسکور 760 بیس لائن سے شروع ہوتا ہے۔ ہر کامیاب ڈلیوری پر +25 پوائنٹس ملتے ہیں۔",
+      loan: "650+ اسکور مکمل ہونے پر کھیت اسکور ٹیب میں مائیکرو لون کھل جاتا ہے۔",
+      payment: "ڈلیوری کی تصدیق کے بعد رقم 'آمدنی' ٹیب میں نظر آتی ہے۔",
+      support: "مدد کے لیے 1800-543-8356 پر صبح 8 سے رات 8 بجے تک کال کریں۔",
+      scan: "ڈیش بورڈ پر 'AI Scan' دبائیں اور فصل کی تصویر لیں۔",
+      default: "براہ کرم نیچے دیے گئے اختیارات میں سے ایک منتخب کریں۔"
+    }
+  },
+  hr: {
+    title: "खेतफ्लो मदद",
+    welcome: "राम राम जी! खेतफ्लो में बताओ आज थारी के मदद करां?",
+    placeholder: "अपना सवाल लिखो...",
+    options: [
+      { id: 'sell', text: "फसल कित्यूं बेचां?" },
+      { id: 'score', text: "खेत स्कोर के सै?" },
+      { id: 'loan', text: "लोन कित्यूं मिलैगा?" },
+      { id: 'payment', text: "रुपये कद आवैंगे?" },
+      { id: 'support', text: "मदद नंबर" },
+      { id: 'scan', text: "AI स्कैन कित्यूं चालै?" }
+    ],
+    answers: {
+      sell: "'मेरी फसल' में '+ Add' दबाओ या AI स्कैन तै फोटो खींच के भाव तय करो।",
+      score: "खेत स्कोर 760 तै शुरू होवै सै। हर पक्की डिलीवरी पै +25 नंबर जुड़ै सैं।",
+      loan: "650+ स्कोर होते ए 'खेत स्कोर' टैब में लोन खुल ज्या सै।",
+      payment: "डिलीवरी पक्की होते ए रुपये 'कमाई' टैब में दिख ज्यांगे।",
+      support: "जरूरी मदद खातिर 1800-543-8356 पै सवेरे 8 तै रात 8 बजे तक फोन करो।",
+      scan: "'AI Scan' दबा के फसल की फोटो खींचो, ग्रेड अपने आप बण ज्यागा।",
+      default: "नीचे दिये ऑप्शन चुनो या हेल्पलाइन पै बात करो।"
     }
   }
 };
@@ -68,19 +693,80 @@ const CROP_CATEGORIES = {
   Millets: ['Pearl Millet (Bajra)', 'Sorghum (Jowar)', 'Finger Millet (Ragi)', 'Foxtail Millet', 'Kodo Millet', 'Little Millet', 'Barnyard Millet', 'Proso Millet']
 };
 
+const MANDI_RATES = [
+  { crop: 'Tomato', gradeA: 40, gradeB: 22, gradeC: 15, trend: 'up' },
+  { crop: 'Onion', gradeA: 35, gradeB: 18, gradeC: 12, trend: 'down' },
+  { crop: 'Potato', gradeA: 28, gradeB: 15, gradeC: 10, trend: 'stable' },
+  { crop: 'Spinach', gradeA: 45, gradeB: 25, gradeC: 18, trend: 'up' },
+  { crop: 'Carrot', gradeA: 50, gradeB: 30, gradeC: 20, trend: 'up' },
+  { crop: 'Cauliflower', gradeA: 38, gradeB: 20, gradeC: 14, trend: 'down' },
+  { crop: 'Okra', gradeA: 42, gradeB: 24, gradeC: 16, trend: 'stable' },
+  { crop: 'Brinjal', gradeA: 30, gradeB: 16, gradeC: 10, trend: 'down' },
+  { crop: 'Ginger', gradeA: 120, gradeB: 80, gradeC: 50, trend: 'up' },
+  { crop: 'Garlic', gradeA: 140, gradeB: 95, gradeC: 65, trend: 'up' }
+];
+
 const CROP_INTELLIGENCE_DB = {
-  tomato: { crop: 'Tomato', gradeA: 24, gradeB: 18, gradeC: 12, unitWeightKg: 0.09, shelfLifeDays: 5, trend: 'up', bestUseB: 'HORECA Salads & Chopping', bestUseC: 'Purees, Gravies & Ketchup' },
-  onion: { crop: 'Onion', gradeA: 35, gradeB: 25, gradeC: 15, unitWeightKg: 0.12, shelfLifeDays: 21, trend: 'down', bestUseB: 'Restaurant Curries & Dicing', bestUseC: 'Onion Paste & Dehydrated Base' },
-  potato: { crop: 'Potato', gradeA: 22, gradeB: 16, gradeC: 10, unitWeightKg: 0.14, shelfLifeDays: 30, trend: 'stable', bestUseB: 'Hotel Kitchens, Chips & Fries', bestUseC: 'Mashed Prep & Samosa Filling' },
-  carrot: { crop: 'Carrot', gradeA: 50, gradeB: 35, gradeC: 25, unitWeightKg: 0.11, shelfLifeDays: 10, trend: 'up', bestUseB: 'Stir-Fry & Julienning', bestUseC: 'Juicing, Soups & Halwa' },
-  cabbage: { crop: 'Cabbage', gradeA: 22, gradeB: 15, gradeC: 10, unitWeightKg: 0.65, shelfLifeDays: 12, trend: 'stable', bestUseB: 'Fast-Food Momos & Noodles', bestUseC: 'Bulk Institutional Sabzi' },
-  cauliflower: { crop: 'Cauliflower', gradeA: 38, gradeB: 25, gradeC: 18, unitWeightKg: 0.55, shelfLifeDays: 7, trend: 'down', bestUseB: 'Catering Florets', bestUseC: 'Mixed Veg Gravy' },
-  spinach: { crop: 'Spinach', gradeA: 45, gradeB: 30, gradeC: 20, unitWeightKg: 0.25, shelfLifeDays: 3, trend: 'up', bestUseB: 'Fresh Palak Paneer', bestUseC: 'Blanched Puree' },
-  brinjal: { crop: 'Brinjal', gradeA: 30, gradeB: 20, gradeC: 12, unitWeightKg: 0.18, shelfLifeDays: 6, trend: 'down', bestUseB: 'Catering Curries', bestUseC: 'Baingan Bharta' },
-  okra: { crop: 'Okra', gradeA: 42, gradeB: 30, gradeC: 20, unitWeightKg: 0.02, shelfLifeDays: 5, trend: 'stable', bestUseB: 'Hotel Bhindi Fry', bestUseC: 'Institutional Mess Sambar' },
-  ginger: { crop: 'Ginger', gradeA: 120, gradeB: 85, gradeC: 60, unitWeightKg: 0.08, shelfLifeDays: 25, trend: 'up', bestUseB: 'Tea & Kitchen Slicing', bestUseC: 'Ginger-Garlic Paste' },
-  garlic: { crop: 'Garlic', gradeA: 150, gradeB: 110, gradeC: 75, unitWeightKg: 0.05, shelfLifeDays: 30, trend: 'up', bestUseB: 'Peeled Clove Supply', bestUseC: 'Garlic Paste & Powder' }
+  tomato: { crop: 'Tomato', icon: '🍅', gradeA: 40, gradeB: 22, gradeC: 15, unitWeightKg: 0.09, shelfLifeDays: 5, trend: 'up', bestUseB: 'HORECA Salads & Chopping', bestUseC: 'Purees, Gravies & Ketchup' },
+  onion: { crop: 'Onion', icon: '🧅', gradeA: 35, gradeB: 18, gradeC: 12, unitWeightKg: 0.12, shelfLifeDays: 21, trend: 'down', bestUseB: 'Restaurant Curries & Dicing', bestUseC: 'Onion Paste & Dehydrated Base' },
+  potato: { crop: 'Potato', icon: '🥔', gradeA: 28, gradeB: 15, gradeC: 10, unitWeightKg: 0.14, shelfLifeDays: 30, trend: 'stable', bestUseB: 'Hotel Kitchens, Chips & Fries', bestUseC: 'Mashed Prep & Samosa Filling' },
+  carrot: { crop: 'Carrot', icon: '🥕', gradeA: 50, gradeB: 30, gradeC: 20, unitWeightKg: 0.11, shelfLifeDays: 10, trend: 'up', bestUseB: 'Stir-Fry & Julienning', bestUseC: 'Juicing, Soups & Halwa' },
+  cabbage: { crop: 'Cabbage', icon: '🥬', gradeA: 24, gradeB: 15, gradeC: 10, unitWeightKg: 0.65, shelfLifeDays: 12, trend: 'stable', bestUseB: 'Fast-Food Momos & Noodles', bestUseC: 'Bulk Institutional Sabzi' },
+  cauliflower: { crop: 'Cauliflower', icon: '🥦', gradeA: 38, gradeB: 20, gradeC: 14, unitWeightKg: 0.55, shelfLifeDays: 7, trend: 'down', bestUseB: 'Catering Florets', bestUseC: 'Mixed Veg Gravy' },
+  spinach: { crop: 'Spinach', icon: '🥬', gradeA: 45, gradeB: 25, gradeC: 18, unitWeightKg: 0.25, shelfLifeDays: 3, trend: 'up', bestUseB: 'Fresh Palak Paneer', bestUseC: 'Blanched Puree' },
+  brinjal: { crop: 'Brinjal', icon: '🍆', gradeA: 30, gradeB: 16, gradeC: 10, unitWeightKg: 0.18, shelfLifeDays: 6, trend: 'down', bestUseB: 'Catering Curries', bestUseC: 'Baingan Bharta' },
+  okra: { crop: 'Okra', icon: '🫑', gradeA: 42, gradeB: 24, gradeC: 16, unitWeightKg: 0.02, shelfLifeDays: 5, trend: 'stable', bestUseB: 'Hotel Bhindi Fry', bestUseC: 'Institutional Mess Sambar' },
+  ginger: { crop: 'Ginger', icon: '🫚', gradeA: 120, gradeB: 80, gradeC: 50, unitWeightKg: 0.08, shelfLifeDays: 25, trend: 'up', bestUseB: 'Tea & Kitchen Slicing', bestUseC: 'Ginger-Garlic Paste' },
+  garlic: { crop: 'Garlic', icon: '🧄', gradeA: 140, gradeB: 95, gradeC: 65, unitWeightKg: 0.05, shelfLifeDays: 30, trend: 'up', bestUseB: 'Peeled Clove Supply', bestUseC: 'Garlic Paste & Powder' },
+  peas: { crop: 'Peas', icon: '🫛', gradeA: 65, gradeB: 42, gradeC: 28, unitWeightKg: 0.04, shelfLifeDays: 5, trend: 'up', bestUseB: 'Matar Paneer & Pulao', bestUseC: 'Frozen Commercial Mix' },
+  capsicum: { crop: 'Capsicum', icon: '🫑', gradeA: 70, gradeB: 44, gradeC: 28, unitWeightKg: 0.15, shelfLifeDays: 7, trend: 'up', bestUseB: 'Indo-Chinese & Pizza', bestUseC: 'Relishes & Sauces' },
+  chilli: { crop: 'Chilli', icon: '🌶️', gradeA: 80, gradeB: 52, gradeC: 35, unitWeightKg: 0.02, shelfLifeDays: 10, trend: 'stable', bestUseB: 'Tadka & Kitchen Spice', bestUseC: 'Chilli Paste & Pickle' },
+  'bottle gourd': { crop: 'Bottle Gourd', icon: '🥒', gradeA: 26, gradeB: 16, gradeC: 10, unitWeightKg: 0.8, shelfLifeDays: 8, trend: 'stable', bestUseB: 'Institutional Hostel Curry', bestUseC: 'Juice & Halwa Prep' },
+  'bitter gourd': { crop: 'Bitter Gourd', icon: '🥒', gradeA: 48, gradeB: 30, gradeC: 20, unitWeightKg: 0.12, shelfLifeDays: 6, trend: 'stable', bestUseB: 'Stuffed & Sautéed Dishes', bestUseC: 'Health Juice Processing' },
+  apple: { crop: 'Apple', icon: '🍎', gradeA: 130, gradeB: 85, gradeC: 55, unitWeightKg: 0.16, shelfLifeDays: 20, trend: 'stable', bestUseB: 'Bakery Tarts & Salads', bestUseC: 'Cider, Jam & Juice' },
+  banana: { crop: 'Banana', icon: '🍌', gradeA: 45, gradeB: 28, gradeC: 18, unitWeightKg: 0.14, shelfLifeDays: 4, trend: 'up', bestUseB: 'Hospitality Smoothies', bestUseC: 'Puree, Chips & Bakery' },
+  mango: { crop: 'Mango', icon: '🥭', gradeA: 90, gradeB: 58, gradeC: 36, unitWeightKg: 0.25, shelfLifeDays: 6, trend: 'up', bestUseB: 'Hotel Desserts & Cubes', bestUseC: 'Pulp, Juice & Aamras' },
+  orange: { crop: 'Orange', icon: '🍊', gradeA: 70, gradeB: 45, gradeC: 28, unitWeightKg: 0.15, shelfLifeDays: 12, trend: 'stable', bestUseB: 'Hotel Breakfast Juice', bestUseC: 'Squash & Concentrate' },
+  grapes: { crop: 'Grapes', icon: '🍇', gradeA: 95, gradeB: 62, gradeC: 40, unitWeightKg: 0.5, shelfLifeDays: 6, trend: 'up', bestUseB: 'Buffet Fruit Salad', bestUseC: 'Juice & Raisin Drying' },
+  papaya: { crop: 'Papaya', icon: '🍈', gradeA: 40, gradeB: 24, gradeC: 16, unitWeightKg: 1.1, shelfLifeDays: 5, trend: 'stable', bestUseB: 'Diced Fruit Cups', bestUseC: 'Smoothies & Chutneys' },
+  pomegranate: { crop: 'Pomegranate', icon: '🍎', gradeA: 140, gradeB: 92, gradeC: 60, unitWeightKg: 0.25, shelfLifeDays: 15, trend: 'up', bestUseB: 'Aril Garnishing', bestUseC: 'Cold-Pressed Juice' },
+  guava: { crop: 'Guava', icon: '🍐', gradeA: 55, gradeB: 35, gradeC: 22, unitWeightKg: 0.18, shelfLifeDays: 6, trend: 'stable', bestUseB: 'Fruit Platter Service', bestUseC: 'Guava Nectar & Jelly' },
+  watermelon: { crop: 'Watermelon', icon: '🍉', gradeA: 26, gradeB: 16, gradeC: 11, unitWeightKg: 2.5, shelfLifeDays: 7, trend: 'up', bestUseB: 'Catering Melon Cubes', bestUseC: 'Fresh Kitchen Juice' },
+  muskmelon: { crop: 'Muskmelon', icon: '🍈', gradeA: 36, gradeB: 22, gradeC: 15, unitWeightKg: 1.0, shelfLifeDays: 6, trend: 'stable', bestUseB: 'Hotel Fruit Buffet', bestUseC: 'Milkshakes & Smoothies' },
+  pineapple: { crop: 'Pineapple', icon: '🍍', gradeA: 50, gradeB: 32, gradeC: 22, unitWeightKg: 1.3, shelfLifeDays: 8, trend: 'up', bestUseB: 'Pizza Toppings & Rings', bestUseC: 'Canned Crush & Juice' },
+  strawberry: { crop: 'Strawberry', icon: '🍓', gradeA: 240, gradeB: 160, gradeC: 105, unitWeightKg: 0.2, shelfLifeDays: 3, trend: 'up', bestUseB: 'Pastry Decoration', bestUseC: 'Syrups, Jam & Ice Cream' },
+  'custard apple': { crop: 'Custard Apple', icon: '🍏', gradeA: 90, gradeB: 58, gradeC: 38, unitWeightKg: 0.22, shelfLifeDays: 4, trend: 'stable', bestUseB: 'Sitaphal Cream Desserts', bestUseC: 'Frozen Pulp' },
+  millet: { crop: 'Millet', icon: '🌾', gradeA: 58, gradeB: 42, gradeC: 30, unitWeightKg: 1.0, shelfLifeDays: 120, trend: 'up', bestUseB: 'Commercial Atta & Roti', bestUseC: 'Institutional Porridge & Feed' }
 };
+
+function getCropIcon(cropName = '') {
+  const key = (cropName || '').trim().toLowerCase();
+  if (CROP_INTELLIGENCE_DB[key]?.icon) return CROP_INTELLIGENCE_DB[key].icon;
+  const partial = Object.keys(CROP_INTELLIGENCE_DB).find(k => key.includes(k) || k.includes(key));
+  return partial ? CROP_INTELLIGENCE_DB[partial].icon : '🌾';
+}
+
+function compressImageToDataUrl(file, maxWidth = 800, quality = 0.78) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Failed to read image file.'));
+    reader.onload = (ev) => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Invalid image file.'));
+      img.onload = () => {
+        const scale = Math.min(1, maxWidth / (img.width || maxWidth));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round((img.width || maxWidth) * scale);
+        canvas.height = Math.round((img.height || maxWidth) * scale);
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 const REGIONAL_MANDI_FACTORS = [
   { keywords: ['shillong', 'meghalaya', 'dhankhetti', 'laitumkhrah', 'umiam', 'khasi'], mandiName: 'Mawiong Regulated Market (Shillong)', factor: 1.12, baselineHoreca: 46 },
@@ -317,8 +1003,7 @@ function detectProduceBlobsOnCanvas(canvas) {
 
   rawBlobs.sort((a, b) => b.cellCount - a.cellCount);
   if (rawBlobs.length === 0) {
-    const centerAudit = analyzePatchTextureAndGrade(canvas, 50, 48, 'Onion', 'B');
-    return [{ x: 50, y: 48, grade: centerAudit.grade, crop_name: 'Onion', defect_tag: centerAudit.defect_tag }];
+    return [];
   }
 
   const largest = rawBlobs[0];
@@ -328,7 +1013,30 @@ function detectProduceBlobsOnCanvas(canvas) {
 const LanguageContext = createContext();
 
 function LanguageProvider({ children }) {
-  const [lang, setLang] = useState('en');
+  const [lang, setLangState] = useState(() => {
+    try {
+      const saved = window.localStorage.getItem('khetflow_farmer_lang');
+      return saved && TRANSLATIONS[saved] ? saved : 'en';
+    } catch {
+      return 'en';
+    }
+  });
+
+  const setLang = useCallback((nextLang) => {
+    const valid = TRANSLATIONS[nextLang] ? nextLang : 'en';
+    setLangState(valid);
+    try {
+      window.localStorage.setItem('khetflow_farmer_lang', valid);
+    } catch {
+      // Ignore private-mode storage blocks
+    }
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === 'ur' ? 'rtl' : 'ltr';
+  }, [lang]);
+
   const t = (key) => TRANSLATIONS[lang]?.[key] || TRANSLATIONS['en']?.[key] || key;
   return (
     <LanguageContext.Provider value={{ lang, setLang, t }}>
@@ -420,18 +1128,85 @@ function AnimatedBackground() {
 }
 
 // --- Weather Widget Component (Compact on Mobile, Executive on Desktop) ---
+function getClusterCoords(loc = '') {
+  const lower = (loc || '').toLowerCase();
+  if (lower.includes('shillong') || lower.includes('meghalaya')) return [25.5788, 91.8933];
+  if (lower.includes('jorhat')) return [26.7509, 94.2037];
+  if (lower.includes('chandigarh') || lower.includes('punjab')) return [30.7333, 76.7794];
+  if (lower.includes('delhi') || lower.includes('haryana') || lower.includes('hisar')) return [28.6139, 77.209];
+  return [26.1445, 91.7362];
+}
+
+function mapWeatherCode(code) {
+  if (code === 0) return { label: 'Clear Sky', rain: false };
+  if (code <= 3) return { label: 'Partly Cloudy', rain: false };
+  if (code <= 48) return { label: 'Misty', rain: false };
+  return { label: 'Rain Showers', rain: true };
+}
+
 function WeatherWidget({ location, isMobileBox }) {
-  const [weather] = useState({
+  const [weather, setWeather] = useState({
     temp: 28,
-    condition: 'Sunny',
-    humidity: 65,
-    wind: 12,
+    condition: 'Clear Sky',
+    humidity: 64,
+    wind: 10,
     forecast: [
-      { day: 'Mon', temp: 28, icon: <Sun className="w-5 h-5 text-amber-400" /> },
-      { day: 'Tue', temp: 27, icon: <CloudRain className="w-5 h-5 text-blue-400" /> },
-      { day: 'Wed', temp: 29, icon: <Sun className="w-5 h-5 text-amber-400" /> },
+      { day: 'Today', temp: 28, rain: false },
+      { day: 'Tmrw', temp: 27, rain: true },
+      { day: 'Next', temp: 29, rain: false }
     ]
   });
+
+  useEffect(() => {
+    let mounted = true;
+    const [fallbackLat, fallbackLon] = getClusterCoords(location);
+
+    const loadForecast = async (lat, lon) => {
+      try {
+        const res = await fetch(
+          `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code&daily=weather_code,temperature_2m_max&timezone=auto&forecast_days=4`
+        );
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!mounted || !data.current) return;
+        const currentMeta = mapWeatherCode(Number(data.current.weather_code ?? 1));
+        const dailyTimes = data.daily?.time || [];
+        const dailyTemps = data.daily?.temperature_2m_max || [];
+        const dailyCodes = data.daily?.weather_code || [];
+        const nextDays = [1, 2, 3].map((idx) => {
+          const d = dailyTimes[idx] ? new Date(`${dailyTimes[idx]}T00:00:00`) : new Date(Date.now() + idx * 86400000);
+          return {
+            day: d.toLocaleDateString('en-US', { weekday: 'short' }),
+            temp: Math.round(dailyTemps[idx] ?? data.current.temperature_2m ?? 28),
+            rain: mapWeatherCode(Number(dailyCodes[idx] ?? 1)).rain
+          };
+        });
+        setWeather({
+          temp: Math.round(data.current.temperature_2m ?? 28),
+          condition: currentMeta.label,
+          humidity: Math.round(data.current.relative_humidity_2m ?? 64),
+          wind: Math.round(data.current.wind_speed_10m ?? 10),
+          forecast: nextDays
+        });
+      } catch (err) {
+        console.debug('Live weather fetch skipped:', err?.message);
+      }
+    };
+
+    if (navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => loadForecast(pos.coords.latitude, pos.coords.longitude),
+        () => loadForecast(fallbackLat, fallbackLon),
+        { timeout: 3500, maximumAge: 300000 }
+      );
+    } else {
+      loadForecast(fallbackLat, fallbackLon);
+    }
+
+    return () => {
+      mounted = false;
+    };
+  }, [location]);
 
   if (isMobileBox) {
     return (
@@ -463,7 +1238,7 @@ function WeatherWidget({ location, isMobileBox }) {
           </div>
           <div className="flex items-center gap-1.5 text-slate-500 mt-1">
             <MapPin className="w-3.5 h-3.5 text-rose-500 shrink-0" />
-            <span className="font-bold text-sm">{location || 'Azara, Kamrup, Assam'}</span>
+            <span className="font-bold text-sm">{location || 'Farm Location Not Set'}</span>
           </div>
         </div>
       </div>
@@ -485,7 +1260,9 @@ function WeatherWidget({ location, isMobileBox }) {
         {weather.forecast.map((day, i) => (
           <div key={i} className="flex flex-col items-center gap-1 w-14">
             <span className="text-[11px] font-bold text-slate-400">{day.day}</span>
-            <div className="my-0.5">{day.icon}</div>
+            <div className="my-0.5">
+              {day.rain ? <CloudRain className="w-5 h-5 text-blue-400" /> : <Sun className="w-5 h-5 text-amber-400" />}
+            </div>
             <span className="font-extrabold text-slate-700 text-xs">{day.temp}°</span>
           </div>
         ))}
@@ -496,15 +1273,7 @@ function WeatherWidget({ location, isMobileBox }) {
 
 // --- Mandi Ticker Component ---
 function MandiTicker() {
-  const rates = [
-    { crop: "Tomato", gradeA: 24, gradeB: 18, gradeC: 12 },
-    { crop: "Onion", gradeA: 35, gradeB: 25, gradeC: 15 },
-    { crop: "Potato", gradeA: 22, gradeB: 16, gradeC: 10 },
-    { crop: "Spinach", gradeA: 45, gradeB: 30, gradeC: 20 },
-    { crop: "Carrot", gradeA: 50, gradeB: 35, gradeC: 25 },
-    { crop: "Cauliflower", gradeA: 38, gradeB: 25, gradeC: 18 },
-    { crop: "Okra", gradeA: 42, gradeB: 30, gradeC: 20 }
-  ];
+  const rates = MANDI_RATES;
 
   return (
     <div className="bg-slate-900 text-white py-1.5 overflow-hidden relative z-30">
@@ -527,45 +1296,73 @@ function MandiTicker() {
 }
 
 // --- QR Code Modal ---
-function QRCodeModal({ listing, onClose }) {
-  const [sha256Hash, setSha256Hash] = useState(listing.sha256Seal || '');
+function QRCodeModal({ listing, order, onClose }) {
+  const [sha256Hash, setSha256Hash] = useState(listing?.sha256Seal || order?.sha256Seal || '');
+  const codeId = order ? `order-${order.id}` : listing.id;
 
   useEffect(() => {
-    if (!listing.sha256Seal) {
-      generateSHA256Seal({ id: listing.id, name: listing.name, grade: listing.grade, qty: listing.quantity }).then(setSha256Hash);
+    const existingSeal = listing?.sha256Seal || order?.sha256Seal;
+    if (!existingSeal) {
+      generateSHA256Seal(
+        order
+          ? { orderId: order.id, farmerId: order.farmerId, farmName: order.farmName }
+          : { id: listing.id, name: listing.name, grade: listing.grade, qty: listing.quantity }
+      ).then(setSha256Hash);
     }
-  }, [listing]);
+  }, [listing, order]);
 
-  const qrData = JSON.stringify({
-    id: listing.id,
-    name: listing.name,
-    quantity: listing.quantity,
-    price: listing.price,
-    grade: listing.grade,
-    farmerId: listing.farmerId,
-    farmerName: listing.farmerName || 'Verified Farmer',
-    farmName: listing.farmName || 'Verified Farm',
-    farmLocation: listing.farmLocation || 'Assam',
-    sha256Seal: sha256Hash,
-    timestamp: new Date().toISOString()
-  });
+  const qrData = JSON.stringify(
+    order
+      ? {
+          orderId: order.id,
+          id: order.id,
+          farmerId: order.farmerId || order.items?.[0]?.farmerId,
+          farmerName: order.farmerName || order.items?.[0]?.farmerName || 'Verified Farmer',
+          farmName: order.farmName || order.items?.[0]?.farmName || 'Verified Farm',
+          businessName: order.businessName || 'HORECA Buyer',
+          sha256Seal: sha256Hash,
+          timestamp: new Date().toISOString()
+        }
+      : {
+          id: listing.id,
+          listingId: listing.id,
+          name: listing.name,
+          quantity: listing.quantity,
+          price: listing.price,
+          grade: listing.grade,
+          farmerId: listing.farmerId,
+          farmerName: listing.farmerName || 'Verified Farmer',
+          farmName: listing.farmName || 'Verified Farm',
+          farmLocation: listing.farmLocation || 'Verified Location',
+          sha256Seal: sha256Hash,
+          timestamp: new Date().toISOString()
+        }
+  );
 
   const downloadQR = () => {
-    const svg = document.getElementById(`qr-${listing.id}`);
+    const svg = document.getElementById(`qr-${codeId}`);
+    if (!svg) return;
     const svgData = new XMLSerializer().serializeToString(svg);
+    const svgBlob = new Blob([svgData], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(svgBlob);
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d');
     const img = new Image();
     img.onload = () => {
-      canvas.width = img.width;
-      canvas.height = img.height;
-      ctx.drawImage(img, 0, 0);
+      canvas.width = (img.width || 220) + 32;
+      canvas.height = (img.height || 220) + 32;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 16, 16);
+      URL.revokeObjectURL(url);
       const downloadLink = document.createElement('a');
-      downloadLink.download = `${listing.name.replace(/\s+/g, '_')}_QR.png`;
+      const fileLabel = (order ? `Order_${order.id.slice(0, 8)}` : listing.name).replace(/\s+/g, '_');
+      downloadLink.download = `${fileLabel}_QR.png`;
       downloadLink.href = canvas.toDataURL('image/png');
       downloadLink.click();
     };
-    img.src = 'data:image/svg+xml;base64,' + btoa(svgData);
+    img.onerror = () => URL.revokeObjectURL(url);
+    img.src = url;
   };
 
   return (
@@ -574,30 +1371,45 @@ function QRCodeModal({ listing, onClose }) {
         <div className="p-5 text-center border-b border-slate-100">
           <h2 className="text-lg md:text-xl font-black text-slate-900 flex items-center justify-center gap-2">
             <QrCode className="w-5 h-5 text-emerald-600" />
-            SHA-256 Product Code
+            {order ? 'Order Custody QR Seal' : 'SHA-256 Product Code'}
           </h2>
-          <p className="text-slate-500 font-medium text-xs mt-0.5">Scan to verify authenticity & grade</p>
+          <p className="text-slate-500 font-medium text-xs mt-0.5">
+            {order ? 'Show this QR to rider or buyer for custody transfer' : 'Scan to verify authenticity & grade'}
+          </p>
         </div>
 
         <div className="p-6 flex flex-col items-center">
           <div className="bg-white p-4 rounded-2xl border border-slate-200 mb-5">
-            <QRCode id={`qr-${listing.id}`} value={qrData} size={180} level="H" style={{ height: "auto", maxWidth: "100%", width: "100%" }} />
+            <QRCode id={`qr-${codeId}`} value={qrData} size={180} level="H" style={{ height: "auto", maxWidth: "100%", width: "100%" }} />
           </div>
 
           <div className="w-full bg-slate-50 rounded-2xl p-4 mb-5 text-left border border-slate-200/80">
             <div className="grid grid-cols-2 gap-y-2 text-xs md:text-sm">
-              <span className="text-slate-500 font-bold">Product:</span>
-              <span className="font-extrabold text-slate-900 text-right">{listing.name}</span>
-              <span className="text-slate-500 font-bold">Grade:</span>
-              <span className="font-extrabold text-emerald-700 text-right">Grade {listing.grade}</span>
-              <span className="text-slate-500 font-bold">Quantity:</span>
-              <span className="font-extrabold text-slate-900 text-right">{listing.quantity} kg</span>
-              <span className="text-slate-500 font-bold">Farm:</span>
-              <span className="font-extrabold text-slate-900 text-right truncate">{listing.farmName || 'Unknown'}</span>
+              {order ? (
+                <>
+                  <span className="text-slate-500 font-bold">Order ID:</span>
+                  <span className="font-mono font-extrabold text-slate-900 text-right">#{order.id.slice(0, 8)}</span>
+                  <span className="text-slate-500 font-bold">Buyer:</span>
+                  <span className="font-extrabold text-slate-900 text-right truncate">{order.businessName || 'HORECA Buyer'}</span>
+                  <span className="text-slate-500 font-bold">Status:</span>
+                  <span className="font-extrabold text-emerald-700 text-right uppercase">{order.status}</span>
+                </>
+              ) : (
+                <>
+                  <span className="text-slate-500 font-bold">Product:</span>
+                  <span className="font-extrabold text-slate-900 text-right">{listing.name}</span>
+                  <span className="text-slate-500 font-bold">Grade:</span>
+                  <span className="font-extrabold text-emerald-700 text-right">Grade {listing.grade}</span>
+                  <span className="text-slate-500 font-bold">Quantity:</span>
+                  <span className="font-extrabold text-slate-900 text-right">{listing.quantity} kg</span>
+                  <span className="text-slate-500 font-bold">Farm:</span>
+                  <span className="font-extrabold text-slate-900 text-right truncate">{listing.farmName || 'My Farm'}</span>
+                </>
+              )}
             </div>
             <div className="mt-3 pt-2.5 border-t border-slate-200 flex justify-between text-[11px] text-slate-500 font-bold">
               <span>SHA-256 SEAL</span>
-              <span className="font-mono text-emerald-700">{sha256Hash ? `${sha256Hash.slice(0, 14)}...` : listing.id.substring(0, 12)}</span>
+              <span className="font-mono text-emerald-700">{sha256Hash ? `${sha256Hash.slice(0, 14)}...` : codeId.substring(0, 12)}</span>
             </div>
           </div>
 
@@ -619,12 +1431,13 @@ function QRCodeModal({ listing, onClose }) {
 
 function PriceDiscoveryModal({ listing, onClose, onConfirm, setListing, farmerLocation }) {
   const cropIntel = getCropIntel(listing.name);
+  const initialProfile = getRegionalMandiProfile(farmerLocation || 'Guwahati, Assam');
   const [geoState, setGeoState] = useState({
-    loading: true,
+    loading: Boolean(navigator.geolocation),
     detectedCity: farmerLocation || 'Guwahati, Assam',
-    mandiName: 'Pamohi & Beltola Regulated Mandi',
-    regionalFactor: 1.05,
-    horecaCount: 54,
+    mandiName: initialProfile.mandiName,
+    regionalFactor: initialProfile.factor,
+    horecaCount: initialProfile.baselineHoreca,
     hospitalsAndHostels: 14
   });
 
@@ -635,21 +1448,13 @@ function PriceDiscoveryModal({ listing, onClose, onConfirm, setListing, farmerLo
     const fallbackProfile = getRegionalMandiProfile(farmerLocation || 'Guwahati, Assam');
 
     if (!navigator.geolocation) {
-      setGeoState({
-        loading: false,
-        detectedCity: farmerLocation || 'Guwahati, Assam',
-        mandiName: fallbackProfile.mandiName,
-        regionalFactor: fallbackProfile.factor,
-        horecaCount: fallbackProfile.baselineHoreca,
-        hospitalsAndHostels: 14
-      });
-      return;
+      return () => { isMounted = false; };
     }
 
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
         const { latitude, longitude } = pos.coords;
-        let cityLabel = farmerLocation || 'Guwahati Cluster';
+        let cityLabel = farmerLocation || 'Regional Cluster';
         let profile = fallbackProfile;
 
         try {
@@ -662,7 +1467,9 @@ function PriceDiscoveryModal({ listing, onClose, onConfirm, setListing, farmerLo
             cityLabel = [town, state].filter(Boolean).join(', ') || cityLabel;
             profile = getRegionalMandiProfile(`${cityLabel} ${nomData.display_name || ''}`);
           }
-        } catch {}
+        } catch (err) {
+          console.debug('Reverse geocode fallback:', err?.message);
+        }
 
         let horecaFound = profile.baselineHoreca;
         let instFound = 14;
@@ -677,7 +1484,9 @@ function PriceDiscoveryModal({ listing, onClose, onConfirm, setListing, farmerLo
               instFound = Math.max(5, Math.round(horecaFound * 0.22));
             }
           }
-        } catch {}
+        } catch (err) {
+          console.debug('Overpass HORECA count fallback:', err?.message);
+        }
 
         if (isMounted) {
           setGeoState({
@@ -712,13 +1521,16 @@ function PriceDiscoveryModal({ listing, onClose, onConfirm, setListing, farmerLo
   const horecaSurgePct = Math.min(9, Math.max(3, Math.round(geoState.horecaCount / 11)));
   const horecaMultiplier = 1 + (horecaSurgePct / 100);
 
-  const dynamicGradeB = Math.max(8, Math.round(regionalGradeA * 0.69 * horecaMultiplier * timeFactorObj.multiplier));
-  const dynamicGradeC = Math.max(5, Math.round(regionalGradeA * 0.48 * horecaMultiplier * timeFactorObj.multiplier));
+  const dynamicGradeB = Math.max(8, Math.round(cropIntel.gradeB * geoState.regionalFactor * horecaMultiplier * timeFactorObj.multiplier));
+  const dynamicGradeC = Math.max(5, Math.round(cropIntel.gradeC * geoState.regionalFactor * horecaMultiplier * timeFactorObj.multiplier));
   const marketRate = listing.grade === 'B' ? dynamicGradeB : dynamicGradeC;
 
+  const hasCustomPrice = Boolean(listing.priceEditedByUser);
   useEffect(() => {
-    setListing(prev => ({ ...prev, price: marketRate }));
-  }, [marketRate, listing.grade]);
+    if (!hasCustomPrice) {
+      setListing(prev => (prev.priceEditedByUser ? prev : { ...prev, price: marketRate }));
+    }
+  }, [marketRate, hasCustomPrice, setListing]);
 
   const userPrice = parseFloat(listing.price) || marketRate;
   const middlemanPrice = Math.max(2, Math.floor(regionalGradeA * 0.28));
@@ -780,14 +1592,14 @@ function PriceDiscoveryModal({ listing, onClose, onConfirm, setListing, farmerLo
               <div className="flex flex-col gap-1 bg-white p-1 rounded-xl border border-emerald-200 shrink-0">
                 <button
                   type="button"
-                  onClick={() => setListing({ ...listing, grade: 'B', price: dynamicGradeB })}
+                  onClick={() => setListing({ ...listing, grade: 'B', price: dynamicGradeB, priceEditedByUser: false })}
                   className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition-all ${listing.grade === 'B' ? 'bg-emerald-600 text-white' : 'text-slate-600'}`}
                 >
                   Gr B: ₹{dynamicGradeB}
                 </button>
                 <button
                   type="button"
-                  onClick={() => setListing({ ...listing, grade: 'C', price: dynamicGradeC })}
+                  onClick={() => setListing({ ...listing, grade: 'C', price: dynamicGradeC, priceEditedByUser: false })}
                   className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition-all ${listing.grade === 'C' ? 'bg-amber-500 text-white' : 'text-slate-600'}`}
                 >
                   Gr C: ₹{dynamicGradeC}
@@ -853,7 +1665,7 @@ function PriceDiscoveryModal({ listing, onClose, onConfirm, setListing, farmerLo
                   <input 
                     type="number" 
                     value={listing.price} 
-                    onChange={(e) => setListing({...listing, price: e.target.value})}
+                    onChange={(e) => setListing({...listing, price: e.target.value, priceEditedByUser: true})}
                     className="w-full bg-emerald-50/50 border border-emerald-300 rounded-xl px-3.5 py-2 outline-none text-xl font-black text-emerald-950"
                   />
                   <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-emerald-700 font-bold text-sm">/kg</span>
@@ -888,35 +1700,40 @@ function AICameraModal({ onClose, onComplete }) {
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
   const fileInputRef = useRef(null);
-  const [stream, setStream] = useState(null);
+  const streamRef = useRef(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [reviewData, setReviewData] = useState(null);
+  const [scanError, setScanError] = useState('');
 
-  useEffect(() => {
-    startCamera();
-    return () => stopCamera();
+  const stopCamera = useCallback(() => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach(track => track.stop());
+      streamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
   }, []);
 
-  const startCamera = async () => {
+  const startCamera = useCallback(async () => {
     try {
-      const mediaStream = await navigator.mediaDevices.getUserMedia({ 
-        video: { facingMode: 'environment' } 
+      stopCamera();
+      const mediaStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'environment' }
       });
-      setStream(mediaStream);
+      streamRef.current = mediaStream;
       if (videoRef.current) {
         videoRef.current.srcObject = mediaStream;
       }
     } catch (err) {
       console.warn("Camera access issue:", err);
     }
-  };
+  }, [stopCamera]);
 
-  const stopCamera = () => {
-    if (stream) {
-      stream.getTracks().forEach(track => track.stop());
-      setStream(null);
-    }
-  };
+  useEffect(() => {
+    startCamera();
+    return () => stopCamera();
+  }, [startCamera, stopCamera]);
 
   // Recomputes batch Grade B and Grade C counts directly from the verified item dots so they NEVER mismatch
   const buildSyncedBatchesFromItems = (itemsList) => {
@@ -1044,19 +1861,29 @@ CRITICAL RULES:
 
       setReviewData({
         image: base64Image,
-        modelLabel: 'Qwen 3.8-27B Vision',
+        modelLabel: 'Qwen 3.8-27B Vision (Cloud)',
         batches: syncedBatches,
-        items: verifiedItems
+        items: verifiedItems,
+        noAutoDetect: verifiedItems.length === 0
       });
       stopCamera();
     } catch (error) {
-      console.warn("Using pixel-texture vision audit:", error);
-      const syncedBatches = buildSyncedBatchesFromItems(localItems);
+      console.warn("Using local pixel-texture vision audit:", error);
+      const fallbackBatches = localItems.length > 0
+        ? buildSyncedBatchesFromItems(localItems)
+        : [{
+            crop_name: 'Tomato',
+            grade_b_count: 1,
+            grade_c_count: 0,
+            defect_notes: 'No produce cluster auto-detected — adjust crop/counts manually below.',
+            isSelected: true
+          }];
       setReviewData({
         image: base64Image,
-        modelLabel: 'Qwen 3.8-27B Vision',
-        batches: syncedBatches,
-        items: localItems
+        modelLabel: 'Local Surface Texture Audit',
+        batches: fallbackBatches,
+        items: localItems,
+        noAutoDetect: localItems.length === 0
       });
       stopCamera();
     }
@@ -1138,9 +1965,10 @@ CRITICAL RULES:
 
   const handleConfirmAndList = () => {
     if (!reviewData) return;
+    setScanError('');
     const selectedBatches = reviewData.batches.filter(b => b.isSelected);
     if (selectedBatches.length === 0) {
-      alert("Please select at least one produce batch to list.");
+      setScanError("Please select at least one produce batch to list.");
       return;
     }
 
@@ -1155,7 +1983,7 @@ CRITICAL RULES:
     });
 
     if (finalItemsToLog.length === 0) {
-      alert("Please ensure count is at least 1.");
+      setScanError("Please ensure at least 1 Grade B or Grade C item count is set.");
       return;
     }
 
@@ -1218,7 +2046,17 @@ CRITICAL RULES:
             <span className="text-[11px] font-bold text-slate-500 hl-yellow">Tap any dot on photo or +/- to adjust</span>
           </div>
           
-          <div className="space-y-2.5 mb-4">
+            <div className="space-y-2.5 mb-4">
+            {scanError && (
+              <div className="bg-rose-50 border border-rose-200 text-rose-700 px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" /> {scanError}
+              </div>
+            )}
+            {reviewData.noAutoDetect && (
+              <div className="bg-amber-50 border border-amber-200 text-amber-800 px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-2">
+                <Info className="w-4 h-4 shrink-0" /> Could not isolate produce contours automatically. Adjust crop name or counts below.
+              </div>
+            )}
             {reviewData.batches.map((batch, idx) => {
               const unitKg = getCropIntel(batch.crop_name).unitWeightKg || 0.12;
               const estKg = ((batch.grade_b_count + batch.grade_c_count) * unitKg).toFixed(2);
@@ -1393,13 +2231,16 @@ function LiveTrackingModal({ order, onClose }) {
   const mapRef = useRef(null);
   const mapContainerRef = useRef(null);
   const markerRef = useRef(null);
-  const [progress, setProgress] = useState(0);
+
+  const progress = useMemo(() => {
+    if (order.status === 'delivered') return 100;
+    if (order.status === 'picked') return 65;
+    if (order.status === 'accepted') return 35;
+    return 15;
+  }, [order.status]);
 
   useEffect(() => {
-    let target = 15; 
-    if (order.status === 'picked') target = 65; 
-    if (order.status === 'delivered') target = 100; 
-    setProgress(target);
+    const target = progress;
 
     const initMap = () => {
       if (mapRef.current || !mapContainerRef.current) return;
@@ -1445,7 +2286,7 @@ function LiveTrackingModal({ order, onClose }) {
     }
 
     return () => { if (mapRef.current) { mapRef.current.remove(); mapRef.current = null; } };
-  }, [order]);
+  }, [order, progress]);
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 animate-in fade-in duration-200">
@@ -1497,12 +2338,12 @@ function Chatbot() {
   const [isTyping, setIsTyping] = useState(false);
   const messagesEndRef = useRef(null);
   const content = BOT_TRANSLATIONS[lang] || BOT_TRANSLATIONS['en'];
+  const displayedMessages = useMemo(
+    () => (messages.length > 0 ? messages : [{ type: 'bot', text: content.welcome }]),
+    [messages, content.welcome]
+  );
 
-  useEffect(() => {
-    if (isOpen && messages.length === 0) setMessages([{ type: 'bot', text: content.welcome }]);
-  }, [lang, isOpen]);
-
-  useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages, isTyping]);
+  useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: "smooth" }); }, [displayedMessages, isTyping]);
 
   const handleOptionClick = (option) => {
     setMessages(prev => [...prev, { type: 'user', text: option.text }]);
@@ -1540,7 +2381,7 @@ function Chatbot() {
           <button onClick={() => setIsOpen(false)} className="p-1.5 rounded-full text-slate-400 hover:text-white"><X className="w-4 h-4" /></button>
         </div>
         <div className="flex-1 overflow-y-auto p-3.5 space-y-2.5">
-          {messages.map((msg, idx) => (
+          {displayedMessages.map((msg, idx) => (
             <div key={idx} className={`flex ${msg.type === 'user' ? 'justify-end' : 'justify-start'}`}>
               <div className={`max-w-[82%] rounded-2xl p-3 text-xs font-semibold leading-relaxed ${msg.type === 'user' ? 'bg-emerald-600 text-white rounded-br-none' : 'bg-slate-100 text-slate-800 rounded-bl-none'}`}>{msg.text}</div>
             </div>
@@ -1602,10 +2443,26 @@ function FarmerLanding() {
   const navigate = useNavigate();
   const { t } = useContext(LanguageContext);
   return (
-    <div className="min-h-screen flex items-center justify-center relative overflow-hidden font-sans">
+    <div className="min-h-screen flex flex-col relative overflow-hidden font-sans">
       <AnimatedBackground />
-      <div className="absolute top-4 right-4 md:top-6 md:right-8 z-50"><LanguageSelector /></div>
-      <div className="relative z-10 w-full max-w-5xl mx-auto px-4 py-12 flex flex-col items-center text-center">
+      <header className="relative z-50 w-full max-w-5xl mx-auto px-4 pt-4 flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <div className="w-8 h-8 bg-emerald-600 rounded-lg flex items-center justify-center text-white shadow-xs">
+            <Leaf className="w-4 h-4" />
+          </div>
+          <span className="font-black text-slate-900 text-sm tracking-tight">KhetFlow Farmer</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <LanguageSelector />
+          <button
+            onClick={() => navigate('/login')}
+            className="text-xs font-extrabold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-lg hover:bg-emerald-100 transition-colors"
+          >
+            {t('loginHere')}
+          </button>
+        </div>
+      </header>
+      <div className="relative z-10 flex-1 w-full max-w-5xl mx-auto px-4 py-12 flex flex-col items-center justify-center text-center">
         <div className="w-20 h-20 md:w-28 md:h-28 mb-6 bg-white border border-slate-200 rounded-3xl flex items-center justify-center shadow-sm">
           <Leaf className="w-10 h-10 md:w-14 md:h-14 text-emerald-600" strokeWidth={2} />
         </div>
@@ -1626,7 +2483,18 @@ function FarmerLanding() {
 // --- Auth Page ---
 function AuthPage({ isLogin }) {
   const navigate = useNavigate();
-  const [form, setForm] = useState({ identifier: '', password: '', farmerName: '', farmName: '', location: '', hasTransport: false });
+  const { t } = useContext(LanguageContext);
+  const [form, setForm] = useState({
+    identifier: '',
+    password: '',
+    farmerName: '',
+    farmName: '',
+    phone: '',
+    location: '',
+    hasTransport: false,
+    vehicleType: '',
+    vehiclePlate: ''
+  });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -1635,36 +2503,48 @@ function AuthPage({ isLogin }) {
     setLoading(true);
     setError('');
     try {
-      let loginEmail = form.identifier;
-      if (!loginEmail.includes('@')) {
-        const digits = loginEmail.replace(/[^0-9]/g, '');
-        if (digits.length < 10) throw new Error("Please enter a valid mobile number or email.");
-        loginEmail = `${digits}@farmer.khetflow.com`;
+      let loginEmail = form.identifier.trim();
+      const isEmailLogin = loginEmail.includes('@');
+      let phoneDigits = '';
+
+      if (!isEmailLogin) {
+        phoneDigits = loginEmail.replace(/[^0-9]/g, '');
+        if (phoneDigits.length < 10) throw new Error(t('invalidIdentifier'));
+        loginEmail = `${phoneDigits}@farmer.khetflow.com`;
+      } else {
+        phoneDigits = form.phone.replace(/[^0-9]/g, '');
       }
+
       if (isLogin) {
         await signInWithEmailAndPassword(auth, loginEmail, form.password);
         navigate('/dashboard');
       } else {
+        if (form.hasTransport && (!form.vehicleType || !form.vehiclePlate.trim())) {
+          throw new Error(t('missingTransportDetails'));
+        }
         const userCred = await createUserWithEmailAndPassword(auth, loginEmail, form.password);
         await setDoc(doc(db, 'farmers', userCred.user.uid), {
-          farmerName: form.farmerName,
-          farmName: form.farmName,
+          farmerName: form.farmerName.trim(),
+          farmName: form.farmName.trim(),
           email: loginEmail,
-          phone: form.identifier.includes('@') ? '' : form.identifier, 
-          location: form.location,
+          phone: phoneDigits || '',
+          farmerPhone: phoneDigits || '',
+          location: form.location.trim(),
           userType: 'farmer',
-          hasTransport: form.hasTransport, 
+          hasTransport: form.hasTransport,
+          vehicleType: form.hasTransport ? form.vehicleType : '',
+          vehiclePlate: form.hasTransport ? form.vehiclePlate.trim().toUpperCase() : '',
           totalEarnings: 0,
           pendingEarnings: 0,
-          khetScore: 785,
+          khetScore: 760,
           createdAt: serverTimestamp()
         });
         navigate('/dashboard');
       }
     } catch (err) {
-      let errorMsg = err.message.replace('Firebase: ', '').replace('auth/', '');
-      if (errorMsg.includes('invalid-credential')) errorMsg = "Incorrect Mobile/Email or Password/PIN.";
-      if (errorMsg.includes('email-already-in-use')) errorMsg = "This Account is already registered.";
+      let errorMsg = (err.message || '').replace('Firebase: ', '').replace('auth/', '');
+      if (errorMsg.includes('invalid-credential')) errorMsg = t('invalidCreds');
+      if (errorMsg.includes('email-already-in-use')) errorMsg = t('alreadyRegistered');
       setError(errorMsg);
     } finally {
       setLoading(false);
@@ -1672,58 +2552,101 @@ function AuthPage({ isLogin }) {
   };
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center p-4 md:p-8 relative font-sans">
+    <div className="min-h-screen flex flex-col relative font-sans">
       <AnimatedBackground />
-      <div className="absolute top-4 right-4 md:top-6 md:right-8 z-50"><LanguageSelector /></div>
-      <div className="w-full max-w-5xl mx-auto flex flex-col lg:flex-row gap-10 lg:gap-16 items-center justify-center relative z-10 py-6">
-        <div className="w-full lg:w-1/2 flex flex-col items-center lg:items-start text-center lg:text-left order-2 lg:order-1">
-          <div className="w-12 h-12 mb-4 bg-emerald-600 rounded-xl flex items-center justify-center shadow-sm"><Leaf className="w-6 h-6 text-white" /></div>
-          <h1 className="text-3xl md:text-5xl font-black text-slate-900 mb-3">KhetFlow <span className="text-emerald-600">Farmer</span></h1>
-          <p className="text-xs md:text-base text-slate-500 font-medium mb-6 max-w-md">Sell <span className="hl-green">Grade B & C produce</span> directly to commercial kitchens. Zero waste, transparent pricing, instant digital credit.</p>
-          <div className="grid grid-cols-3 gap-3 w-full max-w-md hidden md:grid">
-            {[
-              { label: 'FARMER INCOME', value: '+30%', icon: <IndianRupee className="w-4 h-4" /> },
-              { label: 'ZERO WASTE', value: '100%', icon: <Leaf className="w-4 h-4" /> },
-              { label: 'HORECA BUYERS', value: '1.2k+', icon: <ShoppingBag className="w-4 h-4" /> }
-            ].map((stat, i) => (
-              <div key={i} className="bg-white rounded-2xl p-4 text-center border border-slate-200/80 flex flex-col items-center">
-                <div className="mb-1.5 text-slate-400">{stat.icon}</div>
-                <div className="text-lg font-black text-emerald-600 mb-0.5">{stat.value}</div>
-                <div className="text-slate-400 font-bold text-[9px] uppercase">{stat.label}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-        <div className="w-full max-w-md lg:w-1/2 flex justify-center order-1 lg:order-2">
-          <div className="bg-white rounded-3xl shadow-lg border border-slate-200/90 p-6 md:p-8 w-full">
-            <div className="mb-5 text-center">
-              <h2 className="text-xl md:text-2xl font-black text-slate-900 mb-1">{isLogin ? 'Welcome Back' : 'Create Account'}</h2>
-              <p className="text-slate-500 font-medium text-xs">{isLogin ? 'Enter your details to access the marketplace' : 'Register your details to start earning'}</p>
+      <header className="relative z-50 w-full max-w-5xl mx-auto px-4 pt-4 pb-2 flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => navigate('/welcome')}
+          className="inline-flex items-center gap-1.5 text-xs font-extrabold text-slate-600 hover:text-emerald-700 bg-white/90 border border-slate-200 px-3 py-1.5 rounded-lg transition-colors"
+        >
+          <Leaf className="w-3.5 h-3.5 text-emerald-600" />
+          <span>{t('learnMore')}</span>
+        </button>
+        <LanguageSelector />
+      </header>
+      <div className="flex-1 flex items-center justify-center px-4 py-4 md:p-8 relative z-10">
+        <div className="w-full max-w-5xl mx-auto flex flex-col lg:flex-row gap-6 lg:gap-16 items-center justify-center">
+          <div className="w-full lg:w-1/2 flex flex-col items-center lg:items-start text-center lg:text-left order-1">
+            <div className="w-11 h-11 mb-3 bg-emerald-600 rounded-xl flex items-center justify-center shadow-sm"><Leaf className="w-5 h-5 text-white" /></div>
+            <h1 className="text-2xl sm:text-3xl md:text-5xl font-black text-slate-900 mb-2">KhetFlow <span className="text-emerald-600">Farmer</span></h1>
+            <p className="text-xs md:text-base text-slate-500 font-medium mb-4 lg:mb-6 max-w-md leading-relaxed">{t('brandDesc')}</p>
+            <div className="grid grid-cols-3 gap-2 sm:gap-3 w-full max-w-md">
+              {[
+                { label: t('statIncome'), value: '+30%', icon: <IndianRupee className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> },
+                { label: t('statZeroWaste'), value: '100%', icon: <Leaf className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> },
+                { label: t('statBuyers'), value: '1.2k+', icon: <ShoppingBag className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> }
+              ].map((stat, i) => (
+                <div key={i} className="bg-white rounded-xl sm:rounded-2xl p-2.5 sm:p-4 text-center border border-slate-200/80 flex flex-col items-center">
+                  <div className="mb-1 text-slate-400">{stat.icon}</div>
+                  <div className="text-sm sm:text-lg font-black text-emerald-600 mb-0.5">{stat.value}</div>
+                  <div className="text-slate-500 font-bold text-[8px] sm:text-[9px] uppercase tracking-wide">{stat.label}</div>
+                </div>
+              ))}
             </div>
-            {error && <div className="bg-rose-50 border border-rose-200 text-rose-600 px-3.5 py-2.5 rounded-xl mb-4 flex items-center gap-2 text-xs font-bold"><AlertCircle className="w-4 h-4 shrink-0" />{error}</div>}
-            <form onSubmit={handleSubmit} className="space-y-3.5">
-              {!isLogin && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <PremiumInput label="Your Name" name="farmerName" placeholder="John Doe" value={form.farmerName} onChange={(e) => setForm({...form, farmerName: e.target.value})} required />
-                  <PremiumInput label="Farm Name" name="farmName" placeholder="Green Farms" value={form.farmName} onChange={(e) => setForm({...form, farmName: e.target.value})} required />
-                </div>
-              )}
-              <PremiumInput label="Email or Phone Number" name="identifier" type="text" placeholder="name@company.com or 10-digit phone" icon={<Mail className="w-4 h-4" />} value={form.identifier} onChange={(e) => setForm({...form, identifier: e.target.value})} required />
-              <PremiumInput label="Password" name="password" type="password" placeholder="••••••••" icon={<ShieldCheck className="w-4 h-4" />} value={form.password} onChange={(e) => setForm({...form, password: e.target.value})} required />
-              {!isLogin && (
-                <div className="space-y-3.5">
-                  <PremiumInput label="Farm Location" name="location" type="text" placeholder="City, State" icon={<MapPin className="w-4 h-4" />} value={form.location} onChange={(e) => setForm({...form, location: e.target.value})} required />
-                  <label className="flex items-center gap-2.5 text-xs text-slate-700 font-bold cursor-pointer">
-                    <input type="checkbox" checked={form.hasTransport} onChange={(e) => setForm({...form, hasTransport: e.target.checked})} className="w-4 h-4 text-emerald-600 rounded border-slate-300 accent-emerald-600" />
-                    I have my own transport
-                  </label>
-                </div>
-              )}
-              <PremiumButton type="submit" loading={loading} fullWidth size="lg">{isLogin ? 'Login Securely' : 'Create Account'}</PremiumButton>
-            </form>
-            <div className="mt-5 text-center text-xs text-slate-500 font-medium">
-              {isLogin ? "New to KhetFlow? " : "Already have an account? "}
-              <button onClick={() => { navigate(isLogin ? '/register' : '/login'); setError(''); }} className="text-emerald-600 font-bold hover:text-emerald-700">{isLogin ? 'Create an account' : 'Log in here'}</button>
+          </div>
+          <div className="w-full max-w-md lg:w-1/2 flex justify-center order-2">
+            <div className="bg-white rounded-3xl shadow-lg border border-slate-200/90 p-5 sm:p-6 md:p-8 w-full">
+              <div className="mb-5 text-center">
+                <h2 className="text-xl md:text-2xl font-black text-slate-900 mb-1">{isLogin ? t('welcomeBack') : t('joinKhetFlow')}</h2>
+                <p className="text-slate-500 font-medium text-xs">{isLogin ? t('loginDesc') : t('regDesc')}</p>
+              </div>
+              {error && <div className="bg-rose-50 border border-rose-200 text-rose-600 px-3.5 py-2.5 rounded-xl mb-4 flex items-center gap-2 text-xs font-bold"><AlertCircle className="w-4 h-4 shrink-0" />{error}</div>}
+              <form onSubmit={handleSubmit} className="space-y-3.5">
+                {!isLogin && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <PremiumInput label={t('yourName')} name="farmerName" placeholder={t('namePlaceholder')} value={form.farmerName} onChange={(e) => setForm({...form, farmerName: e.target.value})} required />
+                    <PremiumInput label={t('farmName')} name="farmName" placeholder={t('farmPlaceholder')} value={form.farmName} onChange={(e) => setForm({...form, farmName: e.target.value})} required />
+                  </div>
+                )}
+                <PremiumInput label={t('identifier')} name="identifier" type="text" placeholder={t('identifierPlaceholder')} icon={<Mail className="w-4 h-4" />} value={form.identifier} onChange={(e) => setForm({...form, identifier: e.target.value})} required />
+                {!isLogin && form.identifier.includes('@') && (
+                  <PremiumInput label={t('optionalPhone')} name="phone" type="tel" placeholder={t('phonePlaceholder')} icon={<Phone className="w-4 h-4" />} value={form.phone} onChange={(e) => setForm({...form, phone: e.target.value})} required />
+                )}
+                <PremiumInput label={t('password')} name="password" type="password" placeholder="••••••••" icon={<ShieldCheck className="w-4 h-4" />} value={form.password} onChange={(e) => setForm({...form, password: e.target.value})} required />
+                {!isLogin && (
+                  <div className="space-y-3">
+                    <PremiumInput label={t('location')} name="location" type="text" placeholder={t('locationPlaceholder')} icon={<MapPin className="w-4 h-4" />} value={form.location} onChange={(e) => setForm({...form, location: e.target.value})} required />
+                    <label className="flex items-center gap-2.5 text-xs text-slate-700 font-bold cursor-pointer">
+                      <input type="checkbox" checked={form.hasTransport} onChange={(e) => setForm({...form, hasTransport: e.target.checked})} className="w-4 h-4 text-emerald-600 rounded border-slate-300 accent-emerald-600" />
+                      {t('ownTransport')}
+                    </label>
+                    {form.hasTransport && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-emerald-50/50 border border-emerald-200 rounded-2xl">
+                        <div className="w-full space-y-1">
+                          <label className="block text-xs font-bold text-slate-700">{t('vehicleType')}</label>
+                          <select
+                            value={form.vehicleType}
+                            onChange={(e) => setForm({ ...form, vehicleType: e.target.value })}
+                            required
+                            className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2.5 outline-none font-bold text-slate-800 text-xs"
+                          >
+                            <option value="">{t('selectVehicle')}</option>
+                            <option value="Mini Truck / Tempo">Mini Truck / Tempo</option>
+                            <option value="Pickup Van">Pickup Van</option>
+                            <option value="3-Wheeler Cargo">3-Wheeler Cargo</option>
+                            <option value="Tractor Trolley">Tractor Trolley</option>
+                          </select>
+                        </div>
+                        <PremiumInput
+                          label={t('vehiclePlate')}
+                          name="vehiclePlate"
+                          type="text"
+                          placeholder={t('vehiclePlatePlaceholder')}
+                          value={form.vehiclePlate}
+                          onChange={(e) => setForm({ ...form, vehiclePlate: e.target.value })}
+                          required
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+                <PremiumButton type="submit" loading={loading} fullWidth size="lg">{isLogin ? t('login') : t('createAccount')}</PremiumButton>
+              </form>
+              <div className="mt-5 text-center text-xs text-slate-500 font-medium">
+                {isLogin ? t('dontHaveAcc') : t('alreadyHaveAcc')}{' '}
+                <button type="button" onClick={() => { navigate(isLogin ? '/register' : '/login'); setError(''); }} className="text-emerald-600 font-bold hover:text-emerald-700">{isLogin ? t('createFarmerAcc') : t('loginHere')}</button>
+              </div>
             </div>
           </div>
         </div>
@@ -1776,10 +2699,18 @@ function Dashboard() {
   const [loading, setLoading] = useState(true);
   
   const [showQRModal, setShowQRModal] = useState(false);
+  const [selectedOrderForQR, setSelectedOrderForQR] = useState(null);
   const [totalEarnings, setTotalEarnings] = useState(0);
   const [pendingEarnings, setPendingEarnings] = useState(0);
   const [activeCategory, setActiveCategory] = useState('Vegetables');
-  const [khetScore, setKhetScore] = useState(785); 
+  const [khetScore, setKhetScore] = useState(760);
+  const [toastMsg, setToastMsg] = useState(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+
+  const showNotice = useCallback((text, type = 'success') => {
+    setToastMsg({ text, type });
+    setTimeout(() => setToastMsg(prev => (prev?.text === text ? null : prev)), 3600);
+  }, []);
   
   const [transportPools, setTransportPools] = useState([]);
   const [joinId, setJoinId] = useState(null);
@@ -1792,18 +2723,7 @@ function Dashboard() {
   const [trackingOrder, setTrackingOrder] = useState(null);
   const [showTrackingList, setShowTrackingList] = useState(false);
 
-  const mandiRates = [
-    { crop: "Tomato", gradeA: 24, gradeB: 18, gradeC: 12, trend: 'up' },
-    { crop: "Onion", gradeA: 35, gradeB: 25, gradeC: 15, trend: 'down' },
-    { crop: "Potato", gradeA: 22, gradeB: 16, gradeC: 10, trend: 'stable' },
-    { crop: "Spinach", gradeA: 45, gradeB: 30, gradeC: 20, trend: 'up' },
-    { crop: "Carrot", gradeA: 50, gradeB: 35, gradeC: 25, trend: 'up' },
-    { crop: "Cauliflower", gradeA: 38, gradeB: 25, gradeC: 18, trend: 'down' },
-    { crop: "Okra", gradeA: 42, gradeB: 30, gradeC: 20, trend: 'stable' },
-    { crop: "Brinjal", gradeA: 30, gradeB: 20, gradeC: 12, trend: 'down' },
-    { crop: "Ginger", gradeA: 120, gradeB: 85, gradeC: 60, trend: 'up' },
-    { crop: "Garlic", gradeA: 150, gradeB: 110, gradeC: 75, trend: 'up' },
-  ];
+  const mandiRates = MANDI_RATES;
   const [searchTerm, setSearchTerm] = useState('');
 
   const [newListing, setNewListing] = useState({
@@ -1819,61 +2739,75 @@ function Dashboard() {
     flashSaleEndTime: ''
   });
 
-  useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (u) => {
-      if (u) {
-        setUser(u);
-        Promise.all([
-          fetchFarmerData(u.uid),
-          fetchListings(u.uid),
-          fetchOrders(u.uid),
-          calculateEarnings(u.uid)
-        ]);
-      }
-      setLoading(false); 
-    });
-    return unsubscribe;
+  const calculateEarnings = useCallback(async (uid, preloadedOrders = null) => {
+    try {
+      const allOrders = preloadedOrders || (await getDocs(collection(db, 'orders'))).docs.map(d => ({ id: d.id, ...d.data() }));
+      let delivered = 0, pending = 0, deliveredCount = 0;
+      const uniqueCrops = new Set();
+
+      allOrders.forEach(order => {
+        if (order.items) {
+          const farmerItems = order.items.filter(item => item.farmerId === uid);
+          if (farmerItems.length === 0) return;
+          const orderTotal = farmerItems.reduce((sum, item) => sum + (item.price * item.cartQuantity), 0);
+          const farmerEarning = orderTotal * 0.9;
+          farmerItems.forEach(item => uniqueCrops.add(item.name));
+
+          if (order.status === 'delivered') {
+            delivered += farmerEarning;
+            deliveredCount++;
+          } else if (order.status === 'pending' || order.status === 'accepted' || order.status === 'picked') {
+            pending += farmerEarning;
+          }
+        }
+      });
+
+      setTotalEarnings(delivered);
+      setPendingEarnings(pending);
+
+      // Matches KhetScore breakdown UI: 760 baseline +25/delivery (cap 80) +5/₹1000 (cap 35) +10/crop (cap 25), max 900
+      const reliability = Math.min(deliveredCount * 25, 80);
+      const volumeBonus = Math.min(Math.floor(delivered / 1000) * 5, 35);
+      const diversity = Math.min(uniqueCrops.size * 10, 25);
+      const finalScore = Math.min(900, Math.floor(760 + reliability + volumeBonus + diversity));
+      setKhetScore(finalScore);
+
+      await setDoc(doc(db, 'farmers', uid), { totalEarnings: delivered, pendingEarnings: pending, khetScore: finalScore }, { merge: true });
+    } catch (error) {
+      console.error('Error calculating earnings:', error);
+    }
   }, []);
 
-  useEffect(() => {
-    const q = query(collection(db, 'transport_pools'), orderBy('createdAt', 'desc'));
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-      setTransportPools(data);
-    });
-    return () => unsubscribe();
-  }, []);
-
-  const fetchFarmerData = async (uid) => {
+  const fetchFarmerData = useCallback(async (uid) => {
     try {
       const docSnap = await getDoc(doc(db, 'farmers', uid));
       if (docSnap.exists()) {
         const data = docSnap.data();
         setFarmerData(data);
-        setKhetScore(data.khetScore || 785);
+        if (data.khetScore) setKhetScore(data.khetScore);
       }
     } catch (error) {
       console.error('Error fetching farmer data:', error);
     }
-  };
+  }, []);
 
-  const fetchListings = async (uid) => {
+  const fetchListings = useCallback(async (uid) => {
     try {
       const q = query(collection(db, 'listings'), where('farmerId', '==', uid));
       const snapshot = await getDocs(q);
-      setListings(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+      setListings(snapshot.docs.map(d => ({ id: d.id, ...d.data() })));
     } catch (error) {
       console.error('Error fetching listings:', error);
     }
-  };
+  }, []);
 
-  const fetchOrders = async (uid) => {
+  const fetchOrders = useCallback(async (uid) => {
     try {
       const ordersSnapshot = await getDocs(collection(db, 'orders'));
-      const allOrders = ordersSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      const allOrders = ordersSnapshot.docs.map(d => ({ id: d.id, ...d.data() }));
       const farmerOrders = allOrders.filter(order => order.items && order.items.some(item => item.farmerId === uid));
       setOrders(farmerOrders.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0)));
-      
+
       const deliveredOrders = farmerOrders.filter(order => order.status === 'delivered');
       const txns = deliveredOrders.map(order => {
         const farmerItems = order.items.filter(item => item.farmerId === uid);
@@ -1888,65 +2822,50 @@ function Dashboard() {
         };
       });
       setTransactions(txns);
+      await calculateEarnings(uid, allOrders);
     } catch (error) {
       console.error('Error fetching orders:', error);
     }
-  };
+  }, [calculateEarnings]);
 
-  const calculateEarnings = async (uid) => {
-    try {
-      const ordersSnapshot = await getDocs(collection(db, 'orders'));
-      const allOrders = ordersSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-      let delivered = 0, pending = 0, deliveredCount = 0;
-      let uniqueCrops = new Set();
-
-      allOrders.forEach(order => {
-        if (order.items) {
-          const farmerItems = order.items.filter(item => item.farmerId === uid);
-          const orderTotal = farmerItems.reduce((sum, item) => sum + (item.price * item.cartQuantity), 0);
-          const farmerEarning = orderTotal * 0.9;
-          farmerItems.forEach(item => uniqueCrops.add(item.name));
-
-          if (order.status === 'delivered') {
-            delivered += farmerEarning;
-            deliveredCount++;
-          } else if (order.status === 'picked' || order.status === 'pending') {
-            pending += farmerEarning;
-          }
-        }
-      });
-
-      setTotalEarnings(delivered);
-      setPendingEarnings(pending);
-
-      const baseScore = farmerData?.khetScore ? Number(farmerData.khetScore) : 785;
-      let score = baseScore;
-      if (deliveredCount > 0) {
-        const reliability = Math.min(deliveredCount * 12, 60);
-        const volumeBonus = Math.min(Math.floor(delivered / 1000) * 4, 30);
-        const diversity = Math.min(uniqueCrops.size * 8, 25);
-        score = Math.min(900, 760 + reliability + volumeBonus + diversity);
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (u) => {
+      if (u) {
+        setUser(u);
+        Promise.all([
+          fetchFarmerData(u.uid),
+          fetchListings(u.uid),
+          fetchOrders(u.uid)
+        ]);
+      } else {
+        setUser(null);
       }
-      const finalScore = Math.floor(score);
-      setKhetScore(finalScore);
+      setLoading(false);
+    });
+    return unsubscribe;
+  }, [fetchFarmerData, fetchListings, fetchOrders]);
 
-      await setDoc(doc(db, 'farmers', uid), { totalEarnings: delivered, pendingEarnings: pending, khetScore: finalScore }, { merge: true });
-    } catch (error) {
-      console.error('Error calculating earnings:', error);
-    }
-  };
+  useEffect(() => {
+    const q = query(collection(db, 'transport_pools'), orderBy('createdAt', 'desc'));
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      const data = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+      setTransportPools(data);
+    });
+    return () => unsubscribe();
+  }, []);
 
   const markReadyForPickup = async (orderId) => {
     try {
       await updateDoc(doc(db, 'orders', orderId), {
         readyForPickup: true,
         readyAt: serverTimestamp(),
-        farmerSelfDelivery: farmerData?.hasTransport || false 
+        farmerSelfDelivery: farmerData?.hasTransport || false,
+        farmerPhone: farmerData?.farmerPhone || farmerData?.phone || ''
       });
-      alert('Order Updated Successfully!');
+      showNotice('Order marked Ready for Pickup!', 'success');
       await fetchOrders(user.uid);
     } catch (error) {
-      alert('Error: ' + error.message);
+      showNotice('Error: ' + error.message, 'error');
     }
   };
 
@@ -1955,16 +2874,18 @@ function Dashboard() {
     setShowVerificationModal(true);
   };
 
-  const handleImageUpload = (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      if (file.size > 5000000) {
-        alert('Image too large! Please choose an image smaller than 5MB.');
-        return;
-      }
-      const reader = new FileReader();
-      reader.onloadend = () => setNewListing({ ...newListing, imageFile: file, imagePreview: reader.result });
-      reader.readAsDataURL(file);
+  const handleImageUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 5000000) {
+      showNotice('Image too large! Please choose an image smaller than 5MB.', 'error');
+      return;
+    }
+    try {
+      const compressed = await compressImageToDataUrl(file, 800, 0.78);
+      setNewListing(prev => ({ ...prev, imageFile: file, imagePreview: compressed }));
+    } catch (err) {
+      showNotice(err.message || 'Could not process image.', 'error');
     }
   };
 
@@ -1982,25 +2903,29 @@ function Dashboard() {
   const executeAddListing = async () => {
     setUploading(true);
     try {
-      const finalPrice = newListing.isFlashSale 
-        ? parseFloat(newListing.price) * (1 - parseFloat(newListing.flashSaleDiscount) / 100)
-        : parseFloat(newListing.price);
+      const parsedPrice = parseFloat(newListing.price);
+      const parsedQty = parseFloat(newListing.quantity);
+      const finalPrice = newListing.isFlashSale
+        ? parsedPrice * (1 - parseFloat(newListing.flashSaleDiscount) / 100)
+        : parsedPrice;
 
       const sha256Seal = await generateSHA256Seal({ farmerId: user.uid, name: newListing.name, grade: newListing.grade, price: finalPrice, ts: Date.now() });
 
       const listing = {
         farmerId: user.uid,
-        farmerName: farmerData?.farmerName || user.displayName || 'Assam Organic Producer',
-        farmName: farmerData?.farmName || 'Azara Valley Farm',
-        farmLocation: farmerData?.location || 'Azara, Kamrup, Assam',
+        farmerName: farmerData?.farmerName || user.displayName || 'Verified Farmer',
+        farmName: farmerData?.farmName || 'My Farm',
+        farmLocation: farmerData?.location || 'Location not specified',
+        farmerPhone: farmerData?.farmerPhone || farmerData?.phone || '',
         name: newListing.name,
-        quantity: parseFloat(newListing.quantity),
+        quantity: parsedQty,
+        initialQuantity: parsedQty,
         price: finalPrice,
-        originalPrice: parseFloat(newListing.price),
+        originalPrice: parsedPrice,
         grade: newListing.grade,
         sha256Seal,
         image: newListing.imagePreview || '',
-        icon: newListing.imagePreview || '',
+        icon: getCropIcon(newListing.name),
         description: newListing.description,
         savings: newListing.grade === 'B' ? '40-50%' : '50-60%',
         status: 'active',
@@ -2012,43 +2937,48 @@ function Dashboard() {
       };
 
       await addDoc(collection(db, 'listings'), listing);
-      alert('Product listed successfully!');
-      setNewListing({ name: '', quantity: '', price: '', grade: 'B', description: '', imageFile: null, imagePreview: null, isFlashSale: false, flashSaleDiscount: 0, flashSaleEndTime: '' });
+      showNotice('Produce listing published to marketplace!', 'success');
+      setNewListing({ name: '', quantity: '', price: '', grade: 'B', description: '', imageFile: null, imagePreview: null, isFlashSale: false, flashSaleDiscount: 0, flashSaleEndTime: '', priceEditedByUser: false });
       setShowPriceDiscovery(false);
       setShowAddForm(false);
       await fetchListings(user.uid);
       if (scannedItems.length > 0) setShowBatchSummary(true);
     } catch (error) {
-      alert('Error listing product: ' + error.message);
+      showNotice('Error listing product: ' + error.message, 'error');
     } finally {
       setUploading(false);
     }
   };
 
-  const handleDeleteListing = async (listingId) => {
-    if (confirm('Delete this listing?')) {
-      try {
-        await deleteDoc(doc(db, 'listings', listingId));
-        await fetchListings(user.uid);
-      } catch (error) {
-        alert('Error deleting listing: ' + error.message);
-      }
+  const confirmDeleteListing = async () => {
+    if (!confirmDeleteId) return;
+    try {
+      await deleteDoc(doc(db, 'listings', confirmDeleteId));
+      setConfirmDeleteId(null);
+      showNotice('Listing removed.', 'success');
+      await fetchListings(user.uid);
+    } catch (error) {
+      showNotice('Error deleting listing: ' + error.message, 'error');
     }
   };
 
   const handleLogout = async () => {
     await signOut(auth);
-    navigate('/');
+    navigate('/login');
   };
 
   const handleJoinPool = async (pool) => {
     if (!joinWeight || !pickupLocation) {
-      alert("Please provide both weight and pickup location on the highway.");
+      showNotice('Please provide both weight and pickup location on the highway.', 'error');
       return;
     }
-    const weight = parseInt(joinWeight);
+    const weight = parseInt(joinWeight, 10);
+    if (!weight || weight <= 0) {
+      showNotice('Enter a valid cargo weight in kg.', 'error');
+      return;
+    }
     if (pool.filledCapacity + weight > pool.totalCapacity) {
-      alert("Exceeds capacity! Only " + (pool.totalCapacity - pool.filledCapacity) + "kg space left.");
+      showNotice(`Exceeds capacity! Only ${pool.totalCapacity - pool.filledCapacity}kg space left.`, 'error');
       return;
     }
     try {
@@ -2061,6 +2991,7 @@ function Dashboard() {
       await addDoc(collection(db, `transport_pools/${pool.id}/joiners`), {
         riderId: user.uid,
         riderName: farmerData?.farmerName || 'Farmer',
+        farmerPhone: farmerData?.farmerPhone || farmerData?.phone || '',
         weightAdded: weight,
         pickupLocation: pickupLocation,
         type: 'farmer',
@@ -2069,9 +3000,9 @@ function Dashboard() {
       setJoinId(null);
       setJoinWeight('');
       setPickupLocation('');
-      alert("Successfully reserved space on this truck!");
+      showNotice('Successfully reserved space on this Milk-Run truck!', 'success');
     } catch (err) {
-      alert(err.message);
+      showNotice(err.message, 'error');
     }
   };
 
@@ -2081,8 +3012,36 @@ function Dashboard() {
     <div className="min-h-screen bg-transparent pb-20 font-sans">
       <AnimatedBackground />
 
-      {showQRModal && selectedListing && (
-        <QRCodeModal listing={selectedListing} onClose={() => { setShowQRModal(false); setSelectedListing(null); }} />
+      {toastMsg && (
+        <div className={`fixed top-4 right-4 z-[220] px-4 py-3 rounded-2xl shadow-xl border text-xs font-extrabold flex items-center gap-2.5 animate-in fade-in ${
+          toastMsg.type === 'error' ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-slate-900 border-slate-800 text-white'
+        }`}>
+          {toastMsg.type === 'error' ? <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" /> : <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />}
+          <span>{toastMsg.text}</span>
+          <button onClick={() => setToastMsg(null)} className="ml-2 opacity-70 hover:opacity-100"><X className="w-3.5 h-3.5" /></button>
+        </div>
+      )}
+
+      {confirmDeleteId && (
+        <div className="fixed inset-0 z-[210] flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-sm w-full p-5 text-center">
+            <div className="w-11 h-11 rounded-full bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center mx-auto mb-3"><Trash2 className="w-5 h-5" /></div>
+            <h3 className="text-base font-black text-slate-900 mb-1">{t('confirmDeleteTitle')}</h3>
+            <p className="text-xs font-medium text-slate-500 mb-5">{t('confirmDeleteDesc')}</p>
+            <div className="flex gap-2.5">
+              <button onClick={() => setConfirmDeleteId(null)} className="flex-1 py-2.5 rounded-xl bg-slate-100 text-slate-700 font-bold text-xs hover:bg-slate-200">{t('cancel')}</button>
+              <button onClick={confirmDeleteListing} className="flex-1 py-2.5 rounded-xl bg-rose-600 text-white font-bold text-xs hover:bg-rose-700">{t('confirmDeleteBtn')}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {(showQRModal && (selectedListing || selectedOrderForQR)) && (
+        <QRCodeModal
+          listing={selectedListing}
+          order={selectedOrderForQR}
+          onClose={() => { setShowQRModal(false); setSelectedListing(null); setSelectedOrderForQR(null); }}
+        />
       )}
 
       {showPriceDiscovery && (
@@ -2091,7 +3050,6 @@ function Dashboard() {
           setListing={setNewListing} 
           onClose={() => setShowPriceDiscovery(false)} 
           onConfirm={executeAddListing} 
-          mandiRates={mandiRates}
           farmerLocation={farmerData?.location}
         />
       )}
@@ -2101,7 +3059,7 @@ function Dashboard() {
           order={selectedOrder}
           onClose={() => { setShowVerificationModal(false); setSelectedOrder(null); }}
           onVerify={async () => {
-            alert('Quality verified! Order is now Out for Delivery.');
+            showNotice('Quality verified! Order is now In Transit.', 'success');
             setShowVerificationModal(false);
             setSelectedOrder(null);
             await fetchOrders(user.uid);
@@ -2279,15 +3237,15 @@ function Dashboard() {
                 <div className="space-y-4">
                   <div>
                     <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider mb-0.5">Entity Name</p>
-                    <p className="text-base md:text-xl font-black text-slate-900">{farmerData?.farmerName || user?.displayName || 'Arun'}</p>
+                    <p className="text-base md:text-xl font-black text-slate-900">{farmerData?.farmerName || user?.displayName || 'Verified Farmer'}</p>
                   </div>
                   <div>
                     <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider mb-0.5">Business / Farm</p>
-                    <p className="text-sm md:text-base font-extrabold text-slate-700">{farmerData?.farmName || 'khetbyarun'}</p>
+                    <p className="text-sm md:text-base font-extrabold text-slate-700">{farmerData?.farmName || 'My Farm'}</p>
                   </div>
                   <div>
                     <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider mb-0.5">Registered Location</p>
-                    <p className="text-xs md:text-sm font-extrabold text-slate-700">{farmerData?.location || 'Kamrup, Assam'}</p>
+                    <p className="text-xs md:text-sm font-extrabold text-slate-700">{farmerData?.location || 'Location not specified'}</p>
                   </div>
                   
                   <div className="p-3.5 md:p-4 rounded-2xl border border-emerald-200 bg-emerald-50/50">
@@ -2643,19 +3601,22 @@ function Dashboard() {
                       <h3 className="font-extrabold text-slate-900 text-xs sm:text-sm md:text-base leading-tight truncate">{listing.name}</h3>
                       <p className="text-slate-500 font-medium text-[10px] md:text-xs mt-0.5 mb-2.5 md:mb-3.5 line-clamp-2 flex-1 leading-snug">{listing.description}</p>
                       
-                      {/* Stock progress bar matching Screenshot 2 */}
+                      {/* Stock progress bar */}
                       <div className="flex items-center gap-2 mb-2.5 md:mb-3.5 bg-slate-50 px-2 py-1.5 rounded-lg border border-slate-100">
                         <div className="h-1.5 flex-1 bg-slate-200 rounded-full overflow-hidden">
-                          <div className="h-full bg-emerald-500 w-full rounded-full"></div>
+                          <div
+                            className="h-full bg-emerald-500 rounded-full transition-all"
+                            style={{ width: `${Math.min(100, Math.max(8, Math.round((Number(listing.quantity || 0) / Math.max(1, Number(listing.initialQuantity || listing.quantity || 1))) * 100)))}%` }}
+                          ></div>
                         </div>
                         <span className="text-[9px] md:text-[11px] font-extrabold text-slate-700 whitespace-nowrap">{listing.quantity} kg left</span>
                       </div>
 
                       <div className="grid grid-cols-2 gap-1.5 md:gap-2 mt-auto">
-                        <button onClick={() => { setSelectedListing(listing); setShowQRModal(true); }} className="flex items-center justify-center gap-1 py-1.5 md:py-2 rounded-lg border border-slate-200 text-slate-700 font-bold text-[10px] md:text-xs hover:bg-slate-50">
+                        <button onClick={() => { setSelectedListing(listing); setSelectedOrderForQR(null); setShowQRModal(true); }} className="flex items-center justify-center gap-1 py-1.5 md:py-2 rounded-lg border border-slate-200 text-slate-700 font-bold text-[10px] md:text-xs hover:bg-slate-50">
                           <QrCode className="w-3 h-3 md:w-3.5 md:h-3.5" /> Code
                         </button>
-                        <button onClick={() => handleDeleteListing(listing.id)} className="flex items-center justify-center gap-1 py-1.5 md:py-2 rounded-lg bg-rose-50 text-rose-600 font-bold text-[10px] md:text-xs hover:bg-rose-100">
+                        <button onClick={() => setConfirmDeleteId(listing.id)} className="flex items-center justify-center gap-1 py-1.5 md:py-2 rounded-lg bg-rose-50 text-rose-600 font-bold text-[10px] md:text-xs hover:bg-rose-100">
                           <Trash2 className="w-3 h-3 md:w-3.5 md:h-3.5" /> Remove
                         </button>
                       </div>
@@ -2693,7 +3654,25 @@ function Dashboard() {
                           <p className="text-[10px] text-slate-400 font-mono font-bold">#{order.id.substring(0, 8)}</p>
                           <h3 className="font-black text-slate-900 text-sm md:text-base">{order.businessName || 'Business Buyer'}</h3>
                         </div>
-                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-50 text-emerald-700 border border-emerald-200">{order.status}</span>
+                        <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black border uppercase ${
+                          order.status === 'delivered'
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : order.status === 'picked'
+                              ? 'bg-blue-50 text-blue-700 border-blue-200'
+                              : order.status === 'accepted'
+                                ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                                : 'bg-amber-50 text-amber-700 border-amber-200'
+                        }`}>
+                          {order.status === 'accepted'
+                            ? 'Rider Assigned'
+                            : order.status === 'picked'
+                              ? 'In Transit'
+                              : order.status === 'delivered'
+                                ? 'Delivered'
+                                : order.readyForPickup
+                                  ? 'Ready for Pickup'
+                                  : 'Pending Prep'}
+                        </span>
                       </div>
                       <div className="space-y-1.5 mb-3 bg-slate-50 rounded-xl p-2.5">
                         {farmerItems.map((item, i) => (
@@ -2707,9 +3686,14 @@ function Dashboard() {
                         <span className="font-bold text-slate-700 text-xs">Net Earnings</span>
                         <span className="text-base md:text-lg font-black text-emerald-700 hl-green">₹{farmerEarning}</span>
                       </div>
-                      <button onClick={() => setTrackingOrder(order)} className="w-full mb-2 bg-white border border-slate-200 text-slate-700 font-bold py-2 rounded-xl hover:bg-slate-50 text-xs">
-                        🗺️ Track Live Map
-                      </button>
+                      <div className="grid grid-cols-2 gap-2 mb-2">
+                        <button onClick={() => setTrackingOrder(order)} className="bg-white border border-slate-200 text-slate-700 font-bold py-2 rounded-xl hover:bg-slate-50 text-xs flex items-center justify-center gap-1">
+                          <Map className="w-3.5 h-3.5 text-emerald-600" /> Track Map
+                        </button>
+                        <button onClick={() => { setSelectedOrderForQR(order); setSelectedListing(null); setShowQRModal(true); }} className="bg-white border border-slate-200 text-slate-700 font-bold py-2 rounded-xl hover:bg-slate-50 text-xs flex items-center justify-center gap-1">
+                          <QrCode className="w-3.5 h-3.5 text-blue-600" /> Order QR
+                        </button>
+                      </div>
                       {order.status === 'pending' && !order.readyForPickup && (
                         <button onClick={() => markReadyForPickup(order.id)} className="w-full bg-slate-900 text-white font-bold py-2.5 rounded-xl text-xs">
                           {farmerData?.hasTransport ? 'Pack Order' : 'Mark Ready for Pickup'}
@@ -2901,20 +3885,17 @@ function Dashboard() {
       )}
 
       <Chatbot />
-      <FarmerVoiceAssistant 
-        currentView={view}
+      <FarmerVoiceAssistant
         setView={setView}
         khetScore={khetScore}
         totalEarnings={totalEarnings}
         pendingEarnings={pendingEarnings}
         transportPools={transportPools}
         orders={orders}
-        newListing={newListing}
         setNewListing={setNewListing}
         setShowAddForm={setShowAddForm}
         setIsAutoFilled={setIsAutoFilled}
         onOpenScan={() => { setScannedItems([]); setShowCameraModal(true); }}
-        onOpenAddHarvest={() => { setIsAutoFilled(false); setShowAddForm(true); }}
         lang={lang}
         setLang={setLang}
       />
@@ -2936,6 +3917,7 @@ export default function App() {
               <Dashboard />
             </ProtectedRoute>
           } />
+          <Route path="*" element={<Navigate to="/login" replace />} />
         </Routes>
       </BrowserRouter>
     </LanguageProvider>

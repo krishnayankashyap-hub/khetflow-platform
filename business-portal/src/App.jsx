@@ -1,11 +1,18 @@
 import { BrowserRouter, Routes, Route, useNavigate, Navigate } from 'react-router-dom';
 import { useState, useEffect, useRef, createContext, useContext } from 'react';
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged, signOut } from 'firebase/auth';
-import { doc, setDoc, getDoc, collection, getDocs, addDoc, query, where, updateDoc, serverTimestamp } from 'firebase/firestore';
+import { doc, setDoc, getDoc, collection, getDocs, addDoc, query, where, updateDoc, increment, serverTimestamp } from 'firebase/firestore';
 import { auth, db } from './firebase/config';
 import { Html5QrcodeScanner } from 'html5-qrcode';
-import { toast } from 'react-toastify';
-import 'react-toastify/dist/ReactToastify.css';
+
+const toastListeners = new Set();
+const emitToast = (message, type = 'info') => {
+  toastListeners.forEach((listener) => listener({ id: `${Date.now()}-${Math.random()}`, message, type }));
+};
+const toast = {
+  success: (message) => emitToast(message, 'success'),
+  error: (message) => emitToast(message, 'error')
+};
 
 // ==================== CORPORATE B2B SVG ICON SUITE ====================
 const Icons = {
@@ -131,90 +138,30 @@ const MARKET_RATES = [
   { crop: 'Okra', mandiA: 42, kfB: 24, kfC: 16, trend: 'Stable', status: 60 },
   { crop: 'Brinjal', mandiA: 30, kfB: 16, kfC: 10, trend: 'Down', status: 25 },
   { crop: 'Ginger', mandiA: 120, kfB: 80, kfC: 50, trend: 'Up', status: 85 },
+  { crop: 'Garlic', mandiA: 140, kfB: 95, kfC: 65, trend: 'Up', status: 88 },
 ];
 
-const SAMPLE_MARKET_LISTINGS = [
-  {
-    id: 'sample-onion-b',
-    name: 'Fresh Red Onion (Mild Shape Variance)',
-    farmerId: 'demo-farmer-01',
-    farmerName: 'Ramesh Saikia',
-    farmName: 'Azara Organic Harvest',
-    farmLocation: 'Kamrup, Assam',
-    price: 18,
-    originalPrice: 28,
-    quantity: 120,
-    grade: 'B',
-    icon: '🧅',
-    image: 'https://images.unsplash.com/photo-1618512496248-a07fe83aa8cb?w=400&q=80',
-    description: 'Crisp, flavorful organic onions with slight size variations. High culinary yield for kitchens.',
-    status: 'active'
-  },
-  {
-    id: 'sample-tomato-b',
-    name: 'Farm Fresh Tomatoes (Grade B)',
-    farmerId: 'demo-farmer-01',
-    farmerName: 'Ramesh Saikia',
-    farmName: 'Azara Organic Harvest',
-    farmLocation: 'Kamrup, Assam',
-    price: 18,
-    originalPrice: 28,
-    quantity: 85,
-    grade: 'B',
-    icon: '🍅',
-    image: 'https://images.unsplash.com/photo-1592924357228-91a4daadcfea?w=400&q=80',
-    description: 'Juicy, sun-ripened tomatoes, perfect for puree, curries, and sauces.',
-    status: 'active'
-  },
-  {
-    id: 'sample-potato-b',
-    name: 'Assam Valley Potatoes (Grade B)',
-    farmerId: 'demo-farmer-02',
-    farmerName: 'Biren Kalita',
-    farmName: 'Brahmaputra Agro Farms',
-    farmLocation: 'Barpeta, Assam',
-    price: 16,
-    originalPrice: 24,
-    quantity: 200,
-    grade: 'B',
-    icon: '🥔',
-    image: 'https://images.unsplash.com/photo-1518977676601-b53f82aba655?w=400&q=80',
-    description: 'Nutritious mountain potatoes with minor surface marks. Firm and starchy.',
-    status: 'active'
-  },
-  {
-    id: 'sample-carrot-c',
-    name: 'Country Carrots (Grade C Forked)',
-    farmerId: 'demo-farmer-02',
-    farmerName: 'Biren Kalita',
-    farmName: 'Brahmaputra Agro Farms',
-    farmLocation: 'Barpeta, Assam',
-    price: 22,
-    originalPrice: 40,
-    quantity: 60,
-    grade: 'C',
-    icon: '🥕',
-    image: 'https://images.unsplash.com/photo-1598170845058-32b9d6a5da37?w=400&q=80',
-    description: 'Naturally forked and bent organic carrots. Sweet taste, ideal for juicing and dicing.',
-    status: 'active'
-  },
-  {
-    id: 'sample-ginger-b',
-    name: 'High-Aroma Ginger (Grade B)',
-    farmerId: 'demo-farmer-03',
-    farmerName: 'Deepak Nath',
-    farmName: 'Shillong Foothills Farm',
-    farmLocation: 'Ri-Bhoi, Meghalaya',
-    price: 75,
-    originalPrice: 110,
-    quantity: 45,
-    grade: 'B',
-    icon: '🫚',
-    image: 'https://images.unsplash.com/photo-1615485290382-441e4d049cb5?w=400&q=80',
-    description: 'Potent hill ginger roots with smaller rhizomes. Intense natural heat.',
-    status: 'active'
-  }
-];
+const CATEGORY_KEYWORDS = {
+  vegetables: ['tomato', 'onion', 'potato', 'carrot', 'cabbage', 'cauliflower', 'spinach', 'brinjal', 'okra', 'ginger', 'garlic', 'peas', 'bottle gourd', 'bitter gourd', 'capsicum', 'chilli', 'radish', 'pumpkin'],
+  fruits: ['apple', 'banana', 'mango', 'orange', 'grapes', 'papaya', 'pomegranate', 'guava', 'watermelon', 'muskmelon', 'custard apple', 'pineapple', 'strawberry'],
+  millets: ['millet', 'sorghum', 'bajra', 'jowar', 'ragi', 'foxtail', 'kodo', 'barnyard', 'proso']
+};
+
+function getMandiReferencePrice(cropName = '', itemPrice = 0) {
+  const lower = (cropName || '').toLowerCase();
+  const match = MARKET_RATES.find(r => lower.includes(r.crop.toLowerCase()));
+  if (match) return match.mandiA;
+  return Math.round(itemPrice > 0 ? itemPrice * 1.5 : 30);
+}
+
+const CONFETTI_PARTICLES = Array.from({ length: 40 }, (_, i) => ({
+  left: ((i * 37) % 100),
+  color: ['#059669', '#0f172a', '#10b981', '#f59e0b'][i % 4],
+  round: i % 2 === 0,
+  duration: (1.5 + ((i * 7) % 20) / 10).toFixed(1)
+}));
+
+// Live Firestore listings populate marketplace inventory (empty-state shown when none exist).
 
 // ==================== CORPORATE THEME SYSTEM ====================
 
@@ -360,17 +307,23 @@ function ThemeProvider({ children }) {
 
       /* Responsive Layouts */
       .split-layout { display: flex; flex-direction: row; gap: 2.5rem; }
+      .auth-two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
       
       @media (max-width: 860px) {
         .split-layout { flex-direction: column; gap: 1.5rem; }
-        .order-auth { order: 1; } 
-        .order-info { order: 2; }
-        .mobile-hide { display: none !important; }
+        .order-info { order: 1; }
+        .order-auth { order: 2; }
       }
 
       @media (max-width: 640px) {
-        .glass-panel { padding: 0.9rem !important; border-radius: 0.9rem !important; }
-        h1 { font-size: 1.2rem !important; }
+        .auth-two-col { grid-template-columns: 1fr; }
+        .glass-panel { padding: 0.95rem !important; border-radius: 0.9rem !important; }
+        .hero-stat-grid { gap: 0.45rem !important; }
+        .hero-stat-card { padding: 0.65rem 0.5rem !important; }
+        .hero-stat-val { font-size: 1rem !important; }
+        .hero-stat-label { font-size: 0.56rem !important; }
+        .hero-stat-sub { display: none !important; }
+        h1 { font-size: 1.55rem !important; }
         h2 { font-size: 1.05rem !important; }
         
         .stats-grid { grid-template-columns: repeat(3, 1fr) !important; gap: 0.45rem !important; margin-bottom: 0.85rem !important; }
@@ -463,13 +416,14 @@ function ThemeProvider({ children }) {
 function ToastContainer() {
   const [toasts, setToasts] = useState([]);
   useEffect(() => {
-    toast.success = (message, type = 'info') => {
-      const id = Date.now();
-      setToasts(prev => [...prev, { id, message, type }]);
-      setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), 4000);
+    const listener = (nextToast) => {
+      setToasts(prev => [...prev, nextToast]);
+      setTimeout(() => setToasts(prev => prev.filter(t => t.id !== nextToast.id)), 4000);
     };
-    toast.error = (message) => toast.success(message, 'error');
-    return () => delete toast.error;
+    toastListeners.add(listener);
+    return () => {
+      toastListeners.delete(listener);
+    };
   }, []);
 
   return (
@@ -614,8 +568,20 @@ function SuccessConfetti() {
   return (
     <div style={{ position: 'fixed', inset: 0, pointerEvents: 'none', zIndex: 9999 }}>
       <style>{`@keyframes fall { to { transform: translateY(100vh) rotate(360deg); opacity: 0; } }`}</style>
-      {[...Array(40)].map((_, i) => (
-        <div key={i} style={{ position: 'absolute', left: `${Math.random() * 100}%`, top: '-20px', width: '8px', height: '8px', background: ['#059669', '#0f172a', '#10b981', '#f59e0b'][Math.floor(Math.random() * 4)], borderRadius: Math.random() > 0.5 ? '50%' : '2px', animation: `fall ${1.5 + Math.random() * 2}s linear forwards` }} />
+      {CONFETTI_PARTICLES.map((p, i) => (
+        <div
+          key={i}
+          style={{
+            position: 'absolute',
+            left: `${p.left}%`,
+            top: '-20px',
+            width: '8px',
+            height: '8px',
+            background: p.color,
+            borderRadius: p.round ? '50%' : '2px',
+            animation: `fall ${p.duration}s linear forwards`
+          }}
+        />
       ))}
     </div>
   );
@@ -653,34 +619,87 @@ function GlobalTicker() {
   );
 }
 
+function validateQRSealPayload(payload, order) {
+  if (!payload || !order) return false;
+  const expectedIds = new Set(
+    [
+      order.id,
+      order.id?.slice(0, 8),
+      order.sha256Seal,
+      ...(order.items || []).flatMap(it => [it.id, it.listingId, it.sha256Seal])
+    ]
+      .filter(Boolean)
+      .map(v => String(v).toLowerCase())
+  );
+  const scannedCandidates = [payload.orderId, payload.id, payload.listingId, payload.sha256Seal]
+    .filter(Boolean)
+    .map(v => String(v).toLowerCase());
+  if (scannedCandidates.some(c => expectedIds.has(c))) return true;
+  return Boolean(order.farmerId && payload.farmerId && payload.farmerId === order.farmerId) ||
+    Boolean(order.farmName && payload.farmName && payload.farmName.toLowerCase() === order.farmName.toLowerCase());
+}
+
 function DeliveryVerificationModal({ order, onClose, onVerify }) {
   const theme = useTheme();
   const [scannedData, setScannedData] = useState(null);
+  const [manualSealCode, setManualSealCode] = useState('');
   const [verifying, setVerifying] = useState(false);
   const scannerRef = useRef(null);
-  const [scannerInitialized, setScannerInitialized] = useState(false);
+  const initializedRef = useRef(false);
 
   useEffect(() => {
-    if (!scannerInitialized) {
+    if (!initializedRef.current) {
+      initializedRef.current = true;
       const scanner = new Html5QrcodeScanner('delivery-qr-reader', { fps: 10, qrbox: { width: 240, height: 240 }, aspectRatio: 1.0 });
       scanner.render(
         (decodedText) => {
           try {
-            const data = JSON.parse(decodedText);
-            setScannedData(data);
-            scanner.clear();
-            toast.success('SHA-256 QR Seal verified');
-          } catch (e) { toast.error('Invalid QR code format'); }
-        }, () => {}
+            const parsed = JSON.parse(decodedText);
+            if (!validateQRSealPayload(parsed, order)) {
+              toast.error('QR seal does not match this shipment order');
+              return;
+            }
+            setScannedData(parsed);
+            scanner.clear().catch(() => {});
+            toast.success('SHA-256 QR Seal matched and verified');
+          } catch {
+            toast.error('Invalid QR code format');
+          }
+        },
+        () => {}
       );
       scannerRef.current = scanner;
-      setScannerInitialized(true);
     }
-    return () => { if (scannerRef.current) scannerRef.current.clear().catch(() => {}); };
-  }, []);
+    return () => {
+      if (scannerRef.current) scannerRef.current.clear().catch(() => {});
+    };
+  }, [order]);
+
+  const handleManualSealCheck = (e) => {
+    e.preventDefault();
+    const cleaned = manualSealCode.trim().toLowerCase();
+    if (!cleaned) return toast.error('Enter the 8-character Order ID or SHA-256 seal');
+    const orderShort = order.id.slice(0, 8).toLowerCase();
+    const validSeals = (order.items || []).map(it => (it.sha256Seal || '').toLowerCase()).filter(Boolean);
+    const matched = cleaned === order.id.toLowerCase() || cleaned === orderShort || validSeals.some(s => s.startsWith(cleaned) && cleaned.length >= 8);
+    if (!matched) {
+      toast.error('Code does not match this order or crate seal');
+      return;
+    }
+    const firstItem = order.items?.[0] || {};
+    setScannedData({
+      orderId: order.id,
+      name: firstItem.name || 'Verified Produce Batch',
+      farmName: order.farmName || firstItem.farmName || 'Verified Farm',
+      grade: firstItem.grade || 'B',
+      sha256Seal: firstItem.sha256Seal || order.sha256Seal || order.id
+    });
+    if (scannerRef.current) scannerRef.current.clear().catch(() => {});
+    toast.success('Cryptographic seal verified');
+  };
 
   const handleConfirmDelivery = async () => {
-    if (!scannedData) return toast.error('Scan shipment QR first');
+    if (!scannedData) return toast.error('Scan or verify shipment QR seal first');
     setVerifying(true);
     try {
       await updateDoc(doc(db, 'orders', order.id), {
@@ -690,7 +709,7 @@ function DeliveryVerificationModal({ order, onClose, onVerify }) {
         deliveryConfirmedAt: serverTimestamp()
       });
       toast.success('Delivery verified & escrow settled');
-      setTimeout(() => onVerify(), 900);
+      setTimeout(() => onVerify(), 700);
     } catch (error) {
       toast.error('Error: ' + error.message);
     } finally {
@@ -712,31 +731,21 @@ function DeliveryVerificationModal({ order, onClose, onVerify }) {
           <div style={{ background: '#f8fafc', borderRadius: '1rem', padding: '1rem', textAlign: 'center', border: '1.5px dashed #cbd5e1' }}>
             <p style={{ color: theme.colors.textMuted, marginBottom: '0.85rem', fontSize: '0.85rem', fontWeight: '600' }}>Scan crate SHA-256 QR seal to release escrow payout</p>
             <div id="delivery-qr-reader" style={{ borderRadius: '0.75rem', overflow: 'hidden' }}></div>
-            <button
-              type="button"
-              onClick={() => {
-                const item = order?.items?.[0] || {};
-                setScannedData({
-                  name: item.name || 'Verified Produce Batch',
-                  farmName: order?.farmName || item.farmName || 'Azara Valley Farm',
-                  grade: item.grade || 'B'
-                });
-                toast.success('Batch seal verified');
-              }}
-              style={{
-                marginTop: '0.9rem',
-                background: '#ecfdf5',
-                border: '1px solid #a7f3d0',
-                color: '#047857',
-                padding: '0.5rem 1rem',
-                borderRadius: '0.6rem',
-                fontWeight: '700',
-                fontSize: '0.78rem',
-                cursor: 'pointer'
-              }}
-            >
-              Simulate Instant QR Seal Match
-            </button>
+            <form onSubmit={handleManualSealCheck} style={{ marginTop: '0.9rem', display: 'flex', gap: '0.5rem' }}>
+              <input
+                type="text"
+                placeholder={`Enter #${order.id.slice(0, 8).toUpperCase()} or seal prefix`}
+                value={manualSealCode}
+                onChange={(e) => setManualSealCode(e.target.value)}
+                style={{ flex: 1, padding: '0.5rem 0.7rem', borderRadius: '0.55rem', border: '1px solid #cbd5e1', fontSize: '0.78rem', fontWeight: '600' }}
+              />
+              <button
+                type="submit"
+                style={{ background: '#0f172a', color: '#ffffff', padding: '0.5rem 0.85rem', borderRadius: '0.55rem', fontWeight: '700', fontSize: '0.75rem' }}
+              >
+                Verify Code
+              </button>
+            </form>
           </div>
         ) : (
           <div style={{ background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '1rem', padding: '1.25rem', marginBottom: '1.25rem' }}>
@@ -744,9 +753,9 @@ function DeliveryVerificationModal({ order, onClose, onVerify }) {
               <Icons.Shield /> Cryptographic Seal Matched
             </div>
             <div style={{ fontSize: '0.85rem', color: '#0f172a', display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
-              <p style={{ margin: 0 }}><strong>Batch:</strong> {scannedData.name}</p>
-              <p style={{ margin: 0 }}><strong>Origin Farm:</strong> {scannedData.farmName}</p>
-              <p style={{ margin: 0 }}><strong>Verified Grade:</strong> Grade {scannedData.grade}</p>
+              <p style={{ margin: 0 }}><strong>Batch:</strong> {scannedData.name || order.items?.[0]?.name || 'Verified Produce'}</p>
+              <p style={{ margin: 0 }}><strong>Origin Farm:</strong> {scannedData.farmName || order.farmName || 'Verified Farm'}</p>
+              <p style={{ margin: 0 }}><strong>Verified Grade:</strong> Grade {scannedData.grade || order.items?.[0]?.grade || 'B'}</p>
             </div>
           </div>
         )}
@@ -770,34 +779,42 @@ function CombinedHome() {
   const [form, setForm] = useState({ identifier: '', password: '', businessName: '', ownerName: '', phone: '', address: '' });
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState({});
+  const [authError, setAuthError] = useState('');
 
   const validateField = (name, value) => {
     switch (name) {
-      case 'identifier': return !value ? 'Required' : ''; 
+      case 'identifier': return !value ? 'Required' : '';
       case 'password': return !value ? 'Required' : value.length < 6 ? 'Min 6 chars' : '';
       case 'businessName': return !isLogin && !value ? 'Required' : '';
       case 'ownerName': return !isLogin && !value ? 'Required' : '';
+      case 'phone': return !isLogin && form.identifier.includes('@') && !/^\d{10}$/.test(value.replace(/[^0-9]/g, '')) ? 'Valid 10-digit mobile required' : '';
       case 'address': return !isLogin && !value ? 'Required' : '';
       default: return '';
     }
   };
 
-  const handleChange = (e) => setForm({ ...form, [e.target.name]: e.target.value });
+  const handleChange = (e) => {
+    setForm({ ...form, [e.target.name]: e.target.value });
+    if (authError) setAuthError('');
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setAuthError('');
     const newErrors = {};
-    Object.keys(form).forEach(k => { 
+    Object.keys(form).forEach(k => {
       if (isLogin && k !== 'identifier' && k !== 'password') return;
-      const err = validateField(k, form[k]); 
-      if (err) newErrors[k] = err; 
+      const err = validateField(k, form[k]);
+      if (err) newErrors[k] = err;
     });
-    
-    let emailToUse = form.identifier;
+
+    const rawIdentifier = form.identifier.trim();
+    const digitsOnly = rawIdentifier.replace(/[^0-9]/g, '');
+    let emailToUse = rawIdentifier;
     if (!emailToUse) {
       newErrors.identifier = 'Required';
-    } else if (/^\d{10}$/.test(emailToUse)) {
-      emailToUse = `${emailToUse}@khetflow-phone.com`;
+    } else if (/^\d{10}$/.test(digitsOnly) && !rawIdentifier.includes('@')) {
+      emailToUse = `${digitsOnly}@khetflow-phone.com`;
     } else if (!/\S+@\S+\.\S+/.test(emailToUse)) {
       newErrors.identifier = 'Valid email or 10-digit phone required';
     }
@@ -811,60 +828,72 @@ function CombinedHome() {
         toast.success('Authenticated into KhetFlow B2B');
         navigate('/dashboard');
       } else {
+        const contactDigits = !rawIdentifier.includes('@')
+          ? digitsOnly
+          : form.phone.replace(/[^0-9]/g, '');
         const userCred = await createUserWithEmailAndPassword(auth, emailToUse, form.password);
-        await setDoc(doc(db, 'businesses', userCred.user.uid), { 
-          email: form.identifier, 
-          businessName: form.businessName,
-          ownerName: form.ownerName,
-          phone: /^\d{10}$/.test(form.identifier) ? form.identifier : form.phone,
-          address: form.address,
-          userType: 'business', 
-          createdAt: serverTimestamp() 
+        await setDoc(doc(db, 'businesses', userCred.user.uid), {
+          email: emailToUse,
+          loginIdentifier: rawIdentifier,
+          businessName: form.businessName.trim(),
+          ownerName: form.ownerName.trim(),
+          phone: contactDigits,
+          businessPhone: contactDigits,
+          address: form.address.trim(),
+          userType: 'business',
+          createdAt: serverTimestamp()
         });
         toast.success('Enterprise buyer account created');
         navigate('/dashboard');
       }
     } catch (err) {
-      toast.error(err.message.replace('Firebase: ', ''));
+      const msg = (err.message || '').replace('Firebase: ', '').replace('auth/', '');
+      const friendly = msg.includes('invalid-credential')
+        ? 'Incorrect email/mobile or password.'
+        : msg.includes('email-already-in-use')
+          ? 'This commercial account is already registered.'
+          : msg;
+      setAuthError(friendly);
+      toast.error(friendly);
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem', paddingTop: '3.5rem' }}>
+    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem', paddingTop: '3.75rem' }}>
       <GlobalTicker />
-      <div className="split-layout" style={{ maxWidth: '1060px', width: '100%', padding: '1.5rem', alignItems: 'center' }}>
+      <div className="split-layout" style={{ maxWidth: '1060px', width: '100%', padding: '1.25rem 0.75rem', alignItems: 'center' }}>
         
         <div className="order-info" style={{ flex: 1.1, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', background: '#ecfdf5', border: '1px solid #a7f3d0', color: '#047857', padding: '0.35rem 0.75rem', borderRadius: '999px', fontSize: '0.75rem', fontWeight: '800', width: 'fit-content', marginBottom: '1.25rem' }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', background: '#ecfdf5', border: '1px solid #a7f3d0', color: '#047857', padding: '0.35rem 0.75rem', borderRadius: '999px', fontSize: '0.72rem', fontWeight: '800', width: 'fit-content', marginBottom: '1rem' }}>
             <Icons.Logo /> KHETFLOW HORECA PROCUREMENT
           </div>
-          <h1 style={{ fontSize: '2.75rem', fontWeight: '900', marginBottom: '1rem', color: '#0f172a', letterSpacing: '-0.03em', lineHeight: 1.1 }}>
-            Direct B2B Sourcing for <span className="hl-green">Grade B & C</span> Harvests.
+          <h1 style={{ fontSize: '2.65rem', fontWeight: '900', marginBottom: '0.85rem', color: '#0f172a', letterSpacing: '-0.03em', lineHeight: 1.12 }}>
+            Direct B2B Sourcing for <span className="hl-green" style={{ whiteSpace: 'nowrap' }}>Grade B &amp; C</span> Harvests.
           </h1>
-          <p style={{ fontSize: '1rem', color: '#475569', marginBottom: '2rem', fontWeight: '500', lineHeight: 1.65, maxWidth: '460px' }}>
+          <p style={{ fontSize: '0.96rem', color: '#475569', marginBottom: '1.5rem', fontWeight: '500', lineHeight: 1.6, maxWidth: '460px' }}>
             Commercial kitchens, hospitals, and food processors cut raw material procurement costs by <span className="hl-amber">30% to 40%</span> with AI-graded, SHA-256 verified farm lots and pooled Milk-Run delivery.
           </p>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.85rem' }} className="mobile-hide">
+          <div className="hero-stat-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.75rem' }}>
             {[
               { label: 'PROCUREMENT SAVINGS', value: '30–40%', sub: 'vs. Wholesale Gr-A' },
               { label: 'QUALITY ASSURANCE', value: 'SHA-256', sub: 'AI Vision Audited' },
               { label: 'MILK-RUN DISPATCH', value: '< 24 hrs', sub: 'Pooled Route Transit' }
             ].map((stat, i) => (
-              <div key={i} className="glass-panel" style={{ borderRadius: '0.9rem', padding: '1rem', background: '#ffffff' }}>
-                <div style={{ fontSize: '1.35rem', fontWeight: '900', color: '#0f172a', lineHeight: 1 }}>{stat.value}</div>
-                <div style={{ fontWeight: '800', color: '#059669', marginTop: '0.4rem', fontSize: '0.68rem', letterSpacing: '0.04em' }}>{stat.label}</div>
-                <div style={{ color: '#64748b', fontSize: '0.7rem', marginTop: '0.15rem', fontWeight: '500' }}>{stat.sub}</div>
+              <div key={i} className="glass-panel hero-stat-card" style={{ borderRadius: '0.9rem', padding: '0.95rem', background: '#ffffff' }}>
+                <div className="hero-stat-val" style={{ fontSize: '1.3rem', fontWeight: '900', color: '#0f172a', lineHeight: 1 }}>{stat.value}</div>
+                <div className="hero-stat-label" style={{ fontWeight: '800', color: '#059669', marginTop: '0.35rem', fontSize: '0.66rem', letterSpacing: '0.04em' }}>{stat.label}</div>
+                <div className="hero-stat-sub" style={{ color: '#64748b', fontSize: '0.68rem', marginTop: '0.15rem', fontWeight: '500' }}>{stat.sub}</div>
               </div>
             ))}
           </div>
         </div>
 
         <div className="order-auth" style={{ flex: 0.9, display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%' }}>
-          <div className="glass-panel" style={{ borderRadius: '1.25rem', padding: '2.25rem', width: '100%', maxWidth: '420px', background: '#ffffff' }}>
-            <div style={{ marginBottom: '1.5rem' }}>
+          <div className="glass-panel" style={{ borderRadius: '1.25rem', padding: '2rem', width: '100%', maxWidth: '420px', background: '#ffffff' }}>
+            <div style={{ marginBottom: '1.35rem' }}>
               <h2 style={{ fontSize: '1.35rem', fontWeight: '800', color: '#0f172a', margin: '0 0 0.35rem 0' }}>
                 {isLogin ? 'HORECA Buyer Sign In' : 'Register Commercial Kitchen'}
               </h2>
@@ -873,15 +902,24 @@ function CombinedHome() {
               </p>
             </div>
 
-            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+            {authError && (
+              <div style={{ background: '#fff1f2', border: '1px solid #fecdd3', color: '#be123c', padding: '0.65rem 0.85rem', borderRadius: '0.7rem', marginBottom: '0.9rem', fontSize: '0.78rem', fontWeight: '700' }}>
+                {authError}
+              </div>
+            )}
+
+            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
               {!isLogin && (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                <div className="auth-two-col">
                   <PremiumInput name="businessName" placeholder="Hotel / Kitchen Name" label="Business Name" value={form.businessName} onChange={handleChange} error={errors.businessName} />
                   <PremiumInput name="ownerName" placeholder="Procurement Head" label="Contact Person" value={form.ownerName} onChange={handleChange} error={errors.ownerName} />
                 </div>
               )}
               
-              <PremiumInput name="identifier" type="text" placeholder="procurement@company.com or 10-digit mobile" label="Work Email or Mobile Number" value={form.identifier} onChange={handleChange} error={errors.identifier} />
+              <PremiumInput name="identifier" type="text" placeholder="Work email or 10-digit mobile" label="Work Email or Mobile Number" value={form.identifier} onChange={handleChange} error={errors.identifier} />
+              {!isLogin && form.identifier.includes('@') && (
+                <PremiumInput name="phone" type="tel" placeholder="10-digit dispatch phone" label="Dispatch Contact Phone" value={form.phone} onChange={handleChange} error={errors.phone} />
+              )}
               <PremiumInput name="password" type="password" placeholder="••••••••" label="Password" value={form.password} onChange={handleChange} error={errors.password} helperText={!isLogin && "Minimum 6 characters"} />
               
               {!isLogin && (
@@ -895,7 +933,7 @@ function CombinedHome() {
 
             <div style={{ marginTop: '1.25rem', paddingTop: '1rem', borderTop: '1px solid #f1f5f9', textAlign: 'center', fontSize: '0.82rem', color: '#64748b' }}>
               {isLogin ? "New commercial buyer? " : "Already registered? "}
-              <button onClick={() => { setIsLogin(!isLogin); setErrors({}); }} style={{ background: 'none', border: 'none', color: theme.colors.primary, fontWeight: '700', cursor: 'pointer', padding: 0, fontSize: '0.82rem' }}>
+              <button onClick={() => { setIsLogin(!isLogin); setErrors({}); setAuthError(''); }} style={{ background: 'none', border: 'none', color: theme.colors.primary, fontWeight: '700', cursor: 'pointer', padding: 0, fontSize: '0.82rem' }}>
                 {isLogin ? 'Register your kitchen' : 'Sign in here'}
               </button>
             </div>
@@ -973,7 +1011,7 @@ function Dashboard() {
         const phoneData = docSnap.data().phone || (docSnap.data().email && docSnap.data().email.includes('-phone.com') ? docSnap.data().email.split('@')[0] : '');
         setDeliveryForm({ address: docSnap.data().address || '', phone: phoneData });
       }
-    } catch (error) {
+    } catch {
       toast.error('Error loading business profile');
     }
   };
@@ -981,36 +1019,39 @@ function Dashboard() {
   const fetchListings = async () => {
     try {
       const snapshot = await getDocs(collection(db, 'listings'));
-      const dbListings = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-      if (dbListings.length > 0) {
-        setListings(dbListings);
-      } else {
-        setListings(SAMPLE_MARKET_LISTINGS);
-      }
-    } catch (error) { 
-      console.warn('Using standard inventory fallback:', error);
-      setListings(SAMPLE_MARKET_LISTINGS);
+      const dbListings = snapshot.docs
+        .map(d => ({ id: d.id, ...d.data() }))
+        .filter(item => Number(item.quantity) > 0 && item.status !== 'sold');
+      setListings(dbListings);
+    } catch (error) {
+      console.error('Error loading listings:', error);
+      toast.error('Unable to sync marketplace inventory');
+      setListings([]);
     }
   };
 
   const fetchOrders = async (uid) => {
     try {
       const snapshot = await getDocs(query(collection(db, 'orders'), where('businessId', '==', uid)));
-      const data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      const data = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
       setOrders(data.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0)));
-    } catch (error) {
+    } catch {
       toast.error('Error loading orders');
     }
   };
 
   const getFilteredAndSortedListings = () => {
     let filtered = listings;
-    if (searchTerm) filtered = filtered.filter(l => l.name.toLowerCase().includes(searchTerm.toLowerCase()) || (l.farmLocation || '').toLowerCase().includes(searchTerm.toLowerCase()));
+    if (searchTerm) {
+      const q = searchTerm.toLowerCase();
+      filtered = filtered.filter(l => (l.name || '').toLowerCase().includes(q) || (l.farmLocation || '').toLowerCase().includes(q));
+    }
     if (gradeFilter !== 'all') filtered = filtered.filter(l => l.grade === gradeFilter);
-    
-    if (activeCategory === 'vegetables') filtered = filtered.filter(l => ['tomato', 'onion', 'potato', 'carrot', 'cabbage', 'cauliflower', 'spinach', 'brinjal', 'okra', 'ginger', 'garlic'].some(v => l.name.toLowerCase().includes(v)));
-    else if (activeCategory === 'fruits') filtered = filtered.filter(l => ['banana', 'apple', 'mango', 'papaya', 'orange', 'pineapple'].some(v => l.name.toLowerCase().includes(v)));
-    else if (activeCategory === 'millets') filtered = filtered.filter(l => ['millet', 'sorghum', 'bajra', 'jowar', 'ragi'].some(v => l.name.toLowerCase().includes(v)));
+
+    if (activeCategory !== 'all' && CATEGORY_KEYWORDS[activeCategory]) {
+      const words = CATEGORY_KEYWORDS[activeCategory];
+      filtered = filtered.filter(l => words.some(w => (l.name || '').toLowerCase().includes(w)));
+    }
 
     if (sortBy === 'price-low') filtered = [...filtered].sort((a, b) => a.price - b.price);
     else if (sortBy === 'price-high') filtered = [...filtered].sort((a, b) => b.price - a.price);
@@ -1022,7 +1063,7 @@ function Dashboard() {
   const addToCart = (listing) => {
     const existing = cart.find(item => item.id === listing.id);
     if (existing) {
-      setCart(cart.map(item => item.id === listing.id ? { ...item, cartQuantity: Math.min(item.cartQuantity + 5, item.quantity) } : item));
+      setCart(cart.map(item => item.id === listing.id ? { ...item, cartQuantity: Math.min(item.cartQuantity + 5, Number(item.quantity) || 1) } : item));
       toast.success(`Updated ${listing.name} quantity`);
     } else {
       setCart([...cart, { ...listing, cartQuantity: Math.min(5, Number(listing.quantity) || 1) }]);
@@ -1032,48 +1073,103 @@ function Dashboard() {
 
   const updateCartQuantity = (id, newQ) => {
     if (newQ <= 0) setCart(cart.filter(i => i.id !== id));
-    else setCart(cart.map(i => i.id === id ? { ...i, cartQuantity: Math.min(newQ, i.quantity) } : i));
+    else setCart(cart.map(i => i.id === id ? { ...i, cartQuantity: Math.min(newQ, Number(i.quantity) || 1) } : i));
   };
 
   const subTotal = cart.reduce((sum, item) => sum + (item.price * item.cartQuantity), 0);
-  const deliveryFee = Math.ceil(estimatedDistance * deliveryRate);
+  const distinctFarmCount = new Set(cart.map(item => item.farmerId || item.farmName || 'default')).size;
+  const deliveryFee = cart.length > 0 ? Math.ceil(estimatedDistance * deliveryRate) * Math.max(1, distinctFarmCount) : 0;
   const finalTotal = subTotal + deliveryFee;
   const totalCartItems = cart.reduce((a, b) => a + b.cartQuantity, 0);
   const activeDispatchesCount = orders.filter(o => o.status !== 'delivered').length;
+  const totalSourcedValue = orders.reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0);
+  const totalProcuredKg = orders.reduce(
+    (sum, o) => sum + (Number(o.totalItems) || (o.items || []).reduce((k, it) => k + (Number(it.cartQuantity) || 0), 0)),
+    0
+  );
 
   const finalizeOrder = async () => {
     setOrdering(true);
     try {
-      const totalWeight = cart.reduce((sum, item) => sum + (Number(item.cartQuantity) || Number(item.quantity) || 1), 0);
-      const farmName = cart[0]?.farmName || 'Azara Valley Farm';
-      const farmAddress = cart[0]?.farmLocation || 'Azara, Kamrup, Assam';
+      const cleanPhone = (deliveryForm.phone || businessData?.phone || '').trim();
+      const cleanAddress = (deliveryForm.address || businessData?.address || '').trim();
+      if (!cleanAddress || !cleanPhone) {
+        toast.error('Delivery address and contact phone are required');
+        setOrdering(false);
+        return;
+      }
 
-      await addDoc(collection(db, 'orders'), {
-        businessId: user.uid,
-        businessName: businessData?.businessName || user.displayName || 'Enterprise HORECA Buyer',
-        items: cart,
-        totalItems: totalWeight,
-        farmName,
-        farmAddress,
-        subTotal,
-        deliveryFee,
-        totalAmount: finalTotal,
-        paymentMethod,
-        paymentStatus: paymentMethod === 'online' ? 'paid' : 'pending',
-        deliveryAddress: deliveryForm.address || 'Guwahati Commercial Hub, Assam',
-        phone: deliveryForm.phone || '9876543210',
-        status: 'pending',
-        readyForPickup: false,
-        createdAt: serverTimestamp()
+      const groupsByFarmer = {};
+      cart.forEach((item) => {
+        const key = item.farmerId || item.farmName || 'farm-group';
+        if (!groupsByFarmer[key]) groupsByFarmer[key] = [];
+        groupsByFarmer[key].push(item);
       });
+
+      const groupEntries = Object.values(groupsByFarmer);
+      const feePerOrder = Math.ceil(estimatedDistance * deliveryRate);
+
+      for (const groupItems of groupEntries) {
+        const primaryItem = groupItems[0];
+        let resolvedFarmerPhone = primaryItem.farmerPhone || '';
+        if (!resolvedFarmerPhone && primaryItem.farmerId) {
+          try {
+            const farmerSnap = await getDoc(doc(db, 'farmers', primaryItem.farmerId));
+            if (farmerSnap.exists()) {
+              resolvedFarmerPhone = farmerSnap.data().farmerPhone || farmerSnap.data().phone || '';
+            }
+          } catch {
+            // Skip if profile unavailable
+          }
+        }
+
+        const groupWeight = groupItems.reduce((sum, item) => sum + (Number(item.cartQuantity) || 1), 0);
+        const groupSubTotal = groupItems.reduce((sum, item) => sum + (Number(item.price) * (Number(item.cartQuantity) || 1)), 0);
+
+        await addDoc(collection(db, 'orders'), {
+          businessId: user.uid,
+          businessName: businessData?.businessName || user.displayName || 'Enterprise HORECA Buyer',
+          businessPhone: cleanPhone,
+          phone: cleanPhone,
+          farmerId: primaryItem.farmerId || '',
+          farmerName: primaryItem.farmerName || 'Verified Farmer',
+          farmerPhone: resolvedFarmerPhone,
+          farmName: primaryItem.farmName || 'Verified Farm',
+          farmAddress: primaryItem.farmLocation || 'Verified Location',
+          sha256Seal: primaryItem.sha256Seal || '',
+          items: groupItems,
+          totalItems: groupWeight,
+          subTotal: groupSubTotal,
+          deliveryFee: feePerOrder,
+          totalAmount: groupSubTotal + feePerOrder,
+          paymentMethod,
+          paymentStatus: paymentMethod === 'online' ? 'paid' : 'pending',
+          deliveryAddress: cleanAddress,
+          status: 'pending',
+          readyForPickup: false,
+          createdAt: serverTimestamp()
+        });
+
+        for (const orderedItem of groupItems) {
+          const orderedKg = Number(orderedItem.cartQuantity) || 0;
+          if (orderedItem.id && orderedKg > 0) {
+            const remaining = Math.max(0, (Number(orderedItem.quantity) || 0) - orderedKg);
+            await updateDoc(doc(db, 'listings', orderedItem.id), {
+              quantity: increment(-orderedKg),
+              ...(remaining <= 0 ? { status: 'sold' } : {})
+            });
+          }
+        }
+      }
+
       setCart([]);
       setShowCart(false);
       setShowSuccess(true);
-      setTimeout(() => { setShowSuccess(false); setView('orders'); }, 2600);
-      await fetchOrders(user.uid);
-    } catch (error) { 
+      setTimeout(() => { setShowSuccess(false); setView('orders'); }, 2200);
+      await Promise.all([fetchOrders(user.uid), fetchListings()]);
+    } catch (error) {
       console.error('Order error:', error);
-      toast.error('Error placing order'); 
+      toast.error('Error placing order: ' + (error.message || 'Please try again'));
     } finally {
       setOrdering(false);
     }
@@ -1099,7 +1195,6 @@ function Dashboard() {
   return (
     <div style={{ minHeight: '100vh', paddingTop: '34px', paddingBottom: '6.5rem' }}>
       <GlobalTicker />
-      <ToastContainer />
       {showSuccess && <SuccessConfetti />}
       
       {/* ESCROW PAYMENT MODAL */}
@@ -1280,15 +1375,15 @@ function Dashboard() {
               {[
                 {
                   label: 'Total Sourced Value',
-                  value: '₹2,841',
-                  sub: 'Avg. 36% saved vs. Mandi',
+                  value: `₹${totalSourcedValue.toLocaleString('en-IN')}`,
+                  sub: orders.length > 0 ? `Across ${orders.length} order${orders.length > 1 ? 's' : ''}` : 'No orders yet',
                   hlClass: 'hl-green',
                   icon: <Icons.Wallet />,
                   accent: '#059669'
                 },
                 {
                   label: 'Procured Volume',
-                  value: '132 kg',
+                  value: `${totalProcuredKg} kg`,
                   sub: '100% SHA-256 Verified Lots',
                   hlClass: 'hl-green',
                   icon: <Icons.Scale />,
@@ -1459,7 +1554,7 @@ function Dashboard() {
                 ) : (
                   filteredListings.map(listing => {
                     const itemPrice = Number(listing.price) || 0;
-                    const mandiPrice = Math.round(itemPrice > 0 ? itemPrice * 1.5 : 25);
+                    const mandiPrice = getMandiReferencePrice(listing.name, itemPrice);
                     const savePercent = mandiPrice > 0 ? Math.max(0, Math.min(90, Math.round((1 - (itemPrice / mandiPrice)) * 100))) : 33;
                     const inCartItem = cart.find(c => c.id === listing.id);
 
@@ -1690,15 +1785,16 @@ function Dashboard() {
               
               {orders.map(order => {
                 const isPending = order.status === 'pending';
+                const isAccepted = order.status === 'accepted';
                 const isPicked = order.status === 'picked';
                 const isDelivered = order.status === 'delivered';
                 
                 const steps = [
                   { label: 'Order Placed & Escrow Locked', done: true },
-                  { label: 'Farm Batch Harvested & Graded', done: isPicked || isDelivered, active: isPending },
-                  { label: 'SHA-256 QR Seal Generated', done: isPicked || isDelivered },
-                  { label: 'Pooled Milk-Run In Transit', done: isPicked || isDelivered },
-                  { label: 'Kitchen Verified & Settled', done: isDelivered, active: isPicked }
+                  { label: 'Farm Batch Harvested & Graded', done: Boolean(order.readyForPickup) || isAccepted || isPicked || isDelivered, active: isPending && !order.readyForPickup },
+                  { label: 'Rider Assigned & En Route to Farm', done: isPicked || isDelivered, active: isAccepted || (isPending && Boolean(order.readyForPickup)) },
+                  { label: 'SHA-256 Custody Sealed & In Transit', done: isDelivered, active: isPicked },
+                  { label: 'Kitchen Verified & Settled', done: isDelivered, active: false }
                 ];
 
                 return (
@@ -1713,11 +1809,11 @@ function Dashboard() {
                         fontWeight: '800',
                         padding: '0.25rem 0.6rem',
                         borderRadius: '999px',
-                        background: isDelivered ? '#ecfdf5' : isPicked ? '#eff6ff' : '#fffbeb',
-                        color: isDelivered ? '#047857' : isPicked ? '#1d4ed8' : '#b45309',
-                        border: `1px solid ${isDelivered ? '#a7f3d0' : isPicked ? '#bfdbfe' : '#fde68a'}`
+                        background: isDelivered ? '#ecfdf5' : isPicked ? '#eff6ff' : isAccepted ? '#eef2ff' : '#fffbeb',
+                        color: isDelivered ? '#047857' : isPicked ? '#1d4ed8' : isAccepted ? '#4338ca' : '#b45309',
+                        border: `1px solid ${isDelivered ? '#a7f3d0' : isPicked ? '#bfdbfe' : isAccepted ? '#c7d2fe' : '#fde68a'}`
                       }}>
-                        {isDelivered ? 'DELIVERED & VERIFIED' : isPicked ? 'IN MILK-RUN TRANSIT' : 'PREPARING LOT'}
+                        {isDelivered ? 'DELIVERED & VERIFIED' : isPicked ? 'IN MILK-RUN TRANSIT' : isAccepted ? 'RIDER ASSIGNED' : order.readyForPickup ? 'READY FOR PICKUP' : 'PREPARING LOT'}
                       </div>
                     </div>
 
@@ -1904,11 +2000,13 @@ function Dashboard() {
 function App() {
   return (
     <ThemeProvider>
+      <ToastContainer />
       <BrowserRouter>
         <Routes>
           <Route path="/" element={<CombinedHome />} />
+          <Route path="/login" element={<CombinedHome />} />
           <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
-          <Route path="*" element={<Navigate to="/" />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>
     </ThemeProvider>

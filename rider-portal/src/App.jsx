@@ -1,9 +1,14 @@
 import { BrowserRouter, Routes, Route, useNavigate, Navigate } from 'react-router-dom';
-import { useState, useEffect, useRef, createContext, useContext } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback, createContext, useContext } from 'react';
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged, signOut } from 'firebase/auth';
-import { doc, setDoc, getDoc, collection, getDocs, updateDoc, addDoc, query, where, serverTimestamp, increment, onSnapshot, orderBy, arrayUnion } from 'firebase/firestore';
+import { doc, setDoc, getDoc, collection, getDocs, updateDoc, addDoc, query, where, serverTimestamp, increment, onSnapshot, orderBy, arrayUnion, runTransaction } from 'firebase/firestore';
 import { auth, db } from './firebase/config';
 import { Html5QrcodeScanner } from 'html5-qrcode';
+
+const riderToastListeners = new Set();
+const notifyRider = (message, type = 'success') => {
+  riderToastListeners.forEach(fn => fn({ id: `${Date.now()}-${Math.random()}`, message, type }));
+};
 import { 
   Leaf, Package, ShoppingBag, Clock, LogOut, Plus, Trash2, X, Download, 
   QrCode, ChevronRight, UploadCloud, TrendingUp, MapPin, Phone, User, 
@@ -19,6 +24,15 @@ import {
 // ==========================================
 const LanguageContext = createContext();
 
+const LANGUAGES = [
+  { code: 'en', name: 'English' },
+  { code: 'hi', name: 'हिन्दी' },
+  { code: 'as', name: 'অসমীয়া' },
+  { code: 'pa', name: 'ਪੰਜਾਬੀ' },
+  { code: 'ur', name: 'اردو' },
+  { code: 'hr', name: 'हरियाणवी' }
+];
+
 const TRANSLATIONS = {
   en: {
     app_name: "KhetFlow Logistics",
@@ -28,13 +42,41 @@ const TRANSLATIONS = {
     register_subtitle: "Register your commercial or last-mile vehicle",
     login: "Log In",
     register: "Register",
+    login_console_cta: "Log In to Console",
+    home_btn: "Home",
     create_account: "Create Fleet Account",
     dont_have_account: "Don't have an account?",
     already_have_account: "Already have an account?",
     full_name: "Full Name",
-    phone: "Phone Number",
+    phone: "Contact Phone (10-digit)",
+    identifier_placeholder: "Email or 10-digit Mobile",
+    password_placeholder: "Password (min 6 chars)",
     vehicle_type: "Vehicle Type",
     plate_no: "License Plate No.",
+    authenticating: "Authenticating...",
+    hero_title_pre: "Asset-Light Fleet Dispatch for ",
+    hero_title_hl: "Bharat's Supply Chain",
+    hero_desc: "Connect directly with verified farms and commercial HORECA kitchens. Execute QR-verified handoffs, pool nearby pickups via Milk Runs, and unlock assured settlements.",
+    pillar_1_label: "90% Driver Share",
+    pillar_1_val: "Assured Payouts",
+    pillar_1_desc: "Transparent per-dispatch & shared Milk-Run earnings ledger.",
+    pillar_2_label: "GIS Corridor Routing",
+    pillar_2_val: "Smart Milk Runs",
+    pillar_2_desc: "Automatically pool Grade B/C pickups along active transit routes.",
+    pillar_3_label: "Zero-Dispute Custody",
+    pillar_3_val: "SHA-256 QR Seals",
+    pillar_3_desc: "8-point mobile cargo inspection & instant digital handoffs.",
+    milkrun_title: "The \"Milk Run\" Advantage",
+    milkrun_sub: "Pooling Spare Payload • Zero Empty Backhauls",
+    milkrun_copy: "Got a half-empty tempo, van, or truck? KhetFlow's Milk Run engine pools Grade B & C farm lots along your transit corridor—filling spare payload, cutting fuel overhead, and multiplying trip earnings.",
+    veh_bike: "Bike",
+    veh_scooter: "Scooter",
+    veh_auto: "Auto",
+    veh_tempo: "Tempo",
+    veh_van: "Van",
+    veh_car: "Car",
+    veh_truck: "Truck",
+    veh_bus: "Bus",
     online: "Active",
     offline: "Offline",
     total_earnings: "TOTAL EARNINGS",
@@ -81,312 +123,444 @@ const TRANSLATIONS = {
     btn_receive_cargo: "Execute Custody Transfer"
   },
   hi: {
-    app_name: "खेत-फ्लो राइडर",
+    app_name: "खेतफ्लो लॉजिस्टिक्स",
     welcome: "वापसी पर स्वागत है",
-    become_rider: "राइडर बनें",
-    login_subtitle: "ऑर्डर देखने के लिए लॉगिन करें",
-    register_subtitle: "जुड़ने के लिए फॉर्म भरें",
+    become_rider: "फ्लीट पार्टनर बनें",
+    login_subtitle: "अपना डिस्पैच और रूट कंसोल खोलें",
+    register_subtitle: "अपना वाणिज्यिक या डिलीवरी वाहन पंजीकृत करें",
     login: "लॉगिन",
-    register: "रजिस्टर",
-    create_account: "खाता बनाएं",
+    register: "रजिस्टर करें",
+    login_console_cta: "कंसोल में लॉगिन करें",
+    home_btn: "होम",
+    create_account: "फ्लीट खाता बनाएं",
     dont_have_account: "खाता नहीं है?",
     already_have_account: "पहले से खाता है?",
     full_name: "पूरा नाम",
-    phone: "फ़ोन नंबर",
-    vehicle_type: "वाहन प्रकार",
-    plate_no: "गाड़ी नंबर",
-    online: "ऑनलाइन",
+    phone: "फ़ोन नंबर (10 अंक)",
+    identifier_placeholder: "ईमेल या 10 अंकों का मोबाइल",
+    password_placeholder: "पासवर्ड (कम से कम 6 अक्षर)",
+    vehicle_type: "वाहन का प्रकार",
+    plate_no: "गाड़ी नंबर प्लेट",
+    authenticating: "सत्यापन हो रहा है...",
+    hero_title_pre: "भारत की कृषि सप्लाई चेन के लिए ",
+    hero_title_hl: "स्मार्ट फ्लीट डिस्पैच",
+    hero_desc: "सत्यापित खेतों और कमर्शियल किचन से सीधे जुड़ें। QR कोड द्वारा सुरक्षित हैंडऑफ़ करें, मिल्क रन से खाली जगह भरें और निश्चित भुगतान पाएं।",
+    pillar_1_label: "90% ड्राइवर हिस्सा",
+    pillar_1_val: "पक्का भुगतान",
+    pillar_1_desc: "हर डिलीवरी और मिल्क-रन रूट की पारदर्शी कमाई।",
+    pillar_2_label: "स्मार्ट रूट मैप",
+    pillar_2_val: "मिल्क रन पूलिंग",
+    pillar_2_desc: "रास्ते में पड़ने वाले खेतों से ग्रेड B/C उपज अपने आप जोड़ें।",
+    pillar_3_label: "सुरक्षित हैंडओवर",
+    pillar_3_val: "SHA-256 QR सील",
+    pillar_3_desc: "8-बिंदु गुणवत्ता जांच और तुरंत डिजिटल सत्यापन।",
+    milkrun_title: "'मिल्क रन' का फायदा",
+    milkrun_sub: "अतिरिक्त लोड भरें • खाली वापसी बंद",
+    milkrun_copy: "क्या आपका ट्रक, वैन या टेम्पो आधा खाली है? खेतफ्लो का स्मार्ट मिल्क-रन सिस्टम रास्ते के खेतों से ग्रेड B/C माल जोड़कर ईंधन बचाता है और प्रति ट्रिप कमाई बढ़ाता है।",
+    veh_bike: "बाइक (Bike)",
+    veh_scooter: "स्कूटर (Scooter)",
+    veh_auto: "ऑटो (Auto)",
+    veh_tempo: "टेम्पो (Tempo)",
+    veh_van: "वैन (Van)",
+    veh_car: "कार (Car)",
+    veh_truck: "ट्रक (Truck)",
+    veh_bus: "बस (Bus)",
+    online: "सक्रिय",
     offline: "ऑफलाइन",
     total_earnings: "कुल कमाई",
     deliveries: "डिलीवरी",
-    rating: "रेटिंग",
+    rating: "फ्लीट रेटिंग",
     logout: "लॉगआउट",
     report_issue: "समस्या बताएं",
-    tab_new: "नये",
-    tab_farm: "फार्म जाओ",
+    tab_new: "नए ऑर्डर",
+    tab_farm: "पिकअप",
     tab_drop: "रास्ते में",
     tab_done: "पूर्ण",
     tab_pool: "मिल्क रन",
     status_waiting: "राइडर का इंतज़ार",
     status_go_farm: "फार्म पर जाएं",
     status_on_way: "रास्ते में है",
-    status_completed: "पूरा हुआ",
+    status_completed: "डिलीवर हुआ",
     btn_accept: "स्वीकार करें",
     btn_verify: "सत्यापित करें",
-    btn_finish: "समाप्त करें",
+    btn_finish: "डिलीवरी पूरी करें",
     btn_cancel: "रद्द करें",
     btn_submit: "जमा करें",
-    quality_check: "गुणवत्ता जाँच",
-    confirm_delivery: "डिलीवरी की पुष्टि",
-    upload_proof: "भुगतान सबूत अपलोड करें",
-    earnings_history: "कमाई का इतिहास",
-    report_title: "समस्या रिपोर्ट करें",
-    issue_type: "समस्या का प्रकार",
-    desc: "विवरण",
-    alert_offline: "आप अभी ऑफलाइन हैं। नए ऑर्डर देखने के लिए ऑनलाइन आएं।",
-    no_orders: "यहाँ कोई ऑर्डर नहीं है।",
-    fastest_growing: "सबसे तेजी से बढ़ता डिलीवरी नेटवर्क",
+    quality_check: "माल गुणवत्ता जांच",
+    confirm_delivery: "डिलीवरी और भुगतान पुष्टि",
+    upload_proof: "भुगतान/डिलीवरी फोटो अपलोड करें",
+    earnings_history: "लेन-देन इतिहास",
+    report_title: "लॉजिस्टिक्स सहायता",
+    issue_type: "समस्या श्रेणी",
+    desc: "समस्या का विवरण",
+    alert_offline: "आप अभी ऑफलाइन हैं। लाइव ऑर्डर पाने के लिए सक्रिय (Active) पर स्विच करें।",
+    no_orders: "इस कतार में कोई सक्रिय ऑर्डर नहीं है।",
+    fastest_growing: "एग्री-लॉजिस्टिक्स डिलीवरी नेटवर्क",
     pool_title: "परिवहन पूलिंग (मिल्क रन)",
-    create_pool: "पूल बनाएं",
-    join_pool: "पूल में जुड़ें",
+    create_pool: "रूट बनाएं",
+    join_pool: "रूट में जुड़ें",
     capacity: "क्षमता",
     filled: "भरा हुआ",
-    farmers_joined: "किसान/राइडर्स",
-    route: "रूट",
-    status_full: "पूर्ण",
-    status_open: "खुला है",
-    btn_create_route: "रूट बनाएं",
+    farmers_joined: "जुड़े नोड्स",
+    route: "ट्रांज़िट रूट",
+    status_full: "पूर्ण क्षमता",
+    status_open: "लोड उपलब्ध",
+    btn_create_route: "मिल्क-रन रूट शुरू करें",
     btn_add_goods: "सामान जोड़ें",
-    departure_time: "प्रस्थान का समय",
-    btn_receive_cargo: "स्थानांतरित माल प्राप्त करें"
+    departure_time: "प्रस्थान समय",
+    btn_receive_cargo: "कस्टडी ट्रांसफर करें"
   },
   as: {
-    heroSubtitle: 'অসম্পূৰ্ণ উৎপাদনক সঠিক লাভলৈ পৰিৱৰ্তন কৰক',
-    heroDesc: 'গ্ৰেড বি আৰু চি সামগ্ৰী বিক্ৰী কৰক যি নহলে নষ্ট হৈ যাব। শূন্য আৱৰ্জনা, উন্নত আয়।',
-    startSelling: 'এতিয়াই বিক্ৰী আৰম্ভ কৰক',
-    betterPrices: 'উন্নত দাম',
-    zeroWaste: 'শূন্য আৱৰ্জনা',
-    happyBuyers: 'সুখী ক্ৰেতা',
-    welcomeBack: 'স্বাগতম',
-    joinKhetFlow: 'KhetFlow ত যোগদান কৰক',
-    loginDesc: 'আপোনাৰ কৃষি পৰিচালনা কৰিবলৈ লগ ইন কৰক',
-    regDesc: 'অধিক উপাৰ্জন কৰিবলৈ পঞ্জীয়ন কৰক',
-    yourName: 'আপোনাৰ নাম',
-    farmName: 'খেতিৰ নাম',
-    email: 'ইমেইল ঠিকনা',
-    password: 'পাছৱৰ্ড',
-    phone: 'ফোন নম্বৰ',
-    location: 'খেতিৰ স্থান',
-    login: 'লগ ইন',
-    createAccount: 'একাউণ্ট সৃষ্টি কৰক',
-    dontHaveAcc: "একাউণ্ট নাই নেকি?",
-    alreadyHaveAcc: "ইতিমধ্যে একাউণ্ট আছে?",
-    createFarmerAcc: 'কৃষকৰ একাউণ্ট খোলক',
-    loginHere: 'ইয়াত লগ ইন কৰক',
-    listings: 'তালিকা',
-    orders: 'অৰ্ডাৰ',
-    payments: 'পেমেন্ট',
-    active: 'সক্ৰিয়',
-    earned: 'উপাৰ্জন',
-    pending: 'বাকী',
-    yourHarvest: 'আপোনাৰ ফচল',
-    addProduct: 'সামগ্ৰী যোগ কৰক',
-    addNewListing: 'নতুন তালিকা যোগ কৰক',
-    prodName: 'সামগ্ৰীৰ নাম',
-    qty: 'পৰিমাণ (কেজি)',
-    price: 'দাম / কেজি (₹)',
-    grade: 'গ্ৰেড',
-    desc: 'বিৱৰণ',
-    publish: 'প্ৰকাশ কৰক',
-    noListings: 'কোনো তালিকা নাই',
-    createFirst: 'প্ৰথম তালিকা সৃষ্টি কৰক',
-    receivedOrders: 'প্ৰাপ্ত অৰ্ডাৰ',
-    paymentHistory: 'পেমেন্টৰ ইতিহাস',
-    farmerDash: 'কৃষক ডেশ্ববৰ্ড',
-    aiScan: 'AI স্কেন',
-    scanProduce: 'সামগ্ৰী স্কেন কৰক',
-    khetScore: 'খেত স্কোৰ',
-    creditHistory: 'ক্ৰেডিট ইতিহাস',
-    loanEligible: 'ঋণৰ যোগ্যতা',
-    scoreGood: 'ভাল',
-    scoreLow: 'উন্নতিৰ প্ৰয়োজন',
-    scoreExcellent: 'অতি উত্তম',
-    buildScore: 'স্কোৰ বঢ়াবলৈ অধিক বিক্ৰী কৰক',
-    transport: 'পৰিবহণ',
-    shareTruck: 'ট্ৰাক ভাগ কৰক',
-    availablePools: 'উপলব্ধ ট্ৰাক',
-    joinPool: 'যোগদান কৰক',
-    capacityLeft: 'বাকী থকা ক্ষমতা',
-    mandiRates: 'বজাৰৰ দৰ',
-    mandi: 'মাণ্ডি',
-    searchCrop: 'শস্য বিচাৰক...',
-    priceTrend: 'দৰৰ প্ৰৱণতা'
+    app_name: "KhetFlow লজিষ্টিকছ",
+    welcome: "স্বাগতম",
+    become_rider: "ডেলিভাৰী পাৰ্টনাৰ হওক",
+    login_subtitle: "ডিচপেচ আৰু ৰুট কনচোলত প্ৰৱেশ কৰক",
+    register_subtitle: "আপোনাৰ বাহন পঞ্জীয়ন কৰক",
+    login: "লগ ইন",
+    register: "পঞ্জীয়ন",
+    login_console_cta: "কনচোলত লগ ইন কৰক",
+    home_btn: "হোম",
+    create_account: "একাউণ্ট সৃষ্টি কৰক",
+    dont_have_account: "একাউণ্ট নাই নেকি?",
+    already_have_account: "ইতিমধ্যে একাউণ্ট আছে?",
+    full_name: "সম্পূৰ্ণ নাম",
+    phone: "ম’বাইল নম্বৰ",
+    identifier_placeholder: "ইমেইল বা ১০ অংকৰ ফোন",
+    password_placeholder: "পাছৱৰ্ড (ন্যূনতম ৬ আখৰ)",
+    vehicle_type: "বাহনৰ প্ৰকাৰ",
+    plate_no: "গাড়ী নম্বৰ প্লেট",
+    authenticating: "সত্যাপন হৈ আছে...",
+    hero_title_pre: "ভাৰতৰ কৃষি যোগান শৃংখলাৰ বাবে ",
+    hero_title_hl: "স্মাৰ্ট ফ্লীট ডিচপেচ",
+    hero_desc: "খেতিপথাৰ আৰু বাণিজ্যিক হোটেল-ৰেস্তোৰাঁৰ সৈতে পোনপটীয়াকৈ সংযুক্ত হওক। QR দ্বাৰা সুৰক্ষিত কাস্টডি আৰু মিল্ক-ৰান উপাৰ্জন পাওক।",
+    pillar_1_label: "৯০% ড্ৰাইভাৰ অংশ",
+    pillar_1_val: "নিশ্চিত পেমেন্ট",
+    pillar_1_desc: "প্ৰতিটো ট্ৰিপ আৰু মিল্ক-ৰান উপাৰ্জনৰ স্বচ্ছ হিচাপ।",
+    pillar_2_label: "GIS ৰুট মেপ",
+    pillar_2_val: "স্মাৰ্ট মিল্ক-ৰান",
+    pillar_2_desc: "যাত্ৰাপথত থকা খেতিৰ পৰা গ্ৰেড B/C সামগ্ৰী একত্ৰিত কৰক।",
+    pillar_3_label: "সুৰক্ষিত কাস্টডি",
+    pillar_3_val: "SHA-256 QR ছীল",
+    pillar_3_desc: "৮-বিন্দু গুণগত মান পৰীক্ষা আৰু ডিজিটেল হেণ্ডঅ’ভাৰ।",
+    milkrun_title: "'মিল্ক-ৰান'ৰ সুবিধা",
+    milkrun_sub: "খালী গাড়ী পূৰাওক • অতিৰিক্ত আয় কৰক",
+    milkrun_copy: "আপোনাৰ টেম্পো বা ট্ৰাক আধা খালী নেকি? পথৰ কাষৰ খেতিয়কৰ সামগ্ৰী সংগ্ৰহ কৰি ইন্ধন বচাওক আৰু অধিক লাভ অৰ্জন কৰক।",
+    veh_bike: "বাইক (Bike)",
+    veh_scooter: "স্কুটাৰ (Scooter)",
+    veh_auto: "অ’টো (Auto)",
+    veh_tempo: "টেম্পো (Tempo)",
+    veh_van: "ভান (Van)",
+    veh_car: "গাড়ী (Car)",
+    veh_truck: "ট্ৰাক (Truck)",
+    veh_bus: "বাছ (Bus)",
+    online: "সক্ৰিয়",
+    offline: "অফলাইন",
+    total_earnings: "মুঠ উপাৰ্জন",
+    deliveries: "ডেলিভাৰী",
+    rating: "ৰেটিং",
+    logout: "লগ আউট",
+    report_issue: "সমস্যা জনাওক",
+    tab_new: "নতুন",
+    tab_farm: "পিকআপ",
+    tab_drop: "যাত্ৰাত",
+    tab_done: "সম্পূৰ্ণ",
+    tab_pool: "মিল্ক ৰান",
+    status_waiting: "ৰাইডাৰৰ বাবে অপেক্ষা",
+    status_go_farm: "খেতিলৈ যাওক",
+    status_on_way: "পথত আছে",
+    status_completed: "ডেলিভাৰী সম্পূৰ্ণ",
+    btn_accept: "গ্ৰহণ কৰক",
+    btn_verify: "সত্যাপন কৰক",
+    btn_finish: "ডেলিভাৰী সম্পূৰ্ণ কৰক",
+    btn_cancel: "বাতিল",
+    btn_submit: "দাখিল কৰক",
+    quality_check: "সামগ্ৰী গুণগত পৰীক্ষা",
+    confirm_delivery: "ডেলিভাৰী নিশ্চিত কৰক",
+    upload_proof: "পেমেন্ট ফটো আপলোড কৰক",
+    earnings_history: "লেনদেনৰ হিচাপ",
+    report_title: "লজিষ্টিকছ সহায়",
+    issue_type: "সমস্যাৰ ধৰণ",
+    desc: "বিৱৰণ",
+    alert_offline: "আপুনি বৰ্তমান অফলাইন আছে। অৰ্ডাৰ পাবলৈ অনলাইন হওক।",
+    no_orders: "কোনো সক্ৰিয় অৰ্ডাৰ নাই।",
+    fastest_growing: "ভাৰতীয় কৃষি-পৰিবহণ নেটৱৰ্ক",
+    pool_title: "পৰিবহণ পূলিং (মিল্ক ৰান)",
+    create_pool: "ৰুট বনাওক",
+    join_pool: "যোগদান কৰক",
+    capacity: "ক্ষমতা",
+    filled: "ভৰ্তি",
+    farmers_joined: "সংযুক্ত",
+    route: "পথ",
+    status_full: "পূৰ্ণ",
+    status_open: "খোলা আছে",
+    btn_create_route: "ৰুট আৰম্ভ কৰক",
+    btn_add_goods: "বস্তু যোগ কৰক",
+    departure_time: "প্ৰস্থানৰ সময়",
+    btn_receive_cargo: "কাস্টডি গ্ৰহণ কৰক"
   },
   pa: {
-    heroSubtitle: 'ਅਧੂਰੀ ਉਪਜ ਨੂੰ ਪੂਰੇ ਮੁਨਾਫੇ ਵਿੱਚ ਬਦਲੋ',
-    heroDesc: 'ਗ੍ਰੇਡ ਬੀ ਅਤੇ ਸੀ ਉਪਜ ਵੇਚੋ ਜੋ ਨਹੀਂ ਤਾਂ ਵਿਅਰਥ ਜਾਵੇਗੀ। ਜ਼ੀਰੋ ਵੇਸਟ, ਬਿਹਤਰ ਆਮਦਨ।',
-    startSelling: 'ਹੁਣੇ ਵੇਚਣਾ ਸ਼ੁਰੂ ਕਰੋ',
-    betterPrices: 'ਵਧੀਆ ਕੀਮਤਾਂ',
-    zeroWaste: 'ਜ਼ੀਰੋ ਵੇਸਟ',
-    happyBuyers: 'ਖੁਸ਼ ਖਰੀਦਦਾਰ',
-    welcomeBack: 'ਜੀ ਆਇਆਂ ਨੂੰ',
-    joinKhetFlow: 'ਖੇਤਫਲੋ ਨਾਲ ਜੁੜੋ',
-    loginDesc: 'ਆਪਣੀ ਫਸਲ ਦਾ ਪ੍ਰਬੰਧਨ ਕਰਨ ਲਈ ਲੌਗਇਨ ਕਰੋ',
-    regDesc: 'ਵਧੇਰੇ ਕਮਾਈ ਕਰਨ ਲਈ ਰਜਿਸਟਰ ਕਰੋ',
-    yourName: 'ਤੁਹਾਡਾ ਨਾਮ',
-    farmName: 'ਖੇਤ ਦਾ ਨਾਮ',
-    email: 'ਈਮੇਲ ਪਤਾ',
-    password: 'ਪਾਸਵਰਡ',
-    phone: 'ਫੋਨ ਨੰਬਰ',
-    location: 'ਖੇਤ ਦਾ ਟਿਕਾਣਾ',
-    login: 'ਲੌਗਇਨ',
-    createAccount: 'ਖਾਤਾ ਬਣਾਓ',
-    dontHaveAcc: "ਕੀ ਖਾਤਾ ਨਹੀਂ ਹੈ?",
-    alreadyHaveAcc: "ਪਹਿਲਾਂ ਹੀ ਖਾਤਾ ਹੈ?",
-    createFarmerAcc: 'ਕਿਸਾਨ ਖਾਤਾ ਬਣਾਓ',
-    loginHere: 'ਇੱਥੇ ਲੌਗਇਨ ਕਰੋ',
-    listings: 'ਸੂਚੀਆਂ',
-    orders: 'ਆਰਡਰ',
-    payments: 'ਭੁਗਤਾਨ',
-    active: 'ਸਰਗਰਮ',
-    earned: 'ਕਮਾਈ',
-    pending: 'ਬਕਾਇਆ',
-    yourHarvest: 'ਤੁਹਾਡੀ ਫਸਲ',
-    addProduct: 'ਉਤਪਾਦ ਸ਼ਾਮਲ ਕਰੋ',
-    addNewListing: 'ਨਵੀਂ ਸੂਚੀ ਸ਼ਾਮਲ ਕਰੋ',
-    prodName: 'ਉਤਪਾਦ ਦਾ ਨਾਮ',
-    qty: 'ਮਾਤਰਾ (ਕਿਲੋ)',
-    price: 'ਕੀਮਤ / ਕਿਲੋ (₹)',
-    grade: 'ਗ੍ਰੇਡ',
-    desc: 'ਵੇਰਵਾ',
-    publish: 'ਸੂਚੀ ਪ੍ਰਕਾਸ਼ਿਤ ਕਰੋ',
-    noListings: 'ਅਜੇ ਕੋਈ ਸੂਚੀ ਨਹੀਂ',
-    createFirst: 'ਪਹਿਲੀ ਸੂਚੀ ਬਣਾਓ',
-    receivedOrders: 'ਪ੍ਰਾਪਤ ਆਰਡਰ',
-    paymentHistory: 'ਭੁਗਤਾਨ ਇਤਿਹਾਸ',
-    farmerDash: 'ਕਿਸਾਨ ਡੈਸ਼ਬੋਰਡ',
-    aiScan: 'AI ਸਕੈਨ',
-    scanProduce: 'ਉਪਜ ਸਕੈਨ ਕਰੋ',
-    khetScore: 'ਖੇਤ ਸਕੋਰ',
-    creditHistory: 'ਕ੍ਰੈਡਿਟ ਇਤਿਹਾਸ',
-    loanEligible: 'ਕਰਜ਼ਾ ਯੋਗਤਾ',
-    scoreGood: 'ਵਧੀਆ',
-    scoreLow: 'ਸੁਧਾਰ ਦੀ ਲੋੜ',
-    scoreExcellent: 'ਬਹੁਤ ਵਧੀਆ',
-    buildScore: 'ਸਕੋਰ ਵਧਾਉਣ ਲਈ ਹੋਰ ਵੇਚੋ',
-    transport: 'ਆਵਾਜਾਈ',
-    shareTruck: 'ਟਰੱਕ ਸਾਂਝਾ ਕਰੋ',
-    availablePools: 'ਉਪਲਬਧ ਟਰੱਕ',
-    joinPool: 'ਸ਼ਾਮਲ ਹੋਵੋ',
-    capacityLeft: 'ਬਾਕੀ ਸਮਰੱਥਾ',
-    mandiRates: 'ਮੰਡੀ ਦੇ ਭਾਅ',
-    mandi: 'ਮੰਡੀ',
-    searchCrop: 'ਫਸਲ ਖੋਜੋ...',
-    priceTrend: 'ਕੀਮਤ ਦਾ ਰੁਝਾਨ'
+    app_name: "ਖੇਤਫਲੋ ਲੌਜਿਸਟਿਕਸ",
+    welcome: "ਜੀ ਆਇਆਂ ਨੂੰ",
+    become_rider: "ਫਲੀਟ ਪਾਰਟਨਰ ਬਣੋ",
+    login_subtitle: "ਡਿਸਪੈਚ ਅਤੇ ਰੂਟ ਕੰਸੋਲ ਖੋਲ੍ਹੋ",
+    register_subtitle: "ਆਪਣਾ ਵਾਹਨ ਰਜਿਸਟਰ ਕਰੋ",
+    login: "ਲੌਗਇਨ",
+    register: "ਰਜਿਸਟਰ",
+    login_console_cta: "ਕੰਸੋਲ ਵਿੱਚ ਲੌਗਇਨ ਕਰੋ",
+    home_btn: "ਹੋਮ",
+    create_account: "ਫਲੀਟ ਖਾਤਾ ਬਣਾਓ",
+    dont_have_account: "ਖਾਤਾ ਨਹੀਂ ਹੈ?",
+    already_have_account: "ਪਹਿਲਾਂ ਹੀ ਖਾਤਾ ਹੈ?",
+    full_name: "ਪੂਰਾ ਨਾਮ",
+    phone: "ਮੋਬਾਈਲ ਨੰਬਰ",
+    identifier_placeholder: "ਈਮੇਲ ਜਾਂ 10-ਅੰਕੀ ਮੋਬਾਈਲ",
+    password_placeholder: "ਪਾਸਵਰਡ (ਘੱਟੋ-ਘੱਟ 6 ਅੱਖਰ)",
+    vehicle_type: "ਵਾਹਨ ਦੀ ਕਿਸਮ",
+    plate_no: "ਨੰਬਰ ਪਲੇਟ",
+    authenticating: "ਤਸਦੀਕ ਹੋ ਰਹੀ ਹੈ...",
+    hero_title_pre: "ਭਾਰਤ ਦੀ ਸਪਲਾਈ ਚੇਨ ਲਈ ",
+    hero_title_hl: "ਸਮਾਰਟ ਫਲੀਟ ਡਿਸਪੈਚ",
+    hero_desc: "ਖੇਤਾਂ ਅਤੇ ਵਪਾਰਕ ਰਸੋਈਆਂ ਨਾਲ ਸਿੱਧੇ ਜੁੜੋ। QR ਤਸਦੀਕ, ਮਿਲਕ-ਰਨ ਪੂਲਿੰਗ ਅਤੇ ਪੱਕੀ ਕਮਾਈ ਪ੍ਰਾਪਤ ਕਰੋ।",
+    pillar_1_label: "90% ਡਰਾਈਵਰ ਹਿੱਸਾ",
+    pillar_1_val: "ਪੱਕੀ ਅਦਾਇਗੀ",
+    pillar_1_desc: "ਹਰ ਡਿਲੀਵਰੀ ਅਤੇ ਮਿਲਕ-ਰਨ ਦੀ ਪਾਰਦਰਸ਼ੀ ਕਮਾਈ।",
+    pillar_2_label: "GIS ਰੂਟਿੰਗ",
+    pillar_2_val: "ਸਮਾਰਟ ਮਿਲਕ-ਰਨ",
+    pillar_2_desc: "ਰੂਟ ਦੇ ਨਾਲ ਲੱਗਦੇ ਖੇਤਾਂ ਤੋਂ ਮਾਲ ਇਕੱਠਾ ਕਰੋ।",
+    pillar_3_label: "ਸੁਰੱਖਿਅਤ ਹੈਂਡਆਫ",
+    pillar_3_val: "SHA-256 QR ਸੀਲ",
+    pillar_3_desc: "8-ਪੁਆਇੰਟ ਜਾਂਚ ਅਤੇ ਤੁਰੰਤ ਡਿਜੀਟਲ ਸਪੁਰਦਗੀ।",
+    milkrun_title: "ਮਿਲਕ-ਰਨ ਦਾ ਫਾਇਦਾ",
+    milkrun_sub: "ਖਾਲੀ ਸਮਰੱਥਾ ਭਰੋ • ਵੱਧ ਕਮਾਓ",
+    milkrun_copy: "ਕੀ ਤੁਹਾਡਾ ਟੈਂਪੋ ਜਾਂ ਟਰੱਕ ਅੱਧਾ ਖਾਲੀ ਹੈ? ਖੇਤਫਲੋ ਮਿਲਕ-ਰਨ ਰਾਹੀਂ ਰਸਤੇ ਦੇ ਖੇਤਾਂ ਤੋਂ ਮਾਲ ਜੋੜੋ ਅਤੇ ਈਂਧਣ ਬਚਾਓ।",
+    veh_bike: "ਬਾਈਕ (Bike)",
+    veh_scooter: "ਸਕੂਟਰ (Scooter)",
+    veh_auto: "ਆਟੋ (Auto)",
+    veh_tempo: "ਟੈਂਪੋ (Tempo)",
+    veh_van: "ਵੈਨ (Van)",
+    veh_car: "ਕਾਰ (Car)",
+    veh_truck: "ਟਰੱਕ (Truck)",
+    veh_bus: "ਬੱਸ (Bus)",
+    online: "ਸਰਗਰਮ",
+    offline: "ਆਫਲਾਈਨ",
+    total_earnings: "ਕੁੱਲ ਕਮਾਈ",
+    deliveries: "ਡਿਲੀਵਰੀ",
+    rating: "ਰੇਟਿੰਗ",
+    logout: "ਲੌਗਆਉਟ",
+    report_issue: "ਸਮੱਸਿਆ ਦੱਸੋ",
+    tab_new: "ਨਵੇਂ",
+    tab_farm: "ਪਿਕਅੱਪ",
+    tab_drop: "ਰਸਤੇ ਵਿੱਚ",
+    tab_done: "ਮੁਕੰਮਲ",
+    tab_pool: "ਮਿਲਕ ਰਨ",
+    status_waiting: "ਉਡੀਕ ਵਿੱਚ",
+    status_go_farm: "ਖੇਤ ਵੱਲ ਜਾਓ",
+    status_on_way: "ਰਸਤੇ ਵਿੱਚ",
+    status_completed: "ਡਿਲੀਵਰ ਹੋਇਆ",
+    btn_accept: "ਸਵੀਕਾਰ ਕਰੋ",
+    btn_verify: "ਤਸਦੀਕ ਕਰੋ",
+    btn_finish: "ਡਿਲੀਵਰੀ ਪੂਰੀ ਕਰੋ",
+    btn_cancel: "ਰੱਦ ਕਰੋ",
+    btn_submit: "ਜਮ੍ਹਾਂ ਕਰੋ",
+    quality_check: "ਗੁਣਵੱਤਾ ਜਾਂਚ",
+    confirm_delivery: "ਡਿਲੀਵਰੀ ਪੁਸ਼ਟੀ",
+    upload_proof: "ਭੁਗਤਾਨ ਸਬੂਤ ਅਪਲੋਡ ਕਰੋ",
+    earnings_history: "ਕਮਾਈ ਦਾ ਵੇਰਵਾ",
+    report_title: "ਲੌਜਿਸਟਿਕਸ ਸਹਾਇਤਾ",
+    issue_type: "ਸਮੱਸਿਆ ਦੀ ਕਿਸਮ",
+    desc: "ਵੇਰਵਾ",
+    alert_offline: "ਤੁਸੀਂ ਆਫਲਾਈਨ ਹੋ। ਆਰਡਰ ਲੈਣ ਲਈ ਸਰਗਰਮ ਹੋਵੋ।",
+    no_orders: "ਇਸ ਕਤਾਰ ਵਿੱਚ ਕੋਈ ਆਰਡਰ ਨਹੀਂ ਹੈ।",
+    fastest_growing: "ਐਗਰੀ-ਲੌਜਿਸਟਿਕਸ ਨੈੱਟਵਰਕ",
+    pool_title: "ਟਰਾਂਸਪੋਰਟ ਪੂਲਿੰਗ (ਮਿਲਕ ਰਨ)",
+    create_pool: "ਰੂਟ ਬਣਾਓ",
+    join_pool: "ਸ਼ਾਮਲ ਹੋਵੋ",
+    capacity: "ਸਮਰੱਥਾ",
+    filled: "ਭਰਿਆ",
+    farmers_joined: "ਜੁੜੇ ਹੋਏ",
+    route: "ਰੂਟ",
+    status_full: "ਭਰਪੂਰ",
+    status_open: "ਖੁੱਲ੍ਹਾ",
+    btn_create_route: "ਰੂਟ ਸ਼ੁਰੂ ਕਰੋ",
+    btn_add_goods: "ਮਾਲ ਜੋੜੋ",
+    departure_time: "ਰਵਾਨਗੀ ਦਾ ਸਮਾਂ",
+    btn_receive_cargo: "ਕਸਟਡੀ ਟ੍ਰਾਂਸਫਰ ਕਰੋ"
   },
   ur: {
-    heroSubtitle: 'نامکمل پیداوار کو مکمل منافع میں بدلیں',
-    heroDesc: 'گریڈ بی اور سی کی پیداوار بیچیں جو ورنہ ضائع ہو جاتی۔ صفر فضلہ، بہتر آمدنی۔',
-    startSelling: 'اب بیچنا شروع کریں',
-    betterPrices: 'بہتر قیمتیں',
-    zeroWaste: 'صفر فضلہ',
-    happyBuyers: 'خوش خریدار',
-    welcomeBack: 'خوش آمدید',
-    joinKhetFlow: 'کھیت فلو میں شامل ہوں',
-    loginDesc: 'اپنی فصل کا انتظام کرنے کے لیے لاگ ان کریں',
-    regDesc: 'مزید کمانے کے لیے رجسٹر کریں',
-    yourName: 'آپ کا نام',
-    farmName: 'کھیت کا نام',
-    email: 'ای میل پتہ',
-    password: 'پاس ورڈ',
-    phone: 'فون نمبر',
-    location: 'کھیت کا مقام',
-    login: 'لاگ ان',
-    createAccount: 'اکاؤنٹ بنائیں',
-    dontHaveAcc: "اکاؤنٹ نہیں ہے؟",
-    alreadyHaveAcc: "پہلے سے اکاؤنٹ ہے؟",
-    createFarmerAcc: 'کسان اکاؤنٹ بنائیں',
-    loginHere: 'یہاں لاگ ان کریں',
-    listings: 'فہرستیں',
-    orders: 'آرڈرز',
-    payments: 'ادائیگیاں',
-    active: 'فعال',
-    earned: 'کمایا',
-    pending: 'زیر التوا',
-    yourHarvest: 'آپ کی فصل',
-    addProduct: 'پروڈکٹ شامل کریں',
-    addNewListing: 'نئی فہرست شامل کریں',
-    prodName: 'پروڈکٹ کا نام',
-    qty: 'مقدار (کلوگرام)',
-    price: 'قیمت / کلوگرام (₹)',
-    grade: 'گریڈ',
-    desc: 'تفصیل',
-    publish: 'فہرست شائع کریں',
-    noListings: 'ابھی کوئی فہرست نہیں',
-    createFirst: 'پہلی فہرست بنائیں',
-    receivedOrders: 'موصولہ آرڈرز',
-    paymentHistory: 'ادائیگی کی تاریخ',
-    farmerDash: 'کسان ڈیش بورڈ',
-    aiScan: 'AI اسکین',
-    scanProduce: 'پیداوار اسکین کریں',
-    khetScore: 'کھیت اسکور',
-    creditHistory: 'کریڈٹ ہسٹری',
-    loanEligible: 'قرض کی اہلیت',
-    scoreGood: 'اچھا',
-    scoreLow: 'بہتری کی ضرورت',
-    scoreExcellent: 'بہترین',
-    buildScore: 'اسکور بڑھانے کے لیے مزید بیچیں',
-    transport: 'نقل و حمل',
-    shareTruck: 'ٹرک شیئر کریں',
-    availablePools: 'دستیاب ٹرک',
-    joinPool: 'شامل ہوں',
-    capacityLeft: 'باقی گنجائش',
-    mandiRates: 'منڈی کے نرخ',
-    mandi: 'منڈی',
-    searchCrop: 'فصل تلاش کریں...',
-    priceTrend: 'قیمت کا رجحان'
+    app_name: "کھیت فلو لاجسٹکس",
+    welcome: "خوش آمدید",
+    become_rider: "فلیٹ پارٹنر بنیں",
+    login_subtitle: "اپنے ڈسپیچ اور روٹ کنسول تک رسائی حاصل کریں",
+    register_subtitle: "اپنی کمرشل یا ڈلیوری گاڑی رجسٹر کریں",
+    login: "لاگ ان",
+    register: "رجسٹر",
+    login_console_cta: "کنسول میں لاگ ان کریں",
+    home_btn: "ہوم",
+    create_account: "فلیٹ اکاؤنٹ بنائیں",
+    dont_have_account: "اکاؤنٹ نہیں ہے؟",
+    already_have_account: "پہلے سے اکاؤنٹ ہے؟",
+    full_name: "پورا نام",
+    phone: "فون نمبر (10 ہندسے)",
+    identifier_placeholder: "ای میل یا 10 ہندسوں کا نمبر",
+    password_placeholder: "پاس ورڈ (کم از کم 6 حروف)",
+    vehicle_type: "گاڑی کی قسم",
+    plate_no: "نمبر پلیٹ",
+    authenticating: "تصدیق ہو رہی ہے...",
+    hero_title_pre: "بھارت کی زرعی سپلائی چین کے لیے ",
+    hero_title_hl: "اسمارٹ فلیٹ ڈسپیچ",
+    hero_desc: "تصدیق شدہ کھیتوں اور کمرشل کچن سے براہ راست جڑیں۔ محفوظ QR ہینڈ آف کریں اور یقینی ادائیگی پائیں۔",
+    pillar_1_label: "90% ڈرائیور حصہ",
+    pillar_1_val: "یقینی ادائیگیاں",
+    pillar_1_desc: "ہر ڈلیوری اور ملک رن کا شفاف ریکارڈ۔",
+    pillar_2_label: "اسمارٹ روٹنگ",
+    pillar_2_val: "ملک رن پولنگ",
+    pillar_2_desc: "راستے کے کھیتوں سے پیداوار خودکار شامل کریں۔",
+    pillar_3_label: "محفوظ منتقلی",
+    pillar_3_val: "SHA-256 QR سیل",
+    pillar_3_desc: "8 نکاتی کوالٹی چیک اور فوری ڈیجیٹل تصدیق۔",
+    milkrun_title: "ملک رن کا فائدہ",
+    milkrun_sub: "خالی جگہ بھریں • منافع بڑھائیں",
+    milkrun_copy: "کیا آپ کا ٹرک یا ٹیمپو آدھا خالی ہے؟ کھیت فلو کے ذریعے راستے کے کھیتوں کا سامان شامل کر کے کمائی بڑھائیں۔",
+    veh_bike: "بائیک (Bike)",
+    veh_scooter: "اسکوٹر (Scooter)",
+    veh_auto: "آٹو (Auto)",
+    veh_tempo: "ٹیمپو (Tempo)",
+    veh_van: "وین (Van)",
+    veh_car: "کار (Car)",
+    veh_truck: "ٹرک (Truck)",
+    veh_bus: "بس (Bus)",
+    online: "فعال",
+    offline: "آف لائن",
+    total_earnings: "کل کمائی",
+    deliveries: "ڈلیوریز",
+    rating: "فلیٹ ریٹنگ",
+    logout: "لاگ آؤٹ",
+    report_issue: "مسئلہ رپورٹ کریں",
+    tab_new: "نئے",
+    tab_farm: "پک اپ",
+    tab_drop: "راستے میں",
+    tab_done: "مکمل",
+    tab_pool: "ملک رن",
+    status_waiting: "منتظر",
+    status_go_farm: "کھیت جائیں",
+    status_on_way: "راستے میں",
+    status_completed: "مکمل",
+    btn_accept: "قبول کریں",
+    btn_verify: "تصدیق کریں",
+    btn_finish: "ڈلیوری مکمل کریں",
+    btn_cancel: "منسوخ",
+    btn_submit: "جمع کروائیں",
+    quality_check: "کوالٹی چیک",
+    confirm_delivery: "ڈلیوری اور ادائیگی کی تصدیق",
+    upload_proof: "ادائیگی کا ثبوت اپ لوڈ کریں",
+    earnings_history: "کمائی کا ریکارڈ",
+    report_title: "لاجسٹکس سپورٹ",
+    issue_type: "مسئلے کی قسم",
+    desc: "تفصیلات",
+    alert_offline: "آپ آف لائن ہیں۔ آرڈرز کے لیے آن لائن ہوں۔",
+    no_orders: "کوئی فعال آرڈر موجود نہیں ہے۔",
+    fastest_growing: "انٹرپرائز ایگری لاجسٹکس نیٹ ورک",
+    pool_title: "ٹرانسپورٹ پولنگ (ملک رن)",
+    create_pool: "روٹ بنائیں",
+    join_pool: "شامل ہوں",
+    capacity: "گنجائش",
+    filled: "بھرا ہوا",
+    farmers_joined: "شامل",
+    route: "راستہ",
+    status_full: "مکمل",
+    status_open: "کھلا",
+    btn_create_route: "روٹ شروع کریں",
+    btn_add_goods: "سامان شامل کریں",
+    departure_time: "روانگی کا وقت",
+    btn_receive_cargo: "حوالگی مکمل کریں"
   },
   hr: {
-    heroSubtitle: 'हल्की फसल का भी बढ़िया मुनाफा कमाओ',
-    heroDesc: 'B और C ग्रेड की फसल बेचो जो वैसे ही खराब हो जावे थी। ना बर्बादी, ज्यादा कमाई, खुशहाली।',
-    startSelling: 'इब बेचना शुरू करो',
-    betterPrices: 'बढ़िया भाव',
-    zeroWaste: 'ना होवे बर्बादी',
-    happyBuyers: 'राजी गाहक',
-    welcomeBack: 'राम राम जी',
-    joinKhetFlow: 'खेतफ्लो तै जुड़ो',
-    loginDesc: 'अपनी फसल सम्भालण खातिर लॉगिन करो',
-    regDesc: 'फालतू कमावण खातिर रजिस्टर करो',
-    yourName: 'थारा नाम',
-    farmName: 'खेत का नाम',
-    email: 'ईमेल',
-    password: 'पासवर्ड',
-    phone: 'फोन नंबर',
-    location: 'खेत कित्त सै',
-    login: 'लॉगिन',
-    createAccount: 'खाता बणाओ',
-    dontHaveAcc: "खाता कोनी के?",
-    alreadyHaveAcc: "पहलां ई खाता सै?",
-    createFarmerAcc: 'जमींदार खाता बणाओ',
-    loginHere: 'उरे लॉगिन करो',
-    listings: 'लिस्टिंग',
-    orders: 'ऑर्डर',
-    payments: 'रुपये',
-    active: 'चालू',
-    earned: 'कमाई',
-    pending: 'रुक रया',
-    yourHarvest: 'थारी फसल',
-    addProduct: 'फसल जोड़ो',
-    addNewListing: 'नई फसल चढ़ाओ',
-    prodName: 'फसल का नाम',
-    qty: 'वजन (किलो)',
-    price: 'भाव / किलो (₹)',
-    grade: 'ग्रेड',
-    desc: 'ब्यौरा',
-    publish: 'लिस्टिंग लगाओ',
-    noListings: 'इब तक कोई फसल कोनी',
-    createFirst: 'पहली फसल चढ़ाओ',
-    receivedOrders: 'आये होये ऑर्डर',
-    paymentHistory: 'लेन-देन का हिसाब',
-    farmerDash: 'जमींदार डैशबोर्ड',
-    aiScan: 'AI स्कैन',
-    scanProduce: 'फसल देखो',
-    khetScore: 'खेत स्कोर',
-    creditHistory: 'उधारी खाता',
-    loanEligible: 'लोन मिल सकै',
-    scoreGood: 'बढ़िया',
-    scoreLow: 'हल्का सै',
-    scoreExcellent: 'कती ए जहर',
-    buildScore: 'स्कोर बढ़ावण खातिर और बेचो',
-    transport: 'ढुलाई',
-    shareTruck: 'ट्रक साझा करो',
-    availablePools: 'चालू ट्रक',
-    joinPool: 'मिल के चलो',
-    capacityLeft: 'जगह बची सै',
-    mandiRates: 'मंडी का भाव',
-    mandi: 'मंडी',
-    searchCrop: 'फसल ढूंढो...',
-    priceTrend: 'भाव का हाल'
+    app_name: "खेतफ्लो लॉजिस्टिक्स",
+    welcome: "राम राम जी",
+    become_rider: "फ्लीट पार्टनर बणो",
+    login_subtitle: "अपणा ऑर्डर और रूट कंसोल खोलो",
+    register_subtitle: "अपणी गाड़ी या टेम्पो दर्ज करो",
+    login: "लॉगिन",
+    register: "रजिस्टर",
+    login_console_cta: "कंसोल में जाओ",
+    home_btn: "होम",
+    create_account: "खाता बणाओ",
+    dont_have_account: "खाता कोनी के?",
+    already_have_account: "पहलां ई खाता सै?",
+    full_name: "पूरा नाम",
+    phone: "मोबाइल नंबर (10 अंक)",
+    identifier_placeholder: "ईमेल या 10 अंक का नंबर",
+    password_placeholder: "पासवर्ड (कम से कम 6 अक्षर)",
+    vehicle_type: "गाड़ी किस्म",
+    plate_no: "गाड़ी नंबर",
+    authenticating: "जांच चाल रई सै...",
+    hero_title_pre: "भारत की मंडी सप्लाई खातिर ",
+    hero_title_hl: "स्मार्ट गाड़ी डिस्पैच",
+    hero_desc: "सीधा खेतां अर बड़े होटलां तै जुड़ो। QR तै पक्की जांच करो, मिल्क-रन में खाली जगह भरो अर सीधा पक्का मुनाफा कमाओ।",
+    pillar_1_label: "90% ड्राइवर हिस्सा",
+    pillar_1_val: "पक्की कमाई",
+    pillar_1_desc: "हर चक्कर अर मिल्क-रन का साफ हिसाब।",
+    pillar_2_label: "स्मार्ट नक्शा",
+    pillar_2_val: "मिल्क रन",
+    pillar_2_desc: "रास्ते के खेतां का माल एक साथ लोड करो।",
+    pillar_3_label: "पक्की जांच",
+    pillar_3_val: "SHA-256 QR सील",
+    pillar_3_desc: "8 तरह की जांच अर तुरंत डिजिटल हिसाब।",
+    milkrun_title: "मिल्क-रन का फायदा",
+    milkrun_sub: "खाली गाड़ी भरो • फालतू कमाओ",
+    milkrun_copy: "जे थारा टेम्पो या ट्रक आधा खाली सै, तो रास्ते के खेतां तै फसल लोड करो अर तेल बचा के डबल कमाई करो।",
+    veh_bike: "बाइक (Bike)",
+    veh_scooter: "स्कूटर (Scooter)",
+    veh_auto: "ऑटो (Auto)",
+    veh_tempo: "टेम्पो (Tempo)",
+    veh_van: "वैन (Van)",
+    veh_car: "कार (Car)",
+    veh_truck: "ट्रक (Truck)",
+    veh_bus: "बस (Bus)",
+    online: "चालू",
+    offline: "बंद",
+    total_earnings: "कुल कमाई",
+    deliveries: "चक्कर",
+    rating: "रेटिंग",
+    logout: "बाहर निकलो",
+    report_issue: "दिक्कत बताओ",
+    tab_new: "नए ऑर्डर",
+    tab_farm: "खेत जाओ",
+    tab_drop: "रास्ते में",
+    tab_done: "पूरे होये",
+    tab_pool: "मिल्क रन",
+    status_waiting: "गाड़ी का इंतज़ार",
+    status_go_farm: "खेत पै चलो",
+    status_on_way: "रास्ते में सै",
+    status_completed: "पहुंच गया",
+    btn_accept: "मंजूर करो",
+    btn_verify: "माल जांचो",
+    btn_finish: "काम पूरा करो",
+    btn_cancel: "रद्द करो",
+    btn_submit: "भेजो",
+    quality_check: "माल की जांच",
+    confirm_delivery: "डिलीवरी पक्की करो",
+    upload_proof: "पैसे की फोटो लगाओ",
+    earnings_history: "कमाई का खाता",
+    report_title: "मदद केंद्र",
+    issue_type: "दिक्कत किस्म",
+    desc: "पूरी बात लिखो",
+    alert_offline: "थाम अभी बंद (Offline) हो। नए ऑर्डर खातिर चालू करो।",
+    no_orders: "इब कोई ऑर्डर कोनी।",
+    fastest_growing: "किसान-व्यापारी डिलीवरी नेटवर्क",
+    pool_title: "गाड़ी साझा (मिल्क रन)",
+    create_pool: "रूट बणाओ",
+    join_pool: "साथ जुड़ो",
+    capacity: "वजन जगह",
+    filled: "भरा",
+    farmers_joined: "साथी जुड़े",
+    route: "रास्ता",
+    status_full: "फुल होग्या",
+    status_open: "जगह खाली सै",
+    btn_create_route: "नया रूट बणाओ",
+    btn_add_goods: "माल जोड़ो",
+    departure_time: "चलने का टेम",
+    btn_receive_cargo: "माल संभालो"
   }
 };
 
@@ -664,12 +838,13 @@ function RiderHomeMap({ isOnline, activeOrdersCount = 0 }) {
   const mapContainerRef = useRef(null);
   const mapRef = useRef(null);
   const markerRef = useRef(null);
-  const [location, setLocation] = useState([26.1445, 91.7362]); // Default Guwahati, Assam
+  const hasCenteredRef = useRef(false);
+  const [location, setLocation] = useState([26.1445, 91.7362]);
   const [gpsStatus, setGpsStatus] = useState('Guwahati Logistics Zone');
   const [error, setError] = useState(null);
 
-  const requestLocation = () => {
-    if ("geolocation" in navigator) {
+  const requestLocation = useCallback(() => {
+    if ('geolocation' in navigator) {
       navigator.geolocation.getCurrentPosition(
         (position) => {
           const nextCoords = [position.coords.latitude, position.coords.longitude];
@@ -678,20 +853,21 @@ function RiderHomeMap({ isOnline, activeOrdersCount = 0 }) {
           setError(null);
           if (mapRef.current) {
             mapRef.current.flyTo(nextCoords, 14, { duration: 0.8 });
+            hasCenteredRef.current = true;
           }
         },
         () => {
-          setError("GPS unavailable — showing Guwahati Hub");
+          setError('GPS unavailable — showing default hub');
           setGpsStatus('Guwahati Logistics Zone');
         },
         { enableHighAccuracy: true, timeout: 6000 }
       );
     }
-  };
+  }, []);
 
   useEffect(() => {
     requestLocation();
-  }, []);
+  }, [requestLocation]);
 
   useEffect(() => {
     let isMounted = true;
@@ -701,7 +877,7 @@ function RiderHomeMap({ isOnline, activeOrdersCount = 0 }) {
       const map = window.L.map(mapContainerRef.current, {
         zoomControl: false,
         scrollWheelZoom: false
-      }).setView(location, 13);
+      }).setView([26.1445, 91.7362], 13);
 
       window.L.tileLayer(OSM_TILE_URL, {
         attribution: OSM_ATTRIBUTION,
@@ -710,7 +886,6 @@ function RiderHomeMap({ isOnline, activeOrdersCount = 0 }) {
 
       window.L.control.zoom({ position: 'bottomright' }).addTo(map);
 
-      // Hub reference markers around Guwahati corridor
       const hubs = [
         { coords: [26.1158, 91.7086], title: 'Azara Farm Aggregation Node' },
         { coords: [26.1402, 91.7305], title: 'Jalukbari Transit Cross-Dock' },
@@ -728,13 +903,13 @@ function RiderHomeMap({ isOnline, activeOrdersCount = 0 }) {
       });
 
       const userIcon = window.L.divIcon({
-        html: `<div style="background:${isOnline ? '#10B981' : '#64748B'};width:18px;height:18px;border-radius:50%;border:3px solid #FFFFFF;animation:${isOnline ? 'pulseRing 2s infinite' : 'none'};box-shadow:0 2px 6px rgba(0,0,0,0.3);"></div>`,
+        html: `<div style="background:#10B981;width:18px;height:18px;border-radius:50%;border:3px solid #FFFFFF;animation:pulseRing 2s infinite;box-shadow:0 2px 6px rgba(0,0,0,0.3);"></div>`,
         className: '',
         iconSize: [18, 18],
         iconAnchor: [9, 9]
       });
 
-      markerRef.current = window.L.marker(location, { icon: userIcon })
+      markerRef.current = window.L.marker([26.1445, 91.7362], { icon: userIcon })
         .addTo(map)
         .bindPopup('<b>Your Vehicle Location</b>');
 
@@ -757,7 +932,16 @@ function RiderHomeMap({ isOnline, activeOrdersCount = 0 }) {
 
   useEffect(() => {
     if (mapRef.current && markerRef.current && window.L) {
-      mapRef.current.setView(location, 13);
+      if (!hasCenteredRef.current) {
+        mapRef.current.setView(location, 13);
+        hasCenteredRef.current = true;
+      }
+      markerRef.current.setLatLng(location);
+    }
+  }, [location]);
+
+  useEffect(() => {
+    if (markerRef.current && window.L) {
       const userIcon = window.L.divIcon({
         html: `<div style="background:${isOnline ? '#10B981' : '#64748B'};width:18px;height:18px;border-radius:50%;border:3px solid #FFFFFF;animation:${isOnline ? 'pulseRing 2s infinite' : 'none'};box-shadow:0 2px 6px rgba(0,0,0,0.3);"></div>`,
         className: '',
@@ -765,9 +949,8 @@ function RiderHomeMap({ isOnline, activeOrdersCount = 0 }) {
         iconAnchor: [9, 9]
       });
       markerRef.current.setIcon(userIcon);
-      markerRef.current.setLatLng(location);
     }
-  }, [location, isOnline]);
+  }, [isOnline]);
 
   return (
     <div className="dashboard-card corporate-map" style={{ padding: 0, overflow: 'hidden', height: '310px', position: 'relative', marginBottom: '1.5rem', zIndex: 10 }}>
@@ -944,12 +1127,11 @@ function TransportPooling({ user, riderData }) {
     const routeLayerRef = useRef(null);
     const markersRef = useRef([]);
     const [joiners, setJoiners] = useState([]);
-    const [currentStopIdx, setCurrentStopIdx] = useState(0);
+    const [currentStopIdx, setCurrentStopIdx] = useState(() => Number(pool.completedStopsCount) || 0);
     const [optimizedFlag, setOptimizedFlag] = useState(false);
 
     const metrics = getPoolMetrics(pool);
 
-    // Fetch real joiners for this pool from Firestore
     useEffect(() => {
       const q = query(collection(db, `transport_pools/${pool.id}/joiners`), orderBy('timestamp', 'asc'));
       const unsub = onSnapshot(q, (snap) => {
@@ -958,65 +1140,57 @@ function TransportPooling({ user, riderData }) {
       return () => unsub();
     }, [pool.id]);
 
-    const baseStops = [
-      {
-        name: pool.origin || 'Azara Farm Aggregation Point',
-        contact: pool.driverName || 'Rohit Sharma',
-        address: `${pool.origin || 'VIP Road, Borjhar, Azara'}, Guwahati, Assam`,
-        weight: `${pool.filledCapacity || 45} kg`,
-        coords: [26.1158, 91.7086],
-        distance: '0.8 km away',
-        phone: '+917099803533'
-      },
-      ...(joiners.length > 0
-        ? joiners.slice(0, 2).map((j, idx) => ({
-            name: j.pickupLocation || `Collection Node #${idx + 2}`,
-            contact: j.riderName || 'Partner Node',
-            address: `${j.pickupLocation || 'NH-37 Corridor'}, Kamrup, Assam`,
-            weight: `${j.weightAdded || 25} kg`,
-            coords: idx === 0 ? [26.1402, 91.7305] : [26.1620, 91.7510],
-            distance: `${(2.1 + idx * 1.6).toFixed(1)} km away`,
-            phone: j.riderPhone || '+917099803533'
-          }))
-        : [
-            {
-              name: 'Jalukbari Transit Hub',
-              contact: 'Khogen Das (Farmer Collective)',
-              address: 'Jalukbari Rotary, NH-27, Guwahati, Assam',
-              weight: '35 kg',
-              coords: [26.1402, 91.7305],
-              distance: '2.4 km away',
-              phone: '+917099803533'
-            },
-            {
-              name: 'Bharalumukh Cross-Dock',
-              contact: 'Assam Valley Growers',
-              address: 'AT Road, Bharalumukh, Guwahati, Assam',
-              weight: '40 kg',
-              coords: [26.1620, 91.7510],
-              distance: '4.1 km away',
-              phone: '+917099803533'
-            }
-          ]),
-      {
-        name: pool.destination || 'Guwahati HORECA Wholesale Hub',
-        contact: 'KhetFlow Commercial Receiving',
-        address: `${pool.destination || 'Fancy Bazar / GS Road'}, Guwahati, Assam`,
-        weight: `Total ${pool.filledCapacity || pool.totalCapacity || 120} kg`,
-        coords: [26.1850, 91.7700],
-        distance: `${metrics.distanceKm} km total`,
-        phone: '+917099803533'
-      }
-    ];
+    const stops = useMemo(() => {
+      const originPoint = [26.1158, 91.7086];
+      const destPoint = [26.1850, 91.7700];
+      const totalJoiners = Math.max(1, joiners.length);
 
-    const stops = optimizedFlag && baseStops.length > 3
-      ? [baseStops[0], baseStops[2], baseStops[1], baseStops[baseStops.length - 1]]
-      : baseStops;
+      const intermediate = joiners.map((j, idx) => {
+        const ratio = (idx + 1) / (totalJoiners + 1);
+        const lat = Number((originPoint[0] + (destPoint[0] - originPoint[0]) * ratio).toFixed(4));
+        const lng = Number((originPoint[1] + (destPoint[1] - originPoint[1]) * ratio).toFixed(4));
+        return {
+          name: j.pickupLocation || `Collection Node #${idx + 2}`,
+          contact: j.riderName || 'Partner Node',
+          address: j.pickupLocation || 'Route Pickup Point',
+          weight: `${j.weightAdded || 0} kg`,
+          coords: [lat, lng],
+          distance: `${(Number(metrics.distanceKm) * ratio).toFixed(1)} km along route`,
+          phone: j.riderPhone || j.farmerPhone || ''
+        };
+      });
+
+      const orderedMiddle = optimizedFlag && intermediate.length > 1
+        ? [...intermediate].sort((a, b) => a.coords[0] - b.coords[0])
+        : intermediate;
+
+      return [
+        {
+          name: pool.origin || 'Origin Pickup',
+          contact: pool.driverName || 'Fleet Driver',
+          address: pool.origin || 'Dispatch Origin',
+          weight: `${pool.filledCapacity || 0} kg`,
+          coords: originPoint,
+          distance: 'Start Point',
+          phone: pool.driverPhone || riderData?.phone || ''
+        },
+        ...orderedMiddle,
+        {
+          name: pool.destination || 'Destination Hub',
+          contact: 'Receiving Buyer Hub',
+          address: pool.destination || 'Drop-Off Destination',
+          weight: `Total ${pool.filledCapacity || 0} kg`,
+          coords: destPoint,
+          distance: `${metrics.distanceKm} km total`,
+          phone: pool.driverPhone || riderData?.phone || ''
+        }
+      ];
+    }, [pool.origin, pool.destination, pool.driverName, pool.driverPhone, pool.filledCapacity, joiners, metrics.distanceKm, optimizedFlag]);
 
     const currentStop = stops[Math.min(currentStopIdx, stops.length - 1)];
     const isFinished = currentStopIdx >= stops.length;
 
-    const renderMapRoute = (map) => {
+    const renderMapRoute = useCallback((map) => {
       if (!map || !window.L) return;
       if (routeLayerRef.current) map.removeLayer(routeLayerRef.current);
       markersRef.current.forEach(m => map.removeLayer(m));
@@ -1047,7 +1221,7 @@ function TransportPooling({ user, riderData }) {
       });
 
       map.fitBounds(window.L.latLngBounds(coords).pad(0.25));
-    };
+    }, [stops, currentStopIdx, optimizedFlag]);
 
     useEffect(() => {
       let isMounted = true;
@@ -1071,11 +1245,25 @@ function TransportPooling({ user, riderData }) {
         isMounted = false;
         if (mapRef.current) { mapRef.current.remove(); mapRef.current = null; }
       };
-    }, []);
+    }, [renderMapRoute]);
 
     useEffect(() => {
       if (mapRef.current) renderMapRoute(mapRef.current);
-    }, [currentStopIdx, optimizedFlag, joiners.length]);
+    }, [renderMapRoute]);
+
+    const handleConfirmStop = async () => {
+      const nextIdx = currentStopIdx + 1;
+      setCurrentStopIdx(nextIdx);
+      try {
+        await updateDoc(doc(db, 'transport_pools', pool.id), {
+          completedStopsCount: nextIdx,
+          runCompleted: nextIdx >= stops.length,
+          ...(nextIdx >= stops.length ? { status: 'completed' } : {})
+        });
+      } catch (err) {
+        console.debug('Stop sync note:', err?.message);
+      }
+    };
 
     const handleCenterMap = () => {
       if (mapRef.current && window.L) {
@@ -1190,20 +1378,21 @@ function TransportPooling({ user, riderData }) {
                       <p style={{ margin: 0, fontSize: '0.8rem', fontWeight: '600', color: '#0F766E' }}>{currentStop.distance}</p>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => { window.location.href = `tel:${currentStop.phone}`; }}
-                    style={{ background: '#F0FDF4', border: '1px solid #BBF7D0', color: '#15803D', padding: '0.55rem', borderRadius: '10px', cursor: 'pointer' }}
-                    title="Call Contact"
-                  >
-                    <Phone size={18} />
-                  </button>
+                  {currentStop.phone && (
+                    <a
+                      href={`tel:${currentStop.phone}`}
+                      style={{ background: '#F0FDF4', border: '1px solid #BBF7D0', color: '#15803D', padding: '0.55rem', borderRadius: '10px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
+                      title="Call Contact"
+                    >
+                      <Phone size={18} />
+                    </a>
+                  )}
                 </div>
                 <div style={{ display: 'flex', gap: '0.75rem', marginTop: '1rem' }}>
                   <button type="button" onClick={handleNavigateExternal} className="btn-secondary" style={{ flex: 1, padding: '0.65rem 1rem', fontSize: '0.86rem' }}>
                     <Navigation size={15} /> Google Maps
                   </button>
-                  <button type="button" onClick={() => setCurrentStopIdx(prev => prev + 1)} className="btn-primary" style={{ flex: 1.3, padding: '0.65rem 1rem', fontSize: '0.86rem' }}>
+                  <button type="button" onClick={handleConfirmStop} className="btn-primary" style={{ flex: 1.3, padding: '0.65rem 1rem', fontSize: '0.86rem' }}>
                     <Check size={16} /> {currentStopIdx === stops.length - 1 ? 'Complete Run' : 'Confirm Stop'}
                   </button>
                 </div>
@@ -1507,18 +1696,24 @@ function TransportPooling({ user, riderData }) {
 function LanguageToggle({ style }) {
   const { lang, setLang } = useContext(LanguageContext);
   return (
-    <button
-      type="button"
-      onClick={() => setLang(lang === 'en' ? 'hi' : 'en')}
+    <div
       className="lang-toggle-btn"
       style={{
-        background: '#FFFFFF', border: '1px solid #CBD5E1', borderRadius: '10px', padding: '0.5rem 0.85rem',
-        fontSize: '0.82rem', fontWeight: '600', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px',
-        boxShadow: '0 1px 2px rgba(15,23,42,0.04)', color: '#1E293B', transition: 'all 0.2s', ...style
+        background: '#FFFFFF', border: '1px solid #CBD5E1', borderRadius: '10px', padding: '0.4rem 0.65rem',
+        fontSize: '0.82rem', fontWeight: '600', display: 'inline-flex', alignItems: 'center', gap: '6px',
+        boxShadow: '0 1px 2px rgba(15,23,42,0.04)', color: '#1E293B', ...style
       }}
     >
-      <Globe size={14} color="#0F766E" /> {lang === 'en' ? 'हिन्दी' : 'English'}
-    </button>
+      <Globe size={14} color="#0F766E" />
+      <select
+        aria-label="Language"
+        value={lang}
+        onChange={(e) => setLang(e.target.value)}
+        style={{ background: 'transparent', border: 'none', fontSize: '0.8rem', fontWeight: '700', color: '#1E293B', outline: 'none', cursor: 'pointer' }}
+      >
+        {LANGUAGES.map(l => <option key={l.code} value={l.code}>{l.name}</option>)}
+      </select>
+    </div>
   );
 }
 
@@ -1529,20 +1724,20 @@ function ReportIssueModal({ user, onClose }) {
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async () => {
-    if (!desc) return alert('Please describe the issue');
+    if (!desc.trim()) return notifyRider('Please describe the issue before submitting.', 'error');
     setSubmitting(true);
     try {
       await addDoc(collection(db, 'issues'), {
         riderId: user.uid,
         type,
-        description: desc,
+        description: desc.trim(),
         status: 'open',
         timestamp: serverTimestamp()
       });
-      alert('Issue reported. Fleet Operations Support will contact you shortly.');
+      notifyRider('Issue reported. Fleet Operations Support will contact you shortly.');
       onClose();
-    } catch (e) {
-      alert(e.message);
+    } catch (err) {
+      notifyRider(err.message, 'error');
     }
     setSubmitting(false);
   };
@@ -1638,9 +1833,12 @@ function DeliveryPaymentModal({ order, onClose, onConfirm }) {
   const isCOD = order.paymentMethod === 'cod' || order.paymentMethod === 'pay_on_delivery';
 
   const handlePhotoCapture = (e) => {
-    const file = e.target.files[0];
+    const file = e.target.files?.[0];
     if (file) {
-      if (file.size > 5000000) { alert('Photo too large!'); return; }
+      if (file.size > 5000000) {
+        notifyRider('Payment proof image must be smaller than 5MB.', 'error');
+        return;
+      }
       const reader = new FileReader();
       reader.onloadend = () => setPaymentPhoto(reader.result);
       reader.readAsDataURL(file);
@@ -1649,7 +1847,7 @@ function DeliveryPaymentModal({ order, onClose, onConfirm }) {
 
   const handleSubmit = async () => {
     if (isCOD && !paymentPhoto) {
-      alert("⚠️ Since this is Pay on Delivery, you must upload a photo of the received payment (Cash or UPI screen).");
+      notifyRider('Pay on Delivery requires uploading a Cash/UPI payment receipt photo.', 'error');
       return;
     }
     setIsUploading(true);
@@ -1688,16 +1886,6 @@ function DeliveryPaymentModal({ order, onClose, onConfirm }) {
               <span style={{ color: '#334155', fontWeight: '600', fontSize: '0.88rem' }}>{paymentPhoto ? 'Payment Proof Attached' : t('upload_proof')}</span>
               <input type="file" accept="image/*" capture="environment" onChange={handlePhotoCapture} style={{ display: 'none' }} />
             </label>
-            {!paymentPhoto && (
-              <button
-                type="button"
-                onClick={() => setPaymentPhoto('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="300" height="150"><rect fill="%2316a34a" width="300" height="150"/><text fill="white" x="150" y="80" text-anchor="middle" font-size="16" font-family="sans-serif" font-weight="bold">UPI PAYMENT RECEIVED: ₹' + (order.totalAmount || 0) + '</text></svg>')}
-                className="btn-secondary"
-                style={{ marginTop: '0.75rem', width: '100%', padding: '0.55rem', fontSize: '0.82rem', borderColor: '#16A34A', color: '#15803D' }}
-              >
-                ⚡ Attach Verified Demo Payment Proof
-              </button>
-            )}
             {paymentPhoto && <img src={paymentPhoto} alt="Proof" style={{ width: '100%', height: '150px', objectFit: 'cover', marginTop: '1rem', borderRadius: '10px', border: '1px solid #E2E8F0' }} />}
           </div>
         ) : (
@@ -1725,6 +1913,7 @@ function DeliveryPaymentModal({ order, onClose, onConfirm }) {
 function VerificationModal({ order, onClose, onVerify, riderData }) {
   const { t } = useContext(LanguageContext);
   const [scannedData, setScannedData] = useState(null);
+  const [manualSealInput, setManualSealInput] = useState('');
 
   const [checklist, setChecklist] = useState({
     freshness: false, packaging: false, quantity: false, noticeable_damage: false,
@@ -1733,7 +1922,6 @@ function VerificationModal({ order, onClose, onVerify, riderData }) {
 
   const [photos, setPhotos] = useState([]);
   const [notes, setNotes] = useState('');
-  const [scannerInitialized, setScannnerInitialized] = useState(false);
 
   useEffect(() => {
     let scanner = null;
@@ -1752,15 +1940,27 @@ function VerificationModal({ order, onClose, onVerify, riderData }) {
           (decodedText) => {
             try {
               const data = JSON.parse(decodedText);
+              const expectedFarm = (order.farmName || order.items?.[0]?.farmName || '').toLowerCase();
+              const matchesOrder =
+                data.orderId === order.id ||
+                data.id === order.id ||
+                (order.farmerId && data.farmerId === order.farmerId) ||
+                (expectedFarm && data.farmName && data.farmName.toLowerCase() === expectedFarm) ||
+                (order.items || []).some(it => it.id === data.id || it.listingId === data.listingId);
+
+              if (!matchesOrder) {
+                notifyRider('Scanned QR code belongs to a different farm or order.', 'error');
+                return;
+              }
               setScannedData(data);
-              scanner.clear();
-            } catch (e) {
-              alert('Invalid QR code format! Must be JSON.');
+              scanner.clear().catch(() => {});
+              notifyRider('Farm QR custody seal verified.');
+            } catch {
+              notifyRider('Invalid QR code format! Must be a KhetFlow JSON seal.', 'error');
             }
           },
           () => {}
         );
-        setScannnerInitialized(true);
       }
     };
 
@@ -1769,13 +1969,48 @@ function VerificationModal({ order, onClose, onVerify, riderData }) {
     return () => {
       clearTimeout(timer);
       if (scanner) {
-        scanner.clear().catch(err => console.error("Scanner cleanup error", err));
+        scanner.clear().catch(err => console.error('Scanner cleanup error', err));
       }
     };
-  }, []);
+  }, [order]);
+
+  const handleManualVerification = (e) => {
+    e.preventDefault();
+    const cleaned = manualSealInput.trim().toLowerCase();
+    if (!cleaned) {
+      notifyRider('Enter the Order ID or SHA-256 seal prefix from the crate label.', 'error');
+      return;
+    }
+    const validSeals = [
+      order.sha256Seal,
+      ...(order.items || []).map(it => it.sha256Seal)
+    ].filter(Boolean).map(s => s.toLowerCase());
+
+    const isMatch =
+      cleaned === order.id.toLowerCase() ||
+      cleaned === order.id.slice(0, 8).toLowerCase() ||
+      validSeals.some(s => s.startsWith(cleaned) && cleaned.length >= 8);
+
+    if (!isMatch) {
+      notifyRider('Entered code does not match this dispatch seal.', 'error');
+      return;
+    }
+
+    const firstItem = order?.items?.[0] || {};
+    setScannedData({
+      orderId: order.id,
+      id: firstItem.id || order.id,
+      name: firstItem.name || 'Verified Produce',
+      farmName: order.farmName || firstItem.farmName || 'Verified Farm',
+      grade: firstItem.grade || 'B',
+      quantity: firstItem.cartQuantity || firstItem.quantity || order.totalItems || 0,
+      sha256Seal: firstItem.sha256Seal || order.sha256Seal || ''
+    });
+    notifyRider('Crate reference matched.');
+  };
 
   const handlePhotoCapture = (e) => {
-    const files = Array.from(e.target.files);
+    const files = Array.from(e.target.files || []);
     files.forEach(file => {
       const reader = new FileReader();
       reader.onloadend = () => {
@@ -1786,9 +2021,9 @@ function VerificationModal({ order, onClose, onVerify, riderData }) {
   };
 
   const handleVerify = async () => {
-    if (!scannedData) { alert('Please scan QR code first!'); return; }
-    if (!Object.values(checklist).every(v => v)) { alert('Please complete the entire quality checklist!'); return; }
-    if (photos.length === 0) { alert('Please take at least one photo!'); return; }
+    if (!scannedData) { notifyRider('Please scan or verify the crate QR code first.', 'error'); return; }
+    if (!Object.values(checklist).every(v => v)) { notifyRider('Please complete the entire 8-point quality checklist.', 'error'); return; }
+    if (photos.length === 0) { notifyRider('Please capture at least one inspection photo.', 'error'); return; }
 
     try {
       await addDoc(collection(db, 'verifications'), {
@@ -1811,9 +2046,10 @@ function VerificationModal({ order, onClose, onVerify, riderData }) {
         updatedAt: serverTimestamp()
       });
 
+      notifyRider('Quality inspection verified — cargo is In Transit.');
       onVerify();
     } catch (error) {
-      alert('Error verifying: ' + error.message);
+      notifyRider('Error verifying cargo: ' + error.message, 'error');
     }
   };
 
@@ -1841,33 +2077,24 @@ function VerificationModal({ order, onClose, onVerify, riderData }) {
 
         <div style={{ padding: '1.5rem' }}>
           {!scannedData ? (
-            <div style={{ textAlign: 'center', padding: '2rem', background: '#F8FAFC', borderRadius: '14px', border: '1.5px dashed #CBD5E1' }}>
+            <div style={{ textAlign: 'center', padding: '1.75rem', background: '#F8FAFC', borderRadius: '14px', border: '1.5px dashed #CBD5E1' }}>
               <QrCode size={36} color="#0F766E" style={{ margin: '0 auto 0.75rem' }} />
               <h3 style={{ fontSize: '1rem', marginBottom: '0.4rem', fontWeight: '700', color: '#0F172A' }}>Step 1: Scan Farm SHA-256 QR</h3>
-              <p style={{ color: '#64748B', marginBottom: '1.25rem', fontSize: '0.84rem' }}>Align camera with the sealed crate label</p>
+              <p style={{ color: '#64748B', marginBottom: '1.1rem', fontSize: '0.84rem' }}>Align camera with the sealed crate label</p>
               <div id="qr-reader" style={{ borderRadius: '10px', margin: '0 auto', maxWidth: '300px', overflow: 'hidden' }}></div>
-              <button
-                type="button"
-                onClick={() => {
-                  const firstItem = order?.items?.[0] || {};
-                  setScannedData({
-                    id: firstItem.id || order.id,
-                    name: firstItem.name || 'Organic Farm Produce',
-                    farmName: order.farmName || firstItem.farmName || 'Azara Valley Farm',
-                    grade: firstItem.grade || 'B',
-                    quantity: firstItem.cartQuantity || firstItem.quantity || order.totalItems || 20
-                  });
-                  setChecklist({
-                    freshness: true, packaging: true, quantity: true, noticeable_damage: true,
-                    temperature_check: true, color_check: true, no_pests: true, labeling_correct: true
-                  });
-                  setPhotos(['data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect fill="%2316a34a" width="100" height="100"/><text fill="white" x="50" y="55" text-anchor="middle" font-size="12">Verified Cargo</text></svg>']);
-                }}
-                className="btn-secondary"
-                style={{ marginTop: '1rem', padding: '0.55rem 1.1rem', fontSize: '0.84rem', borderColor: '#16A34A', color: '#15803D' }}
-              >
-                ⚡ One-Click Demo Verification
-              </button>
+              <form onSubmit={handleManualVerification} style={{ display: 'flex', gap: '0.5rem', marginTop: '1rem', maxWidth: '320px', marginLeft: 'auto', marginRight: 'auto' }}>
+                <input
+                  type="text"
+                  className="form-input"
+                  placeholder={`Enter #${order.id.slice(0, 8).toUpperCase()} or SHA seal`}
+                  value={manualSealInput}
+                  onChange={(e) => setManualSealInput(e.target.value)}
+                  style={{ fontSize: '0.78rem', padding: '0.55rem 0.7rem' }}
+                />
+                <button type="submit" className="btn-secondary" style={{ whiteSpace: 'nowrap', padding: '0.55rem 0.85rem', fontSize: '0.78rem' }}>
+                  Verify Code
+                </button>
+              </form>
             </div>
           ) : (
             <div style={{ background: '#F0FDF4', border: '1px solid #BBF7D0', borderRadius: '12px', padding: '1.25rem', marginBottom: '1.75rem' }}>
@@ -1956,6 +2183,7 @@ function VerificationModal({ order, onClose, onVerify, riderData }) {
 // --- HANDSHAKE MODAL FOR TRUCK / MIDDLE-MILE DRIVERS ---
 function HandshakeModal({ user, riderData, onClose, onConfirm }) {
   const [scannedData, setScannedData] = useState(null);
+  const [manualOrderId, setManualOrderId] = useState('');
   const [isTransferring, setIsTransferring] = useState(false);
 
   useEffect(() => {
@@ -1975,9 +2203,9 @@ function HandshakeModal({ user, riderData, onClose, onConfirm }) {
             try {
               const data = JSON.parse(decodedText);
               setScannedData(data);
-              scanner.clear();
-            } catch (e) {
-              alert('Invalid QR format! Must be KhetFlow standard QR.');
+              scanner.clear().catch(() => {});
+            } catch {
+              notifyRider('Invalid QR format! Must be a KhetFlow standard QR.', 'error');
             }
           },
           () => {}
@@ -1987,9 +2215,38 @@ function HandshakeModal({ user, riderData, onClose, onConfirm }) {
     const timer = setTimeout(initScanner, 250);
     return () => {
       clearTimeout(timer);
-      if (scanner) scanner.clear().catch(e => console.error(e));
+      if (scanner) scanner.clear().catch(err => console.error(err));
     };
   }, []);
+
+  const handleManualLookup = async (e) => {
+    e.preventDefault();
+    const cleaned = manualOrderId.trim();
+    if (!cleaned) {
+      notifyRider('Enter the Order ID or QR code reference to transfer custody.', 'error');
+      return;
+    }
+    try {
+      const q = query(collection(db, 'orders'), where('status', '==', 'picked'));
+      const snap = await getDocs(q);
+      const match = snap.docs.find(d => d.id === cleaned || d.id.toLowerCase().startsWith(cleaned.toLowerCase()));
+      if (!match) {
+        notifyRider('No active In-Transit ("picked") order matched that reference.', 'error');
+        return;
+      }
+      const oData = match.data();
+      const firstItem = oData.items?.[0] || {};
+      setScannedData({
+        orderId: match.id,
+        farmName: oData.farmName || firstItem.farmName || 'Verified Farm',
+        farmerId: oData.farmerId || firstItem.farmerId || '',
+        name: firstItem.name || 'Produce Cargo',
+        quantity: oData.totalItems || firstItem.cartQuantity || 0
+      });
+    } catch (err) {
+      notifyRider('Lookup failed: ' + err.message, 'error');
+    }
+  };
 
   const handleConfirm = async () => {
     if (!scannedData) return;
@@ -2002,14 +2259,14 @@ function HandshakeModal({ user, riderData, onClose, onConfirm }) {
         timestamp: serverTimestamp()
       });
 
-      const q = query(collection(db, 'orders'), where('status', '==', 'picked'));
-      const snapshot = await getDocs(q);
-
+      const targetOrderId = scannedData.orderId || scannedData.id;
       let foundOrder = false;
-      for (const document of snapshot.docs) {
-        const oData = document.data();
-        if (oData.farmName === scannedData.farmName || (oData.items && oData.items.some(i => i.farmerId === scannedData.farmerId))) {
-          await updateDoc(doc(db, 'orders', document.id), {
+
+      if (targetOrderId) {
+        const directRef = doc(db, 'orders', targetOrderId);
+        const directSnap = await getDoc(directRef);
+        if (directSnap.exists() && directSnap.data().status === 'picked') {
+          await updateDoc(directRef, {
             riderId: user.uid,
             riderName: riderData.riderName,
             riderPhone: riderData.phone || '',
@@ -2021,12 +2278,37 @@ function HandshakeModal({ user, riderData, onClose, onConfirm }) {
       }
 
       if (!foundOrder) {
-        console.warn("No active order found for this farm transfer.");
+        const q = query(collection(db, 'orders'), where('status', '==', 'picked'));
+        const snapshot = await getDocs(q);
+        for (const document of snapshot.docs) {
+          const oData = document.data();
+          const matchesFarmer =
+            (scannedData.farmerId && (oData.farmerId === scannedData.farmerId || (oData.items && oData.items.some(i => i.farmerId === scannedData.farmerId)))) ||
+            (scannedData.farmName && oData.farmName === scannedData.farmName);
+          if (matchesFarmer) {
+            await updateDoc(doc(db, 'orders', document.id), {
+              riderId: user.uid,
+              riderName: riderData.riderName,
+              riderPhone: riderData.phone || '',
+              vehicleType: riderData.vehicleType || 'truck',
+              transferredAt: serverTimestamp()
+            });
+            foundOrder = true;
+            if (targetOrderId) break;
+          }
+        }
       }
 
+      if (!foundOrder) {
+        notifyRider('No active In-Transit order matched this QR seal.', 'error');
+        setIsTransferring(false);
+        return;
+      }
+
+      notifyRider('Custody transferred successfully.');
       onConfirm();
     } catch (err) {
-      alert("Error: " + err.message);
+      notifyRider('Error transferring custody: ' + err.message, 'error');
     }
     setIsTransferring(false);
   };
@@ -2044,26 +2326,24 @@ function HandshakeModal({ user, riderData, onClose, onConfirm }) {
 
         <div style={{ padding: '1.5rem' }}>
           {!scannedData ? (
-            <div style={{ textAlign: 'center', padding: '2rem', background: '#F8FAFC', borderRadius: '14px', border: '1.5px dashed #CBD5E1' }}>
+            <div style={{ textAlign: 'center', padding: '1.75rem', background: '#F8FAFC', borderRadius: '14px', border: '1.5px dashed #CBD5E1' }}>
               <QrCode size={36} color="#0F766E" style={{ margin: '0 auto 0.75rem' }} />
               <h3 style={{ fontSize: '1rem', marginBottom: '0.4rem', fontWeight: '700', color: '#0F172A' }}>Scan Handoff QR</h3>
-              <p style={{ color: '#64748B', marginBottom: '1.25rem', fontSize: '0.84rem' }}>Scan the QR seal from the farmer or first-mile partner</p>
+              <p style={{ color: '#64748B', marginBottom: '1.1rem', fontSize: '0.84rem' }}>Scan the Order QR seal from the farmer or first-mile partner</p>
               <div id="handshake-qr-reader" style={{ borderRadius: '10px', margin: '0 auto', maxWidth: '300px', overflow: 'hidden' }}></div>
-              <button
-                type="button"
-                onClick={() => {
-                  setScannedData({
-                    farmName: 'Azara Valley Farm',
-                    farmerId: 'farmer_demo_1',
-                    name: 'Organic Grade B Tomatoes',
-                    quantity: 50
-                  });
-                }}
-                className="btn-secondary"
-                style={{ marginTop: '1.25rem', padding: '0.6rem 1.2rem', fontSize: '0.84rem', borderColor: '#16A34A', color: '#15803D' }}
-              >
-                ⚡ One-Click Demo Custody Transfer
-              </button>
+              <form onSubmit={handleManualLookup} style={{ display: 'flex', gap: '0.5rem', marginTop: '1rem', maxWidth: '320px', marginLeft: 'auto', marginRight: 'auto' }}>
+                <input
+                  type="text"
+                  className="form-input"
+                  placeholder="Enter In-Transit Order ID"
+                  value={manualOrderId}
+                  onChange={(e) => setManualOrderId(e.target.value)}
+                  style={{ fontSize: '0.78rem', padding: '0.55rem 0.7rem' }}
+                />
+                <button type="submit" className="btn-secondary" style={{ whiteSpace: 'nowrap', padding: '0.55rem 0.85rem', fontSize: '0.78rem' }}>
+                  Find Order
+                </button>
+              </form>
             </div>
           ) : (
             <div style={{ background: '#F0FDF4', border: '1px solid #BBF7D0', borderRadius: '12px', padding: '1.25rem' }}>
@@ -2180,7 +2460,7 @@ function LiveTrackingModal({ order, onClose }) {
       isMounted = false;
       if (mapRef.current) { mapRef.current.remove(); mapRef.current = null; }
     };
-  }, [progressPercent, isFarmerDriving]);
+  }, [progressPercent, isFarmerDriving, order.farmName, order.businessName]);
 
   return (
     <div style={{
@@ -2272,10 +2552,10 @@ function RiderLanding() {
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
             <LanguageToggle />
-            <button onClick={() => navigate('/login')} className="btn-secondary hide-mobile" style={{ padding: '0.5rem 1.1rem', fontSize: '0.84rem' }}>{t('login')}</button>
-            <button onClick={() => navigate('/register')} className="btn-primary hide-mobile" style={{ padding: '0.5rem 1.1rem', fontSize: '0.84rem' }}>{t('register')}</button>
+            <button onClick={() => navigate('/login')} className="btn-secondary" style={{ padding: '0.45rem 0.9rem', fontSize: '0.8rem' }}>{t('login')}</button>
+            <button onClick={() => navigate('/register')} className="btn-primary" style={{ padding: '0.45rem 0.9rem', fontSize: '0.8rem' }}>{t('register')}</button>
           </div>
         </div>
       </header>
@@ -2297,19 +2577,19 @@ function RiderLanding() {
             fontSize: 'clamp(2.4rem, 5vw, 3.85rem)', fontWeight: '800', marginBottom: '1rem',
             color: '#0F172A', letterSpacing: '-0.03em', lineHeight: 1.12
           }}>
-            Asset-Light Fleet Dispatch for <span style={{ color: '#0F766E' }}>Bharat's Supply Chain</span>
+            {t('hero_title_pre')}<span style={{ color: '#0F766E' }}>{t('hero_title_hl')}</span>
           </h1>
 
           <p className="responsive-sub" style={{
             fontSize: '1.08rem', color: '#475569', margin: '0 auto 2.25rem',
             maxWidth: '660px', lineHeight: 1.65, fontWeight: '400'
           }}>
-            Connect directly with verified farms and commercial HORECA kitchens. Execute QR-verified handoffs, pool nearby pickups via Milk Runs, and unlock assured settlements.
+            {t('hero_desc')}
           </p>
 
           <div className="responsive-btn-container" style={{ display: 'flex', gap: '0.85rem', justifyContent: 'center', flexWrap: 'wrap', marginBottom: '3rem' }}>
             <button onClick={() => navigate('/login')} className="btn-primary responsive-btn" style={{ minWidth: '190px', padding: '0.88rem 1.75rem', fontSize: '0.95rem' }}>
-              {t('login')} to Console <ArrowRight size={16} />
+              {t('login_console_cta')} <ArrowRight size={16} />
             </button>
             <button onClick={() => navigate('/register')} className="btn-secondary responsive-btn" style={{ minWidth: '190px', padding: '0.88rem 1.75rem', fontSize: '0.95rem' }}>
               {t('become_rider')}
@@ -2319,9 +2599,9 @@ function RiderLanding() {
           {/* 3 Enterprise Feature Pillars */}
           <div className="landing-features" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '1.25rem', marginBottom: '2.5rem' }}>
             {[
-              { label: '90% Driver Share', value: 'Assured Payouts', icon: <IndianRupee size={22} color="#15803D" />, bg: '#F0FDF4', desc: 'Transparent per-dispatch & shared Milk-Run earnings ledger.' },
-              { label: 'GIS Corridor Routing', value: 'Smart Milk Runs', icon: <Map size={22} color="#0F766E" />, bg: '#F0FDFA', desc: 'Automatically pool Grade B/C pickups along active transit routes.' },
-              { label: 'Zero-Dispute Custody', value: 'SHA-256 QR Seals', icon: <ShieldCheck size={22} color="#2563EB" />, bg: '#EFF6FF', desc: '8-point mobile cargo inspection & instant digital handoffs.' }
+              { label: t('pillar_1_label'), value: t('pillar_1_val'), icon: <IndianRupee size={22} color="#15803D" />, bg: '#F0FDF4', desc: t('pillar_1_desc') },
+              { label: t('pillar_2_label'), value: t('pillar_2_val'), icon: <Map size={22} color="#0F766E" />, bg: '#F0FDFA', desc: t('pillar_2_desc') },
+              { label: t('pillar_3_label'), value: t('pillar_3_val'), icon: <ShieldCheck size={22} color="#2563EB" />, bg: '#EFF6FF', desc: t('pillar_3_desc') }
             ].map((stat, i) => (
               <div key={i} className="dashboard-card feature-card" style={{ padding: '1.6rem', textAlign: 'left' }}>
                 <div className="feature-icon-wrapper" style={{ width: '44px', height: '44px', borderRadius: '12px', background: stat.bg, display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '1rem' }}>
@@ -2348,22 +2628,15 @@ function RiderLanding() {
                 <Layers size={28} color="#34D399" />
               </div>
               <div>
-                <h3 style={{ margin: 0, fontSize: '1.65rem', fontWeight: '800', letterSpacing: '-0.02em' }}>The "Milk Run" Advantage</h3>
-                <p style={{ margin: '0.2rem 0 0 0', fontSize: '0.98rem', color: '#A7F3D0', fontWeight: '600' }}>'मिल्क रन' का फायदा • Zero Empty Backhauls</p>
+                <h3 style={{ margin: 0, fontSize: '1.65rem', fontWeight: '800', letterSpacing: '-0.02em' }}>{t('milkrun_title')}</h3>
+                <p style={{ margin: '0.2rem 0 0 0', fontSize: '0.98rem', color: '#A7F3D0', fontWeight: '600' }}>{t('milkrun_sub')}</p>
               </div>
             </div>
 
-            <div className="milk-run-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1.25rem', position: 'relative', zIndex: 10 }}>
-              <div className="milk-run-card" style={{ background: 'rgba(255,255,255,0.06)', padding: '1.35rem', borderRadius: '14px', border: '1px solid rgba(255,255,255,0.12)' }}>
-                <p style={{ margin: 0, fontSize: '0.96rem', lineHeight: 1.65, color: '#F1F5F9', fontWeight: '400' }}>
-                  Got a half-empty tempo, van, or truck? Don't waste the payload. KhetFlow's intelligent Milk Run system automatically pools Grade B & C produce from nearby farms along your existing transit routes—filling your spare capacity, cutting fuel overhead, and multiplying earnings per trip.
-                </p>
-              </div>
-              <div className="milk-run-card hide-mobile" style={{ background: 'rgba(255,255,255,0.06)', padding: '1.35rem', borderRadius: '14px', border: '1px solid rgba(255,255,255,0.12)' }}>
-                <p style={{ margin: 0, fontSize: '0.98rem', lineHeight: 1.7, color: '#F1F5F9', fontWeight: '400' }}>
-                  क्या आपका ट्रक या टेम्पो आधा खाली है? जगह बर्बाद न करें। खेतफ्लो का स्मार्ट 'मिल्क रन' सिस्टम आपके रास्ते में पड़ने वाले खेतों से ग्रेड B और C की उपज को खुद-ब-खुद जोड़ लेता है। हम आपकी बची हुई जगह भरते हैं, आप ईंधन बचाते हैं, और हर चक्कर में अपनी कमाई कई गुना बढ़ाते हैं।
-                </p>
-              </div>
+            <div className="milk-run-card" style={{ background: 'rgba(255,255,255,0.06)', padding: '1.35rem', borderRadius: '14px', border: '1px solid rgba(255,255,255,0.12)', position: 'relative', zIndex: 10 }}>
+              <p style={{ margin: 0, fontSize: '0.98rem', lineHeight: 1.65, color: '#F1F5F9', fontWeight: '400' }}>
+                {t('milkrun_copy')}
+              </p>
             </div>
           </div>
         </div>
@@ -2387,9 +2660,17 @@ function AuthPage({ isLogin }) {
     setLoading(true);
     setError('');
 
-    let emailToUse = (form.identifier || '').trim();
-    if (/^\d{10}$/.test(emailToUse)) {
-      emailToUse = `${emailToUse}@rider.khetflow.com`;
+    const rawId = (form.identifier || '').trim();
+    const digitsOnly = rawId.replace(/[^0-9]/g, '');
+    const isPhoneIdentifier = !rawId.includes('@') && digitsOnly.length === 10;
+    let emailToUse = rawId;
+
+    if (isPhoneIdentifier) {
+      emailToUse = `${digitsOnly}@rider.khetflow.com`;
+    } else if (!/\S+@\S+\.\S+/.test(emailToUse)) {
+      setError('Please enter a valid email address or 10-digit mobile number.');
+      setLoading(false);
+      return;
     }
 
     try {
@@ -2397,14 +2678,19 @@ function AuthPage({ isLogin }) {
         await signInWithEmailAndPassword(auth, emailToUse, form.password);
         navigate('/dashboard');
       } else {
+        const riderPhone = isPhoneIdentifier ? digitsOnly : form.phone.replace(/[^0-9]/g, '');
+        if (!isPhoneIdentifier && riderPhone.length < 10) {
+          setError('Please provide a 10-digit contact phone number.');
+          setLoading(false);
+          return;
+        }
         const userCred = await createUserWithEmailAndPassword(auth, emailToUse, form.password);
-        const riderPhone = /^\d{10}$/.test(form.identifier) ? form.identifier : (form.phone || '');
         await setDoc(doc(db, 'riders', userCred.user.uid), {
-          riderName: form.riderName || 'KhetFlow Logistics Partner',
+          riderName: form.riderName.trim() || 'KhetFlow Logistics Partner',
           email: emailToUse,
           phone: riderPhone,
           vehicleType: form.vehicleType || 'tempo',
-          vehicleNumber: form.vehicleNumber || '',
+          vehicleNumber: form.vehicleNumber.trim().toUpperCase(),
           userType: 'rider',
           totalDeliveries: 0,
           totalEarnings: 0,
@@ -2415,24 +2701,24 @@ function AuthPage({ isLogin }) {
         navigate('/dashboard');
       }
     } catch (err) {
-      setError(err.message.replace('Firebase: ', '').replace('auth/', ''));
+      setError((err.message || '').replace('Firebase: ', '').replace('auth/', ''));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="responsive-pad" style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '2rem', position: 'relative' }}>
+    <div className="responsive-pad" style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '1rem 1.5rem 2rem', position: 'relative' }}>
       <AnimatedBackground />
 
-      <div style={{ position: 'absolute', top: '1.25rem', left: '1.5rem', zIndex: 20 }}>
-        <button onClick={() => navigate('/')} className="btn-secondary" style={{ padding: '0.5rem 0.9rem', fontSize: '0.82rem' }}>
-          <ArrowLeft size={14} /> Home
+      <div style={{ width: '100%', maxWidth: '460px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', position: 'relative', zIndex: 20 }}>
+        <button onClick={() => navigate('/')} className="btn-secondary" style={{ padding: '0.45rem 0.85rem', fontSize: '0.82rem' }}>
+          <ArrowLeft size={14} /> {t('home_btn')}
         </button>
+        <LanguageToggle />
       </div>
-      <div className="lang-toggle-wrap" style={{ position: 'absolute', top: '1.25rem', right: '1.5rem', zIndex: 20 }}><LanguageToggle /></div>
 
-      <div className="dashboard-card auth-card" style={{ padding: '2.5rem', maxWidth: '460px', width: '100%', position: 'relative', zIndex: 10 }}>
+      <div className="dashboard-card auth-card" style={{ padding: '2.25rem', maxWidth: '460px', width: '100%', position: 'relative', zIndex: 10 }}>
         <div className="auth-header" style={{ textAlign: 'center', marginBottom: '1.75rem' }}>
           <div style={{ width: '58px', height: '58px', margin: '0 auto 1rem', background: 'linear-gradient(135deg, #0F172A, #0F766E)', borderRadius: '16px', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 8px 18px rgba(15,118,110,0.22)' }}>
             <Truck size={28} color="#FFFFFF" />
@@ -2449,39 +2735,39 @@ function AuthPage({ isLogin }) {
 
         <form onSubmit={handleSubmit} className="auth-form" style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
           {!isLogin && (
-            <>
-              <input className="form-input" type="text" placeholder={t('full_name')} value={form.riderName} onChange={(e) => setForm({ ...form, riderName: e.target.value })} required />
-              <input className="form-input" type="tel" placeholder={t('phone')} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
-            </>
+            <input className="form-input" type="text" placeholder={t('full_name')} value={form.riderName} onChange={(e) => setForm({ ...form, riderName: e.target.value })} required />
           )}
-          <input className="form-input" type="text" placeholder="Email Address or 10-digit Phone" value={form.identifier} onChange={(e) => setForm({ ...form, identifier: e.target.value })} required />
-          <input className="form-input" type="password" placeholder="Password (min 6 characters)" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required />
+          <input className="form-input" type="text" placeholder={t('identifier_placeholder')} value={form.identifier} onChange={(e) => setForm({ ...form, identifier: e.target.value })} required />
+          {!isLogin && form.identifier.includes('@') && (
+            <input className="form-input" type="tel" placeholder={t('phone')} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} required />
+          )}
+          <input className="form-input" type="password" placeholder={t('password_placeholder')} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required />
           {!isLogin && (
             <div className="responsive-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
               <select className="form-input" value={form.vehicleType} onChange={(e) => setForm({ ...form, vehicleType: e.target.value })} style={{ cursor: 'pointer' }}>
-                <option value="bike">Bike</option>
-                <option value="scooter">Scooter</option>
-                <option value="auto">Auto</option>
-                <option value="tempo">Tempo</option>
-                <option value="van">Van</option>
-                <option value="car">Car</option>
-                <option value="truck">Truck</option>
-                <option value="bus">Bus</option>
+                <option value="bike">{t('veh_bike')}</option>
+                <option value="scooter">{t('veh_scooter')}</option>
+                <option value="auto">{t('veh_auto')}</option>
+                <option value="tempo">{t('veh_tempo')}</option>
+                <option value="van">{t('veh_van')}</option>
+                <option value="car">{t('veh_car')}</option>
+                <option value="truck">{t('veh_truck')}</option>
+                <option value="bus">{t('veh_bus')}</option>
               </select>
               <input className="form-input" type="text" placeholder={t('plate_no')} value={form.vehicleNumber} onChange={(e) => setForm({ ...form, vehicleNumber: e.target.value })} required />
             </div>
           )}
           <button type="submit" disabled={loading} className="btn-primary" style={{ width: '100%', marginTop: '0.5rem', padding: '0.85rem' }}>
-            {loading ? 'Authenticating...' : (isLogin ? t('login') : t('create_account'))}
+            {loading ? t('authenticating') : (isLogin ? t('login') : t('create_account'))}
           </button>
         </form>
 
         <div className="auth-footer" style={{ textAlign: 'center', marginTop: '1.5rem', paddingTop: '1.25rem', borderTop: '1px solid #E2E8F0' }}>
           <p style={{ fontSize: '0.85rem', color: '#64748B', margin: 0 }}>
-            {isLogin ? t('dont_have_account') + " " : t('already_have_account') + " "}
-            <span onClick={() => navigate(isLogin ? '/register' : '/login')} style={{ color: '#0F766E', fontWeight: '700', cursor: 'pointer' }}>
+            {isLogin ? t('dont_have_account') + ' ' : t('already_have_account') + ' '}
+            <button type="button" onClick={() => navigate(isLogin ? '/register' : '/login')} style={{ background: 'none', border: 'none', padding: 0, color: '#0F766E', fontWeight: '700', cursor: 'pointer', fontSize: '0.85rem' }}>
               {isLogin ? t('register') : t('login')}
-            </span>
+            </button>
           </p>
         </div>
       </div>
@@ -2533,37 +2819,7 @@ function Dashboard() {
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [trackingOrder, setTrackingOrder] = useState(null);
 
-  useEffect(() => {
-    let ordersUnsubscribe;
-    let poolsUnsubscribe;
-
-    const unsubscribe = onAuthStateChanged(auth, async (u) => {
-      if (u) {
-        setUser(u);
-        await fetchRiderData(u);
-
-        const q = query(collection(db, 'orders'));
-        ordersUnsubscribe = onSnapshot(q, (snapshot) => {
-          const data = snapshot.docs.map(docSnap => ({ id: docSnap.id, ...docSnap.data() }));
-          setOrders(data);
-        });
-
-        const pq = query(collection(db, 'transport_pools'));
-        poolsUnsubscribe = onSnapshot(pq, (snapshot) => {
-          setPoolsCount(snapshot.docs.filter(d => d.data().status !== 'full').length);
-        });
-      }
-      setLoading(false);
-    });
-
-    return () => {
-      unsubscribe();
-      if (ordersUnsubscribe) ordersUnsubscribe();
-      if (poolsUnsubscribe) poolsUnsubscribe();
-    };
-  }, []);
-
-  const fetchRiderData = async (currentUser) => {
+  const fetchRiderData = useCallback(async (currentUser) => {
     try {
       const docRef = doc(db, 'riders', currentUser.uid);
       const docSnap = await getDoc(docRef);
@@ -2591,14 +2847,44 @@ function Dashboard() {
     } catch (error) {
       console.error('Error fetching rider data:', error);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    let ordersUnsubscribe;
+    let poolsUnsubscribe;
+
+    const unsubscribe = onAuthStateChanged(auth, async (u) => {
+      if (u) {
+        setUser(u);
+        await fetchRiderData(u);
+
+        const q = query(collection(db, 'orders'), where('status', 'in', ['pending', 'accepted', 'picked', 'delivered']));
+        ordersUnsubscribe = onSnapshot(q, (snapshot) => {
+          const data = snapshot.docs.map(docSnap => ({ id: docSnap.id, ...docSnap.data() }));
+          setOrders(data);
+        });
+
+        const pq = query(collection(db, 'transport_pools'));
+        poolsUnsubscribe = onSnapshot(pq, (snapshot) => {
+          setPoolsCount(snapshot.docs.filter(d => d.data().status !== 'full').length);
+        });
+      }
+      setLoading(false);
+    });
+
+    return () => {
+      unsubscribe();
+      if (ordersUnsubscribe) ordersUnsubscribe();
+      if (poolsUnsubscribe) poolsUnsubscribe();
+    };
+  }, [fetchRiderData]);
 
   const toggleOnlineStatus = async () => {
     const newState = !isOnline;
     setIsOnline(newState);
     try {
       if (user) await updateDoc(doc(db, 'riders', user.uid), { isOnline: newState });
-    } catch (error) {
+    } catch {
       setIsOnline(!newState);
     }
   };
@@ -2606,23 +2892,39 @@ function Dashboard() {
   const openDirections = (origin, destination) => {
     window.open(`https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(destination)}`, '_blank');
   };
-  const callNumber = (number) => { window.location.href = `tel:${number}`; };
+  const callNumber = (number) => {
+    if (number) window.open(`tel:${number}`, '_self');
+  };
 
   const handleAcceptOrder = async (order) => {
     try {
-      await updateDoc(doc(db, 'orders', order.id), {
-        status: 'accepted',
-        riderId: user.uid,
-        riderName: riderData?.riderName || 'Unknown',
-        riderPhone: riderData?.phone || '',
-        acceptedAt: serverTimestamp()
+      await runTransaction(db, async (transaction) => {
+        const orderRef = doc(db, 'orders', order.id);
+        const orderSnap = await transaction.get(orderRef);
+        if (!orderSnap.exists()) throw new Error('Dispatch order not found.');
+        if (orderSnap.data().status !== 'pending') {
+          throw new Error('This dispatch was already claimed by another rider.');
+        }
+        transaction.update(orderRef, {
+          status: 'accepted',
+          riderId: user.uid,
+          riderName: riderData?.riderName || 'KhetFlow Rider',
+          riderPhone: riderData?.phone || '',
+          acceptedAt: serverTimestamp()
+        });
       });
+      notifyRider('Dispatch accepted — proceed to farm pickup.');
       setFilter('accepted');
-    } catch (error) { alert('Error: ' + error.message); }
+    } catch (error) {
+      notifyRider(error.message || 'Could not accept dispatch.', 'error');
+    }
   };
 
   const handleVerifyPickup = (order) => {
-    if (!riderData) { alert("Rider data still loading. Please wait a moment."); return; }
+    if (!riderData) {
+      notifyRider('Rider profile still loading. Please wait a moment.', 'error');
+      return;
+    }
     setSelectedOrder(order);
     setShowVerificationModal(true);
   };
@@ -2651,8 +2953,11 @@ function Dashboard() {
       }));
       setShowDeliveryModal(false);
       setSelectedOrder(null);
+      notifyRider('Delivery completed and earnings credited.');
       setFilter('delivered');
-    } catch (e) { alert(e.message); }
+    } catch (e) {
+      notifyRider(e.message, 'error');
+    }
   };
 
   const handleLogout = async () => { await signOut(auth); navigate('/'); };
@@ -2667,7 +2972,7 @@ function Dashboard() {
 
   const isMiddleMileVehicle = riderData?.vehicleType === 'truck' || riderData?.vehicleType === 'bus';
 
-  const pendingCount = isOnline ? orders.filter(o => o.status === 'pending' && !o.farmerSelfDelivery && !isMiddleMileVehicle).length : 0;
+  const pendingCount = isOnline ? orders.filter(o => o.status === 'pending' && o.readyForPickup === true && !o.farmerSelfDelivery && !isMiddleMileVehicle).length : 0;
   const acceptedCount = orders.filter(o => o.status === 'accepted' && o.riderId === user?.uid).length;
   const pickedCount = orders.filter(o => o.status === 'picked' && o.riderId === user?.uid).length;
   const deliveredCount = orders.filter(o => o.status === 'delivered' && o.riderId === user?.uid).length;
@@ -2679,6 +2984,7 @@ function Dashboard() {
 
     if (filter === 'pending') {
       if (order.status !== 'pending') return false;
+      if (order.readyForPickup !== true) return false;
       if (order.farmerSelfDelivery === true) return false;
       return true;
     }
@@ -3031,18 +3337,80 @@ function Dashboard() {
   );
 }
 
+function RiderToastContainer() {
+  const [toasts, setToasts] = useState([]);
+  useEffect(() => {
+    const listener = (item) => {
+      setToasts(prev => [...prev, item]);
+      setTimeout(() => setToasts(prev => prev.filter(t => t.id !== item.id)), 3800);
+    };
+    riderToastListeners.add(listener);
+    return () => { riderToastListeners.delete(listener); };
+  }, []);
+
+  if (toasts.length === 0) return null;
+  return (
+    <div style={{ position: 'fixed', top: '1rem', right: '1rem', zIndex: 25000, display: 'flex', flexDirection: 'column', gap: '0.5rem', maxWidth: '340px' }}>
+      {toasts.map(item => (
+        <div key={item.id} style={{
+          background: item.type === 'error' ? '#FEF2F2' : '#0F172A',
+          color: item.type === 'error' ? '#991B1B' : '#FFFFFF',
+          border: `1px solid ${item.type === 'error' ? '#FECACA' : '#334155'}`,
+          padding: '0.75rem 1rem',
+          borderRadius: '12px',
+          fontSize: '0.82rem',
+          fontWeight: '700',
+          boxShadow: '0 10px 25px rgba(15,23,42,0.2)',
+          display: 'flex',
+          alignItems: 'center',
+          gap: '0.5rem'
+        }}>
+          {item.type === 'error' ? <AlertCircle size={16} /> : <CheckCircle2 size={16} color="#10B981" />}
+          <span style={{ flex: 1 }}>{item.message}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function App() {
-  const [lang, setLang] = useState('en');
+  const [lang, setLangState] = useState(() => {
+    try {
+      const saved = window.localStorage.getItem('khetflow_rider_lang');
+      return saved && TRANSLATIONS[saved] ? saved : 'en';
+    } catch {
+      return 'en';
+    }
+  });
+
+  const setLang = useCallback((nextLang) => {
+    const valid = TRANSLATIONS[nextLang] ? nextLang : 'en';
+    setLangState(valid);
+    try {
+      window.localStorage.setItem('khetflow_rider_lang', valid);
+    } catch {
+      // Ignore private browsing storage restrictions
+    }
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === 'ur' ? 'rtl' : 'ltr';
+  }, [lang]);
+
   const t = (key) => TRANSLATIONS[lang]?.[key] || TRANSLATIONS['en']?.[key] || key;
 
   return (
     <LanguageContext.Provider value={{ lang, setLang, t }}>
+      <RiderToastContainer />
       <BrowserRouter>
         <Routes>
           <Route path="/" element={<RiderLanding />} />
           <Route path="/login" element={<AuthPage isLogin={true} />} />
           <Route path="/register" element={<AuthPage isLogin={false} />} />
+          <Route path="/console" element={<Navigate to="/login" replace />} />
           <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>
     </LanguageContext.Provider>

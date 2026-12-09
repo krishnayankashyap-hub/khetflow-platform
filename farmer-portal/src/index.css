@@ -4,16 +4,16 @@
 
 @layer base {
   body {
-    @apply bg-gradient-to-br from-khet-dark via-slate-800 to-khet-dark text-white;
+    @apply bg-slate-50 text-slate-900 antialiased;
   }
 }
 
 @layer components {
   .glass-card {
-    @apply bg-white/10 backdrop-blur-lg rounded-2xl border border-white/20 shadow-xl;
+    @apply bg-white/95 backdrop-blur-lg rounded-2xl border border-slate-200 shadow-sm;
   }
   
   .btn-primary {
-    @apply bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white font-semibold py-3 px-8 rounded-xl transition-all duration-300 transform hover:scale-105 shadow-lg hover:shadow-green-500/50;
+    @apply bg-gradient-to-r from-green-600 to-emerald-600 hover:from-green-700 hover:to-emerald-700 text-white font-semibold py-3 px-8 rounded-xl transition-all duration-300 shadow-md;
   }
 }

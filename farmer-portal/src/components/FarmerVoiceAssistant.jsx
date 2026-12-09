@@ -116,20 +116,17 @@ const CROPS = [
 ];
 
 export default function FarmerVoiceAssistant({
-  currentView,
   setView,
-  khetScore = 821,
-  totalEarnings = 2841,
-  pendingEarnings = 973,
+  khetScore = 760,
+  totalEarnings = 0,
+  pendingEarnings = 0,
   transportPools = [],
   orders = [],
-  newListing,
   setNewListing,
   setShowAddForm,
   setIsAutoFilled,
   onOpenScan,
-  onOpenAddHarvest,
-  lang = 'as',
+  lang = 'en',
   setLang
 }) {
   const [isListening, setIsListening] = useState(false);
@@ -137,23 +134,22 @@ export default function FarmerVoiceAssistant({
   const [statusMessage, setStatusMessage] = useState('');
   const [actionDone, setActionDone] = useState(false);
   const [audioWaves, setAudioWaves] = useState([30, 60, 90, 45, 75]);
-  const [voicesLoaded, setVoicesLoaded] = useState(false);
 
   const recognitionRef = useRef(null);
   const waveIntervalRef = useRef(null);
   const dismissTimeoutRef = useRef(null);
 
-  // Load natural voices cleanly
+  // Sync TTS voices when browser populates speechSynthesis asynchronously
   useEffect(() => {
+    if (!window.speechSynthesis) return undefined;
     const handleVoicesChanged = () => {
-      if (window.speechSynthesis) {
-        setVoicesLoaded(true);
-      }
+      window.speechSynthesis.getVoices();
     };
-    if (window.speechSynthesis) {
-      window.speechSynthesis.onvoiceschanged = handleVoicesChanged;
-      handleVoicesChanged();
-    }
+    window.speechSynthesis.onvoiceschanged = handleVoicesChanged;
+    handleVoicesChanged();
+    return () => {
+      if (window.speechSynthesis) window.speechSynthesis.onvoiceschanged = null;
+    };
   }, []);
 
   // Natural Human-Like Text-To-Speech Engine
@@ -281,13 +277,14 @@ export default function FarmerVoiceAssistant({
     ];
     if (scoreWords.some(w => normalized.includes(w))) {
       setView('khetscore');
+      const liveScore = Number.isFinite(Number(khetScore)) ? Number(khetScore) : 760;
       const messages = {
-        en: `Your verified KhetScore is ${khetScore || 821}. ${khetScore >= 650 ? 'You are eligible for bank micro-loans.' : 'Sell more produce to reach 650.'}`,
-        hi: `आपका खेत स्कोर ${khetScore || 821} है। ${khetScore >= 650 ? 'आप बैंक माइक्रो-लोन के लिए पात्र हैं।' : 'लोन के लिए और फसल बेचें।'}`,
-        as: `আপোনাৰ খেত স্কোৰ হৈছে ${khetScore || 821}। ${khetScore >= 650 ? 'আপুনি বেংক ঋণৰ বাবে যোগ্য।' : 'ঋণ পাবলৈ আৰু কিছু ফচল বিক্ৰী কৰক।'}`
+        en: `Your verified KhetScore is ${liveScore}. ${liveScore >= 650 ? 'You are eligible for bank micro-loans.' : 'Sell more produce to reach 650.'}`,
+        hi: `आपका खेत स्कोर ${liveScore} है। ${liveScore >= 650 ? 'आप बैंक माइक्रो-लोन के लिए पात्र हैं।' : 'लोन के लिए और फसल बेचें।'}`,
+        as: `আপোনাৰ খেত স্কোৰ হৈছে ${liveScore}। ${liveScore >= 650 ? 'আপুনি বেংক ঋণৰ বাবে যোগ্য।' : 'ঋণ পাবলৈ আৰু কিছু ফচল বিক্ৰী কৰক।'}`
       };
       speakNaturally(messages[detectedLang] || messages.en, detectedLang);
-      setStatusMessage(`KhetScore: ${khetScore || 821} ⭐`);
+      setStatusMessage(`KhetScore: ${liveScore} ⭐`);
       setActionDone(true);
       autoCloseAfterDelay();
       return;
@@ -303,14 +300,14 @@ export default function FarmerVoiceAssistant({
     ];
     if (truckWords.some(w => normalized.includes(w))) {
       setView('transport');
-      const count = transportPools?.length || 2;
+      const count = Array.isArray(transportPools) ? transportPools.length : 0;
       const messages = {
-        en: `Showing transport pooling. ${count} Milk-Run tempos are available on your route.`,
-        hi: `ट्रांसपोर्ट पूलिंग दिखाया जा रहा है। आपके रूट पर ${count} ट्रक और टेंपो उपलब्ध हैं।`,
-        as: `পৰিবহন পূলিং দেখুওৱা হৈছে। আপোনাৰ পথত ${count} খন ট্ৰাক আৰু টেম্পো উপলব্ধ আছে।`
+        en: count > 0 ? `Showing transport pooling. ${count} Milk-Run tempos are available on your route.` : 'Showing transport pooling. No active Milk-Run trucks on your route right now.',
+        hi: count > 0 ? `ट्रांसपोर्ट पूलिंग दिखाया जा रहा है। आपके रूट पर ${count} ट्रक और टेंपो उपलब्ध हैं।` : 'ट्रांसपोर्ट पूलिंग दिखाया जा रहा है। अभी कोई सक्रिय ट्रक उपलब्ध नहीं है।',
+        as: count > 0 ? `পৰিবহন পূলিং দেখুওৱা হৈছে। আপোনাৰ পথত ${count} খন ট্ৰাক আৰু টেম্পো উপলব্ধ আছে।` : 'পৰিবহন পূলিং দেখুওৱা হৈছে। এতিয়া কোনো ট্ৰাক উপলব্ধ নাই।'
       };
       speakNaturally(messages[detectedLang] || messages.en, detectedLang);
-      setStatusMessage(`${count} Milk-Run Trucks Ready 🚚`);
+      setStatusMessage(`${count} Milk-Run Trucks 🚚`);
       setActionDone(true);
       autoCloseAfterDelay();
       return;
@@ -326,12 +323,12 @@ export default function FarmerVoiceAssistant({
     ];
     if (earningWords.some(w => normalized.includes(w))) {
       setView('transactions');
-      const earned = Math.round(totalEarnings || 2841);
-      const pending = Math.round(pendingEarnings || 973);
+      const earned = Math.round(Number(totalEarnings) || 0);
+      const pending = Math.round(Number(pendingEarnings) || 0);
       const messages = {
-        en: `In the last month, your verified earnings are ${earned} rupees, with ${pending} rupees pending clearance.`,
-        hi: `पिछले महीने आपकी कुल कमाई ${earned} रुपये है, और ${pending} रुपये पेंडिंग है।`,
-        as: `যোৱা এক মাহত আপোনাৰ মুঠ উপাৰ্জন হৈছে ${earned} টকা, আৰু ${pending} টকা জমা হ'বলৈ বাকী আছে।`
+        en: `Your verified earnings are ${earned} rupees, with ${pending} rupees pending clearance.`,
+        hi: `आपकी कुल कमाई ${earned} रुपये है, और ${pending} रुपये पेंडिंग है।`,
+        as: `আপোনাৰ মুঠ উপাৰ্জন হৈছে ${earned} টকা, আৰু ${pending} টকা জমা হ'বলৈ বাকী আছে।`
       };
       speakNaturally(messages[detectedLang] || messages.en, detectedLang);
       setStatusMessage(`Earned: ₹${earned} | Pending: ₹${pending} 💰`);
