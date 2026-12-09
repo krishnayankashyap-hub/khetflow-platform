@@ -228,6 +228,14 @@ export default function KhetFlowFullPortfolio() {
   // --- ACHIEVEMENT IMAGES DATA ---
   const achievements = [
     {
+      id: 13,
+      title: "IDEATHON 2.0 (Meghalaya Zonals) — 1st Runner-Up",
+      subtitle: "NIT Meghalaya • Direct UDGAM 2027 Finals (IITG) • TRL-6",
+      imgPlaceholder: "/achievements/nit-meghalaya-ideathon-2.jpg",
+      imgClass: "object-[50%_20%]",
+      heightClass: "h-36 md:h-44"
+    },
+    {
       id: 1,
       title: "Techstorm Innovation Challenge National Recog.",
       subtitle: "1st Prize Winners validated",
@@ -741,7 +749,7 @@ export default function KhetFlowFullPortfolio() {
                   className={`relative w-[210px] sm:w-[250px] md:w-[280px] shrink-0 bg-white p-2.5 pb-4 md:p-3.5 md:pb-6 rounded-xl md:rounded-2xl shadow-md md:shadow-lg hover:shadow-2xl transition-all duration-300 ease-out cursor-pointer hover:z-50 hover:scale-[1.05] border border-slate-100 ${scatterStyles[index % scatterStyles.length]}`}
                 >
                   <div className="w-full bg-slate-100 h-28 sm:h-36 md:h-44 relative overflow-hidden rounded-lg border border-slate-100">
-                    <img src={item.imgPlaceholder} alt={item.title} className="w-full h-full object-cover" />
+                    <img src={item.imgPlaceholder} alt={item.title} className={`w-full h-full object-cover ${item.imgClass || ''}`} />
                   </div>
                   <div className="mt-2.5 px-1 md:mt-3.5 md:px-1.5">
                     <div className="flex items-center gap-1 mb-1">
@@ -762,7 +770,7 @@ export default function KhetFlowFullPortfolio() {
                   className={`relative w-[210px] sm:w-[250px] md:w-[280px] shrink-0 bg-white p-2.5 pb-4 md:p-3.5 md:pb-6 rounded-xl md:rounded-2xl shadow-md md:shadow-lg hover:shadow-2xl transition-all duration-300 ease-out cursor-pointer hover:z-50 hover:scale-[1.05] border border-slate-100 ${scatterStyles[(index + 3) % scatterStyles.length]}`}
                 >
                   <div className="w-full bg-slate-100 h-28 sm:h-36 md:h-44 relative overflow-hidden rounded-lg border border-slate-100">
-                    <img src={item.imgPlaceholder} alt={item.title} className="w-full h-full object-cover" />
+                    <img src={item.imgPlaceholder} alt={item.title} className={`w-full h-full object-cover ${item.imgClass || ''}`} />
                   </div>
                   <div className="mt-2.5 px-1 md:mt-3.5 md:px-1.5">
                     <div className="flex items-center gap-1 mb-1">
