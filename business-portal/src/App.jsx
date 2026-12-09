@@ -4,6 +4,7 @@ import { signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthState
 import { doc, setDoc, getDoc, collection, getDocs, addDoc, query, where, updateDoc, increment, serverTimestamp } from 'firebase/firestore';
 import { auth, db } from './firebase/config';
 import { Html5QrcodeScanner } from 'html5-qrcode';
+import { geocodeLocation, fetchRoadRoute, calculateDeliveryFee, getQuickCoords, haversineKm } from '../../shared/geoRouting.js';
 
 const toastListeners = new Set();
 const emitToast = (message, type = 'info') => {
@@ -979,8 +980,7 @@ function Dashboard() {
 
   const [paymentMethod, setPaymentMethod] = useState('online'); 
   const [showPaymentProcessing, setShowPaymentProcessing] = useState(false);
-  const [estimatedDistance] = useState(12.5); 
-  const deliveryRate = 8; 
+  const [routeQuotes, setRouteQuotes] = useState({ totalKm: 0, totalMinutes: 0, perFarm: {}, calculating: false });
   
   const [searchTerm, setSearchTerm] = useState('');
   const [mandiSearch, setMandiSearch] = useState('');
@@ -1076,9 +1076,93 @@ function Dashboard() {
     else setCart(cart.map(i => i.id === id ? { ...i, cartQuantity: Math.min(newQ, Number(i.quantity) || 1) } : i));
   };
 
+  useEffect(() => {
+    if (cart.length === 0) {
+      setRouteQuotes({ totalKm: 0, totalMinutes: 0, perFarm: {}, calculating: false });
+      return;
+    }
+
+    const destText = (deliveryForm.address || businessData?.address || '').trim();
+    if (!destText) return;
+
+    let cancelled = false;
+    setRouteQuotes((prev) => ({ ...prev, calculating: true }));
+
+    const timer = setTimeout(async () => {
+      try {
+        const groups = {};
+        cart.forEach((item) => {
+          const key = item.farmerId || item.farmName || 'farm-group';
+          if (!groups[key]) groups[key] = [];
+          groups[key].push(item);
+        });
+
+        const destCoords = await geocodeLocation(destText);
+        const perFarm = {};
+        let totalKm = 0;
+        let totalMinutes = 0;
+
+        for (const [key, items] of Object.entries(groups)) {
+          const farmAddress = items[0]?.farmLocation || 'Azara, Kamrup, Assam';
+          const weightKg = items.reduce((s, it) => s + (Number(it.cartQuantity) || 1), 0);
+          const farmCoords = await geocodeLocation(farmAddress);
+          const route = await fetchRoadRoute([farmCoords, destCoords]);
+          const fee = calculateDeliveryFee(route.distanceKm, weightKg);
+          perFarm[key] = {
+            distanceKm: route.distanceKm,
+            durationMin: route.durationMin,
+            fee,
+            farmCoords,
+            destCoords,
+            source: route.source
+          };
+          totalKm += route.distanceKm;
+          totalMinutes += route.durationMin;
+        }
+
+        if (!cancelled) {
+          setRouteQuotes({
+            totalKm: Number(totalKm.toFixed(1)),
+            totalMinutes,
+            perFarm,
+            calculating: false
+          });
+        }
+      } catch {
+        if (!cancelled) setRouteQuotes((prev) => ({ ...prev, calculating: false }));
+      }
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [cart, deliveryForm.address, businessData?.address]);
+
   const subTotal = cart.reduce((sum, item) => sum + (item.price * item.cartQuantity), 0);
-  const distinctFarmCount = new Set(cart.map(item => item.farmerId || item.farmName || 'default')).size;
-  const deliveryFee = cart.length > 0 ? Math.ceil(estimatedDistance * deliveryRate) * Math.max(1, distinctFarmCount) : 0;
+  const groupedCart = {};
+  cart.forEach((item) => {
+    const key = item.farmerId || item.farmName || 'farm-group';
+    if (!groupedCart[key]) groupedCart[key] = [];
+    groupedCart[key].push(item);
+  });
+  const destFallbackText = (deliveryForm.address || businessData?.address || 'Guwahati').trim();
+  const quickDest = getQuickCoords(destFallbackText);
+  const computedFarmEstimates = Object.entries(groupedCart).map(([key, items]) => {
+    const quoted = routeQuotes.perFarm[key];
+    if (quoted) return quoted;
+    const weightKg = items.reduce((s, it) => s + (Number(it.cartQuantity) || 1), 0);
+    const farmLoc = items[0]?.farmLocation || 'Azara, Kamrup, Assam';
+    const quickKm = Number(Math.max(1.5, haversineKm(getQuickCoords(farmLoc), quickDest) * 1.32).toFixed(1));
+    return {
+      distanceKm: quickKm,
+      durationMin: Math.max(6, Math.round((quickKm / 26) * 60)),
+      fee: calculateDeliveryFee(quickKm, weightKg)
+    };
+  });
+  const estimatedRouteKm = Number(computedFarmEstimates.reduce((s, q) => s + q.distanceKm, 0).toFixed(1));
+  const estimatedRouteMins = computedFarmEstimates.reduce((s, q) => s + q.durationMin, 0);
+  const deliveryFee = cart.length > 0 ? computedFarmEstimates.reduce((s, q) => s + q.fee, 0) : 0;
   const finalTotal = subTotal + deliveryFee;
   const totalCartItems = cart.reduce((a, b) => a + b.cartQuantity, 0);
   const activeDispatchesCount = orders.filter(o => o.status !== 'delivered').length;
@@ -1106,10 +1190,9 @@ function Dashboard() {
         groupsByFarmer[key].push(item);
       });
 
-      const groupEntries = Object.values(groupsByFarmer);
-      const feePerOrder = Math.ceil(estimatedDistance * deliveryRate);
+      const destCoords = await geocodeLocation(cleanAddress);
 
-      for (const groupItems of groupEntries) {
+      for (const [groupKey, groupItems] of Object.entries(groupsByFarmer)) {
         const primaryItem = groupItems[0];
         let resolvedFarmerPhone = primaryItem.farmerPhone || '';
         if (!resolvedFarmerPhone && primaryItem.farmerId) {
@@ -1125,6 +1208,13 @@ function Dashboard() {
 
         const groupWeight = groupItems.reduce((sum, item) => sum + (Number(item.cartQuantity) || 1), 0);
         const groupSubTotal = groupItems.reduce((sum, item) => sum + (Number(item.price) * (Number(item.cartQuantity) || 1)), 0);
+        const existingQuote = routeQuotes.perFarm[groupKey];
+        const farmAddress = primaryItem.farmLocation || 'Azara, Kamrup, Assam';
+        const farmCoords = existingQuote?.farmCoords || await geocodeLocation(farmAddress);
+        const route = existingQuote
+          ? { distanceKm: existingQuote.distanceKm, durationMin: existingQuote.durationMin }
+          : await fetchRoadRoute([farmCoords, destCoords]);
+        const feePerOrder = calculateDeliveryFee(route.distanceKm, groupWeight);
 
         await addDoc(collection(db, 'orders'), {
           businessId: user.uid,
@@ -1135,7 +1225,11 @@ function Dashboard() {
           farmerName: primaryItem.farmerName || 'Verified Farmer',
           farmerPhone: resolvedFarmerPhone,
           farmName: primaryItem.farmName || 'Verified Farm',
-          farmAddress: primaryItem.farmLocation || 'Verified Location',
+          farmAddress,
+          farmCoords,
+          destCoords,
+          distanceKm: route.distanceKm,
+          estimatedMinutes: route.durationMin,
           sha256Seal: primaryItem.sha256Seal || '',
           items: groupItems,
           totalItems: groupWeight,
@@ -1969,8 +2063,10 @@ function Dashboard() {
                   <span>Produce Lot Subtotal ({totalCartItems} kg)</span>
                   <span style={{ color: '#0f172a', fontWeight: '700' }}>₹{subTotal}</span>
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.65rem', fontSize: '0.78rem', color: '#64748b', fontWeight: '600' }}>
-                  <span>Pooled Milk-Run Logistics Fee</span>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.65rem', fontSize: '0.78rem', color: '#64748b', fontWeight: '600', alignItems: 'center', gap: '0.5rem' }}>
+                  <span>
+                    Logistics ({routeQuotes.calculating ? 'Calculating road route...' : `${estimatedRouteKm} km • ~${estimatedRouteMins} min`})
+                  </span>
                   <span style={{ color: '#0f172a', fontWeight: '700' }}>₹{deliveryFee}</span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: '900', fontSize: '1.1rem', marginBottom: '0.85rem', borderTop: '1px dashed #cbd5e1', paddingTop: '0.65rem', color: '#0f172a' }}>

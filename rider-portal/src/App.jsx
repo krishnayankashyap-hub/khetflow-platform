@@ -4,6 +4,19 @@ import { signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthState
 import { doc, setDoc, getDoc, collection, getDocs, updateDoc, addDoc, query, where, serverTimestamp, increment, onSnapshot, orderBy, arrayUnion, runTransaction } from 'firebase/firestore';
 import { auth, db } from './firebase/config';
 import { Html5QrcodeScanner } from 'html5-qrcode';
+import {
+  geocodeLocation,
+  fetchRoadRoute,
+  calculateDeliveryFee,
+  calculateRiderPayout,
+  calculatePoolExtraPayout,
+  optimizeStopSequence,
+  estimateOrderLogistics,
+  getQuickCoords,
+  haversineKm,
+  isValidCoords,
+  normalizeCoords
+} from '../../shared/geoRouting.js';
 
 const riderToastListeners = new Set();
 const notifyRider = (message, type = 'success') => {
@@ -592,14 +605,52 @@ const loadLeafletAssets = (onReady) => {
   }
 };
 
-// Deterministic metric helper so pool UI never flickers on re-render
-const getPoolMetrics = (pool) => {
-  const seed = (pool.id || 'KF01').split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
-  const stops = Math.max(2, (pool.farmerCount || 0) + 2);
-  const distanceKm = Number((((seed % 12) + 4) + ((seed % 9) / 10)).toFixed(1));
-  const pickupAwayKm = Number((((seed % 18) + 2) / 10).toFixed(1));
-  const estExtra = Math.round((pool.totalCapacity || 100) * 0.5) + ((pool.farmerCount || 0) * 35);
-  return { stops, distanceKm, pickupAwayKm, estExtra };
+// Real coordinate & distance metric helper (falls back to corridor geodesic when pool lacks saved OSRM km)
+const getPoolMetrics = (pool, joinersCount = null) => {
+  const stops = Math.max(2, (joinersCount ?? (pool.farmerCount || 0)) + 2);
+  let distanceKm = Number(pool.distanceKm) || 0;
+  if (distanceKm <= 0) {
+    const origin = isValidCoords(pool.originCoords) ? normalizeCoords(pool.originCoords) : getQuickCoords(pool.origin);
+    const dest = isValidCoords(pool.destCoords) ? normalizeCoords(pool.destCoords) : getQuickCoords(pool.destination);
+    distanceKm = Number(Math.max(1.8, haversineKm(origin, dest) * 1.32).toFixed(1));
+  }
+  const durationMin = Number(pool.durationMin) > 0 ? Number(pool.durationMin) : Math.max(6, Math.round((distanceKm / 26) * 60));
+  const estExtra = Number(pool.estExtra) > 0
+    ? Number(pool.estExtra)
+    : calculatePoolExtraPayout(distanceKm, pool.filledCapacity || 0, joinersCount ?? (pool.farmerCount || 0));
+  return { stops, distanceKm, durationMin, estExtra };
+};
+
+const getQuickOrderLogistics = (order) => {
+  const farmAddress = order.farmAddress || order.items?.[0]?.farmLocation || 'Azara, Kamrup, Assam';
+  const deliveryAddress = order.deliveryAddress || 'Guwahati Commercial Market, Assam';
+  const weightKg = Number(order.totalItems)
+    || (order.items || []).reduce((sum, item) => sum + (Number(item.cartQuantity) || Number(item.quantity) || 1), 0)
+    || 10;
+  const originCoords = isValidCoords(order.farmCoords) ? normalizeCoords(order.farmCoords) : getQuickCoords(farmAddress);
+  const destCoords = isValidCoords(order.destCoords) ? normalizeCoords(order.destCoords) : getQuickCoords(deliveryAddress);
+  const quickKm = Number(order.distanceKm) > 0
+    ? Number(order.distanceKm)
+    : Number(Math.max(1.8, haversineKm(originCoords, destCoords) * 1.32).toFixed(1));
+  const durationMin = Number(order.estimatedMinutes) > 0
+    ? Number(order.estimatedMinutes)
+    : Math.max(6, Math.round((quickKm / 26) * 60));
+  const hasDistanceFee = Number(order.distanceKm) > 0 && Number(order.deliveryFee) > 0;
+  const isSettled = order.status === 'delivered' && Number(order.deliveryFee) > 0;
+  const deliveryFee = (hasDistanceFee || isSettled)
+    ? Number(order.deliveryFee)
+    : calculateDeliveryFee(quickKm, weightKg);
+
+  return {
+    originCoords,
+    destCoords,
+    geometry: [originCoords, destCoords],
+    distanceKm: quickKm,
+    durationMin,
+    deliveryFee,
+    riderPayout: calculateRiderPayout(deliveryFee),
+    weightKg
+  };
 };
 
 // ==========================================
@@ -832,41 +883,48 @@ function AnimatedBackground() {
 }
 
 // ==========================================
-// 1.5 REAL RIDER HOME MAP COMPONENT (FIXED OSM)
+// 1.5 REAL RIDER HOME MAP COMPONENT (FIXED OSM + LIVE DISPATCHES)
 // ==========================================
-function RiderHomeMap({ isOnline, activeOrdersCount = 0 }) {
+function RiderHomeMap({ isOnline, activeOrdersCount = 0, dispatches = [], orderLogisticsMap = {} }) {
   const mapContainerRef = useRef(null);
   const mapRef = useRef(null);
   const markerRef = useRef(null);
+  const dispatchLayersRef = useRef([]);
   const hasCenteredRef = useRef(false);
   const [location, setLocation] = useState([26.1445, 91.7362]);
-  const [gpsStatus, setGpsStatus] = useState('Guwahati Logistics Zone');
-  const [error, setError] = useState(null);
+  const [gpsStatus, setGpsStatus] = useState('Guwahati Dispatch Corridor');
+  const [gpsToast, setGpsToast] = useState(null);
 
-  const requestLocation = useCallback(() => {
+  const requestLocation = useCallback((manualTrigger = false) => {
     if ('geolocation' in navigator) {
       navigator.geolocation.getCurrentPosition(
         (position) => {
           const nextCoords = [position.coords.latitude, position.coords.longitude];
           setLocation(nextCoords);
           setGpsStatus('Live GPS Locked');
-          setError(null);
+          setGpsToast(null);
           if (mapRef.current) {
-            mapRef.current.flyTo(nextCoords, 14, { duration: 0.8 });
+            mapRef.current.flyTo(nextCoords, 13, { duration: 0.7 });
             hasCenteredRef.current = true;
           }
         },
         () => {
-          setError('GPS unavailable — showing default hub');
           setGpsStatus('Guwahati Logistics Zone');
+          if (manualTrigger) {
+            setGpsToast('Centered on Guwahati Hub');
+            setTimeout(() => setGpsToast(null), 2600);
+          }
+          if (manualTrigger && mapRef.current) {
+            mapRef.current.flyTo([26.1445, 91.7362], 12, { duration: 0.6 });
+          }
         },
-        { enableHighAccuracy: true, timeout: 6000 }
+        { enableHighAccuracy: true, timeout: 4500 }
       );
     }
   }, []);
 
   useEffect(() => {
-    requestLocation();
+    requestLocation(false);
   }, [requestLocation]);
 
   useEffect(() => {
@@ -877,7 +935,7 @@ function RiderHomeMap({ isOnline, activeOrdersCount = 0 }) {
       const map = window.L.map(mapContainerRef.current, {
         zoomControl: false,
         scrollWheelZoom: false
-      }).setView([26.1445, 91.7362], 13);
+      }).setView([26.1445, 91.7362], 12);
 
       window.L.tileLayer(OSM_TILE_URL, {
         attribution: OSM_ATTRIBUTION,
@@ -885,22 +943,6 @@ function RiderHomeMap({ isOnline, activeOrdersCount = 0 }) {
       }).addTo(map);
 
       window.L.control.zoom({ position: 'bottomright' }).addTo(map);
-
-      const hubs = [
-        { coords: [26.1158, 91.7086], title: 'Azara Farm Aggregation Node' },
-        { coords: [26.1402, 91.7305], title: 'Jalukbari Transit Cross-Dock' },
-        { coords: [26.1850, 91.7700], title: 'Guwahati HORECA Dispatch Zone' }
-      ];
-
-      hubs.forEach((hub) => {
-        const hubIcon = window.L.divIcon({
-          html: `<div style="background:#0F172A;color:#FFF;width:24px;height:24px;border-radius:8px;border:2px solid #FFF;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;box-shadow:0 3px 8px rgba(15,23,42,0.25);">K</div>`,
-          className: '',
-          iconSize: [24, 24],
-          iconAnchor: [12, 12]
-        });
-        window.L.marker(hub.coords, { icon: hubIcon }).addTo(map).bindPopup(`<b>${hub.title}</b>`);
-      });
 
       const userIcon = window.L.divIcon({
         html: `<div style="background:#10B981;width:18px;height:18px;border-radius:50%;border:3px solid #FFFFFF;animation:pulseRing 2s infinite;box-shadow:0 2px 6px rgba(0,0,0,0.3);"></div>`,
@@ -911,7 +953,7 @@ function RiderHomeMap({ isOnline, activeOrdersCount = 0 }) {
 
       markerRef.current = window.L.marker([26.1445, 91.7362], { icon: userIcon })
         .addTo(map)
-        .bindPopup('<b>Your Vehicle Location</b>');
+        .bindPopup('<b>Your Fleet Vehicle</b>');
 
       mapRef.current = map;
       setTimeout(() => {
@@ -931,9 +973,82 @@ function RiderHomeMap({ isOnline, activeOrdersCount = 0 }) {
   }, []);
 
   useEffect(() => {
+    if (!mapRef.current || !window.L) return;
+    const map = mapRef.current;
+
+    dispatchLayersRef.current.forEach((layer) => map.removeLayer(layer));
+    dispatchLayersRef.current = [];
+
+    const boundsPoints = [];
+    if (dispatches.length === 0) {
+      const hubs = [
+        { coords: [26.1246, 91.6152], title: 'Azara Farm Cluster' },
+        { coords: [26.1538, 91.6626], title: 'Jalukbari Cross-Dock' },
+        { coords: [26.1610, 91.7730], title: 'GS Road HORECA Zone' }
+      ];
+      hubs.forEach((hub) => {
+        const hubIcon = window.L.divIcon({
+          html: `<div style="background:#0F172A;color:#FFF;width:24px;height:24px;border-radius:8px;border:2px solid #FFF;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;box-shadow:0 3px 8px rgba(15,23,42,0.25);">K</div>`,
+          className: '',
+          iconSize: [24, 24],
+          iconAnchor: [12, 12]
+        });
+        const m = window.L.marker(hub.coords, { icon: hubIcon }).addTo(map).bindPopup(`<b>${hub.title}</b>`);
+        dispatchLayersRef.current.push(m);
+        boundsPoints.push(hub.coords);
+      });
+    } else {
+      dispatches.slice(0, 6).forEach((order) => {
+        const info = orderLogisticsMap[order.id] || getQuickOrderLogistics(order);
+        const pathPts = Array.isArray(info.geometry) && info.geometry.length >= 2
+          ? info.geometry
+          : [info.originCoords, info.destCoords];
+
+        const line = window.L.polyline(pathPts, {
+          color: order.status === 'pending' ? '#0F766E' : '#2563EB',
+          weight: 3.5,
+          opacity: 0.72
+        }).addTo(map);
+        dispatchLayersRef.current.push(line);
+
+        const pickupIcon = window.L.divIcon({
+          html: `<div style="background:#0F172A;color:#FFF;width:22px;height:22px;border-radius:50%;border:2px solid #FFF;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:800;box-shadow:0 2px 6px rgba(15,23,42,0.3);">P</div>`,
+          className: '',
+          iconSize: [22, 22],
+          iconAnchor: [11, 11]
+        });
+        const dropIcon = window.L.divIcon({
+          html: `<div style="background:#16A34A;color:#FFF;width:22px;height:22px;border-radius:50%;border:2px solid #FFF;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:800;box-shadow:0 2px 6px rgba(15,23,42,0.3);">D</div>`,
+          className: '',
+          iconSize: [22, 22],
+          iconAnchor: [11, 11]
+        });
+
+        const ref = order.id.substring(0, 6).toUpperCase();
+        const pm = window.L.marker(info.originCoords, { icon: pickupIcon })
+          .addTo(map)
+          .bindPopup(`<b>Pickup #${ref}</b><br/>${order.farmAddress || order.farmName || 'Origin'}<br/>${info.distanceKm} km • ₹${info.riderPayout} payout`);
+        const dm = window.L.marker(info.destCoords, { icon: dropIcon })
+          .addTo(map)
+          .bindPopup(`<b>Drop-Off #${ref}</b><br/>${order.deliveryAddress || order.businessName || 'Destination'}`);
+        dispatchLayersRef.current.push(pm, dm);
+        boundsPoints.push(info.originCoords, info.destCoords);
+      });
+    }
+
+    if (boundsPoints.length >= 2) {
+      map.fitBounds(window.L.latLngBounds(boundsPoints), {
+        paddingTopLeft: [40, 65],
+        paddingBottomRight: [40, 30],
+        maxZoom: 13
+      });
+    }
+  }, [dispatches, orderLogisticsMap]);
+
+  useEffect(() => {
     if (mapRef.current && markerRef.current && window.L) {
       if (!hasCenteredRef.current) {
-        mapRef.current.setView(location, 13);
+        mapRef.current.setView(location, 12);
         hasCenteredRef.current = true;
       }
       markerRef.current.setLatLng(location);
@@ -980,7 +1095,7 @@ function RiderHomeMap({ isOnline, activeOrdersCount = 0 }) {
       {/* Top Right Recenter Button */}
       <button
         type="button"
-        onClick={requestLocation}
+        onClick={() => requestLocation(true)}
         title="Recenter to Live GPS"
         style={{
           position: 'absolute', top: '0.9rem', right: '0.9rem', zIndex: 400,
@@ -993,14 +1108,14 @@ function RiderHomeMap({ isOnline, activeOrdersCount = 0 }) {
         <Crosshair size={15} /> Recenter
       </button>
 
-      {error && (
+      {gpsToast && (
         <div style={{
           position: 'absolute', bottom: '0.9rem', left: '0.9rem', zIndex: 400,
-          background: 'rgba(254, 242, 242, 0.96)', color: '#B91C1C',
+          background: 'rgba(15, 23, 42, 0.9)', color: '#F8FAFC',
           padding: '0.4rem 0.75rem', borderRadius: '8px', fontSize: '0.73rem',
-          fontWeight: '600', border: '1px solid #FECACA'
+          fontWeight: '600', boxShadow: '0 4px 12px rgba(15, 23, 42, 0.2)'
         }}>
-          {error}
+          {gpsToast}
         </div>
       )}
     </div>
@@ -1024,6 +1139,7 @@ function TransportPooling({ user, riderData }) {
   const [newPool, setNewPool] = useState({ origin: '', destination: '', capacity: '', departureTime: '' });
   const [joinWeight, setJoinWeight] = useState('');
   const [pickupLocation, setPickupLocation] = useState('');
+  const [poolRouteMap, setPoolRouteMap] = useState({});
 
   useEffect(() => {
     const q = query(collection(db, 'transport_pools'), orderBy('createdAt', 'desc'));
@@ -1036,6 +1152,45 @@ function TransportPooling({ user, riderData }) {
     return () => unsubscribe();
   }, []);
 
+  useEffect(() => {
+    if (pools.length === 0) return;
+    let cancelled = false;
+    (async () => {
+      const resolved = {};
+      for (const pool of pools.slice(0, 12)) {
+        try {
+          const originCoords = isValidCoords(pool.originCoords)
+            ? normalizeCoords(pool.originCoords)
+            : await geocodeLocation(pool.origin || 'Azara, Kamrup, Assam');
+          const destCoords = isValidCoords(pool.destCoords)
+            ? normalizeCoords(pool.destCoords)
+            : await geocodeLocation(pool.destination || 'GS Road, Guwahati, Assam');
+          const route = Number(pool.distanceKm) > 0
+            ? { distanceKm: Number(pool.distanceKm), durationMin: Number(pool.durationMin) || Math.max(6, Math.round((Number(pool.distanceKm) / 26) * 60)) }
+            : await fetchRoadRoute([originCoords, destCoords]);
+          const estExtra = Number(pool.estExtra) > 0
+            ? Number(pool.estExtra)
+            : calculatePoolExtraPayout(route.distanceKm, pool.filledCapacity || 0, pool.farmerCount || 0);
+          resolved[pool.id] = {
+            distanceKm: route.distanceKm,
+            durationMin: route.durationMin,
+            estExtra,
+            originCoords,
+            destCoords
+          };
+        } catch {
+          // Keep quick geodesic fallback
+        }
+      }
+      if (!cancelled && Object.keys(resolved).length > 0) {
+        setPoolRouteMap((prev) => ({ ...prev, ...resolved }));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [pools]);
+
   const showToast = (msg, type = 'success') => {
     setStatusBanner({ msg, type });
     setTimeout(() => setStatusBanner(null), 4000);
@@ -1046,9 +1201,23 @@ function TransportPooling({ user, riderData }) {
     if (!newPool.origin || !newPool.destination || !newPool.capacity || !newPool.departureTime) return;
     setSubmitting(true);
     try {
+      const originText = newPool.origin.trim();
+      const destText = newPool.destination.trim();
+      const [originCoords, destCoords] = await Promise.all([
+        geocodeLocation(originText),
+        geocodeLocation(destText)
+      ]);
+      const route = await fetchRoadRoute([originCoords, destCoords]);
+      const estExtra = calculatePoolExtraPayout(route.distanceKm, 0, 0);
+
       await addDoc(collection(db, 'transport_pools'), {
-        origin: newPool.origin.trim(),
-        destination: newPool.destination.trim(),
+        origin: originText,
+        destination: destText,
+        originCoords,
+        destCoords,
+        distanceKm: route.distanceKm,
+        durationMin: route.durationMin,
+        estExtra,
         totalCapacity: parseInt(newPool.capacity, 10),
         filledCapacity: 0,
         departureTime: newPool.departureTime,
@@ -1064,7 +1233,7 @@ function TransportPooling({ user, riderData }) {
       setShowCreate(false);
       setNewPool({ origin: '', destination: '', capacity: '', departureTime: '' });
       setPoolTab('my_pools');
-      showToast('Milk-Run route initialized and published to the network.');
+      showToast(`Milk-Run route published (${route.distanceKm} km verified corridor).`);
     } catch (err) {
       showToast(err.message, 'error');
     } finally {
@@ -1090,12 +1259,19 @@ function TransportPooling({ user, riderData }) {
 
     setSubmitting(true);
     try {
-      const isFull = ((pool.filledCapacity || 0) + weight) >= (pool.totalCapacity || 0);
+      const pickupText = pickupLocation.trim();
+      const pickupCoords = await geocodeLocation(pickupText);
+      const nextFilled = (pool.filledCapacity || 0) + weight;
+      const nextJoiners = (pool.farmerCount || 0) + 1;
+      const isFull = nextFilled >= (pool.totalCapacity || 0);
+      const baseMetrics = poolRouteMap[pool.id] || getPoolMetrics(pool);
+      const nextExtra = calculatePoolExtraPayout(baseMetrics.distanceKm, nextFilled, nextJoiners);
 
       await updateDoc(doc(db, 'transport_pools', pool.id), {
         filledCapacity: increment(weight),
         farmerCount: increment(1),
         status: isFull ? 'full' : 'open',
+        estExtra: nextExtra,
         joinedRiders: arrayUnion(user.uid)
       });
 
@@ -1104,7 +1280,8 @@ function TransportPooling({ user, riderData }) {
         riderName: riderData?.riderName || 'Rider',
         riderPhone: riderData?.phone || '',
         weightAdded: weight,
-        pickupLocation: pickupLocation.trim(),
+        pickupLocation: pickupText,
+        pickupCoords,
         timestamp: serverTimestamp()
       });
 
@@ -1124,13 +1301,26 @@ function TransportPooling({ user, riderData }) {
   const ActiveRunView = ({ pool, onClose }) => {
     const mapContainerRef = useRef(null);
     const mapRef = useRef(null);
+    const routeHaloRef = useRef(null);
     const routeLayerRef = useRef(null);
     const markersRef = useRef([]);
     const [joiners, setJoiners] = useState([]);
     const [currentStopIdx, setCurrentStopIdx] = useState(() => Number(pool.completedStopsCount) || 0);
     const [optimizedFlag, setOptimizedFlag] = useState(false);
 
-    const metrics = getPoolMetrics(pool);
+    const cachedPoolInfo = poolRouteMap[pool.id];
+    const [endpointCoords, setEndpointCoords] = useState(() => ({
+      origin: isValidCoords(pool.originCoords)
+        ? normalizeCoords(pool.originCoords)
+        : (cachedPoolInfo?.originCoords || getQuickCoords(pool.origin || 'Azara')),
+      dest: isValidCoords(pool.destCoords)
+        ? normalizeCoords(pool.destCoords)
+        : (cachedPoolInfo?.destCoords || getQuickCoords(pool.destination || 'GS Road Guwahati'))
+    }));
+    const [joinerCoordsMap, setJoinerCoordsMap] = useState({});
+    const [roadRoute, setRoadRoute] = useState(null);
+
+    const fallbackMetrics = getPoolMetrics(pool, joiners.length);
 
     useEffect(() => {
       const q = query(collection(db, `transport_pools/${pool.id}/joiners`), orderBy('timestamp', 'asc'));
@@ -1140,29 +1330,57 @@ function TransportPooling({ user, riderData }) {
       return () => unsub();
     }, [pool.id]);
 
-    const stops = useMemo(() => {
-      const originPoint = [26.1158, 91.7086];
-      const destPoint = [26.1850, 91.7700];
-      const totalJoiners = Math.max(1, joiners.length);
+    // Geocode origin, destination, and joiner waypoints via OSM Nominatim
+    useEffect(() => {
+      let cancelled = false;
+      (async () => {
+        const [originCoords, destCoords] = await Promise.all([
+          isValidCoords(pool.originCoords) ? Promise.resolve(normalizeCoords(pool.originCoords)) : geocodeLocation(pool.origin || 'Azara Hub'),
+          isValidCoords(pool.destCoords) ? Promise.resolve(normalizeCoords(pool.destCoords)) : geocodeLocation(pool.destination || 'GS Road Guwahati')
+        ]);
+        const jMap = {};
+        for (const j of joiners) {
+          jMap[j.id] = isValidCoords(j.pickupCoords)
+            ? normalizeCoords(j.pickupCoords)
+            : await geocodeLocation(j.pickupLocation || pool.origin || 'Guwahati');
+        }
+        if (!cancelled) {
+          setEndpointCoords({ origin: originCoords, dest: destCoords });
+          setJoinerCoordsMap(jMap);
+        }
+      })();
+      return () => { cancelled = true; };
+    }, [pool.origin, pool.destination, pool.originCoords, pool.destCoords, joiners]);
 
-      const intermediate = joiners.map((j, idx) => {
-        const ratio = (idx + 1) / (totalJoiners + 1);
-        const lat = Number((originPoint[0] + (destPoint[0] - originPoint[0]) * ratio).toFixed(4));
-        const lng = Number((originPoint[1] + (destPoint[1] - originPoint[1]) * ratio).toFixed(4));
+    const stops = useMemo(() => {
+      const originPoint = endpointCoords.origin;
+      const destPoint = endpointCoords.dest;
+
+      const intermediate = joiners.map((j, idx) => ({
+        name: j.pickupLocation || `Collection Node #${idx + 2}`,
+        contact: j.riderName || 'Partner Node',
+        address: j.pickupLocation || 'Route Pickup Point',
+        weight: `${j.weightAdded || 0} kg`,
+        coords: joinerCoordsMap[j.id] || getQuickCoords(j.pickupLocation || pool.origin),
+        phone: j.riderPhone || j.farmerPhone || ''
+      }));
+
+      const orderedMiddle = optimizedFlag
+        ? optimizeStopSequence(originPoint, intermediate, destPoint)
+        : intermediate;
+
+      const totalDistanceKm = roadRoute?.distanceKm || fallbackMetrics.distanceKm;
+      const legs = roadRoute?.legs || [];
+      let cumulativeKm = 0;
+
+      const middleWithDistances = orderedMiddle.map((item, idx) => {
+        const legKm = legs[idx]?.distanceKm ?? Number((totalDistanceKm / (orderedMiddle.length + 1)).toFixed(1));
+        cumulativeKm += legKm;
         return {
-          name: j.pickupLocation || `Collection Node #${idx + 2}`,
-          contact: j.riderName || 'Partner Node',
-          address: j.pickupLocation || 'Route Pickup Point',
-          weight: `${j.weightAdded || 0} kg`,
-          coords: [lat, lng],
-          distance: `${(Number(metrics.distanceKm) * ratio).toFixed(1)} km along route`,
-          phone: j.riderPhone || j.farmerPhone || ''
+          ...item,
+          distance: `${cumulativeKm.toFixed(1)} km from origin`
         };
       });
-
-      const orderedMiddle = optimizedFlag && intermediate.length > 1
-        ? [...intermediate].sort((a, b) => a.coords[0] - b.coords[0])
-        : intermediate;
 
       return [
         {
@@ -1171,37 +1389,66 @@ function TransportPooling({ user, riderData }) {
           address: pool.origin || 'Dispatch Origin',
           weight: `${pool.filledCapacity || 0} kg`,
           coords: originPoint,
-          distance: 'Start Point',
+          distance: 'Corridor Start',
           phone: pool.driverPhone || riderData?.phone || ''
         },
-        ...orderedMiddle,
+        ...middleWithDistances,
         {
           name: pool.destination || 'Destination Hub',
           contact: 'Receiving Buyer Hub',
           address: pool.destination || 'Drop-Off Destination',
           weight: `Total ${pool.filledCapacity || 0} kg`,
           coords: destPoint,
-          distance: `${metrics.distanceKm} km total`,
+          distance: `${totalDistanceKm} km total road route`,
           phone: pool.driverPhone || riderData?.phone || ''
         }
       ];
-    }, [pool.origin, pool.destination, pool.driverName, pool.driverPhone, pool.filledCapacity, joiners, metrics.distanceKm, optimizedFlag]);
+    }, [pool.origin, pool.destination, pool.driverName, pool.driverPhone, pool.filledCapacity, joiners, endpointCoords, joinerCoordsMap, roadRoute, fallbackMetrics.distanceKm, optimizedFlag]);
 
+    // Fetch genuine OSRM road-following geometry across all stops
+    useEffect(() => {
+      let cancelled = false;
+      const waypointCoords = stops.map((s) => s.coords);
+      fetchRoadRoute(waypointCoords).then((result) => {
+        if (!cancelled) setRoadRoute(result);
+      });
+      return () => { cancelled = true; };
+    }, [stops]);
+
+    const displayDistanceKm = roadRoute?.distanceKm || fallbackMetrics.distanceKm;
+    const displayDurationMin = roadRoute?.durationMin || fallbackMetrics.durationMin;
+    const displayEstExtra = calculatePoolExtraPayout(displayDistanceKm, pool.filledCapacity || 0, joiners.length);
     const currentStop = stops[Math.min(currentStopIdx, stops.length - 1)];
     const isFinished = currentStopIdx >= stops.length;
 
+    const getRouteBounds = useCallback(() => {
+      const pts = (roadRoute?.geometry?.length >= 2) ? roadRoute.geometry : stops.map(s => s.coords);
+      return window.L.latLngBounds([...pts, ...stops.map(s => s.coords)]);
+    }, [roadRoute, stops]);
+
     const renderMapRoute = useCallback((map) => {
       if (!map || !window.L) return;
+      if (routeHaloRef.current) map.removeLayer(routeHaloRef.current);
       if (routeLayerRef.current) map.removeLayer(routeLayerRef.current);
       markersRef.current.forEach(m => map.removeLayer(m));
       markersRef.current = [];
 
-      const coords = stops.map(s => s.coords);
-      routeLayerRef.current = window.L.polyline(coords, {
+      const lineCoords = (roadRoute?.geometry?.length >= 2) ? roadRoute.geometry : stops.map(s => s.coords);
+      routeHaloRef.current = window.L.polyline(lineCoords, {
+        color: '#0F172A',
+        weight: 8,
+        opacity: 0.16,
+        lineCap: 'round',
+        lineJoin: 'round'
+      }).addTo(map);
+
+      routeLayerRef.current = window.L.polyline(lineCoords, {
         color: '#0F766E',
-        weight: 4,
-        opacity: 0.9,
-        dashArray: optimizedFlag ? '8, 6' : null
+        weight: 4.5,
+        opacity: 0.95,
+        lineCap: 'round',
+        lineJoin: 'round',
+        dashArray: roadRoute?.source === 'estimate' ? '8, 6' : null
       }).addTo(map);
 
       stops.forEach((stop, i) => {
@@ -1220,8 +1467,12 @@ function TransportPooling({ user, riderData }) {
         markersRef.current.push(marker);
       });
 
-      map.fitBounds(window.L.latLngBounds(coords).pad(0.25));
-    }, [stops, currentStopIdx, optimizedFlag]);
+      map.fitBounds(getRouteBounds(), {
+        paddingTopLeft: [48, 128],
+        paddingBottomRight: [48, 285],
+        maxZoom: 14
+      });
+    }, [stops, roadRoute, currentStopIdx, getRouteBounds]);
 
     useEffect(() => {
       let isMounted = true;
@@ -1235,7 +1486,6 @@ function TransportPooling({ user, riderData }) {
         }).addTo(map);
 
         mapRef.current = map;
-        renderMapRoute(map);
         setTimeout(() => { if (mapRef.current) mapRef.current.invalidateSize(); }, 250);
       };
 
@@ -1245,7 +1495,7 @@ function TransportPooling({ user, riderData }) {
         isMounted = false;
         if (mapRef.current) { mapRef.current.remove(); mapRef.current = null; }
       };
-    }, [renderMapRoute]);
+    }, []);
 
     useEffect(() => {
       if (mapRef.current) renderMapRoute(mapRef.current);
@@ -1267,7 +1517,11 @@ function TransportPooling({ user, riderData }) {
 
     const handleCenterMap = () => {
       if (mapRef.current && window.L) {
-        mapRef.current.fitBounds(window.L.latLngBounds(stops.map(s => s.coords)).pad(0.25));
+        mapRef.current.fitBounds(getRouteBounds(), {
+          paddingTopLeft: [48, 128],
+          paddingBottomRight: [48, 285],
+          maxZoom: 14
+        });
       }
     };
 
@@ -1314,90 +1568,93 @@ function TransportPooling({ user, riderData }) {
                   {pool.origin || 'Azara'} → {pool.destination || 'Guwahati Market'}
                 </h4>
                 <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.82rem', color: '#475569', fontWeight: '500' }}>
-                  {stops.length} Stops • {optimizedFlag ? (metrics.distanceKm * 0.88).toFixed(1) : metrics.distanceKm} km • Est. Extra ₹{metrics.estExtra}
+                  {stops.length} Stops • {displayDistanceKm} km (~{displayDurationMin} min) • Est. Extra ₹{displayEstExtra}
                 </p>
               </div>
               <span className="corp-pill" style={{ background: '#ECFDF5', color: '#059669', border: '1px solid #A7F3D0' }}>
-                {optimizedFlag ? 'AI Optimized' : 'Active'}
+                {optimizedFlag ? 'Route Optimized' : roadRoute?.source === 'osrm' ? 'Road Route' : 'Active'}
               </span>
             </div>
           </div>
 
-          {/* Floating Controls */}
-          <div style={{ position: 'absolute', bottom: '205px', left: '1rem', right: '1rem', maxWidth: '640px', margin: '0 auto', display: 'flex', justifyContent: 'space-between', zIndex: 450, pointerEvents: 'none' }}>
-            <button
-              type="button"
-              onClick={() => setOptimizedFlag(prev => !prev)}
-              className="btn-secondary"
-              style={{ pointerEvents: 'auto', padding: '0.55rem 1rem', fontSize: '0.82rem', boxShadow: '0 4px 12px rgba(15,23,42,0.12)' }}
-            >
-              <RefreshCw size={14} /> {optimizedFlag ? 'Reset Route' : 'Re-optimize Route'}
-            </button>
-            <button
-              type="button"
-              onClick={handleCenterMap}
-              className="btn-secondary"
-              title="Center Map on Route"
-              style={{ pointerEvents: 'auto', width: '40px', height: '40px', padding: 0, borderRadius: '50%', boxShadow: '0 4px 12px rgba(15,23,42,0.12)' }}
-            >
-              <Crosshair size={18} color="#0F766E" />
-            </button>
-          </div>
-
-          {/* Next Stop Action Sheet */}
+          {/* Unified Bottom Dock: Map Controls + Next Stop Card (zero marker overlap) */}
           <div style={{
             position: 'absolute', bottom: '1rem', left: '1rem', right: '1rem', maxWidth: '640px', margin: '0 auto',
-            background: '#FFFFFF', borderRadius: '16px', padding: '1.25rem',
-            boxShadow: '0 12px 32px rgba(15,23,42,0.16)', border: '1px solid #E2E8F0', zIndex: 450
+            display: 'flex', flexDirection: 'column', gap: '0.6rem', zIndex: 450, pointerEvents: 'none'
           }}>
-            {isFinished ? (
-              <div style={{ textAlign: 'center', padding: '0.5rem 0' }}>
-                <CheckCircle2 size={32} color="#16A34A" style={{ margin: '0 auto 0.5rem' }} />
-                <h4 style={{ margin: '0 0 0.25rem 0', fontSize: '1.05rem', color: '#0F172A' }}>Milk-Run Completed!</h4>
-                <p style={{ margin: '0 0 1rem 0', fontSize: '0.85rem', color: '#64748B' }}>All {stops.length} stops verified. Extra payout ₹{metrics.estExtra} queued.</p>
-                <button onClick={onClose} className="btn-primary" style={{ width: '100%' }}>Return to Fleet Console</button>
-              </div>
-            ) : (
-              <>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
-                  <p style={{ margin: 0, fontWeight: '700', fontSize: '0.75rem', color: '#0F766E', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-                    {currentStopIdx === stops.length - 1 ? 'Final Drop-Off Hub' : `Next Pickup Stop (${currentStopIdx + 1} of ${stops.length})`}
-                  </p>
-                  <span style={{ fontSize: '0.78rem', fontWeight: '600', color: '#475569', background: '#F1F5F9', padding: '2px 8px', borderRadius: '6px' }}>
-                    {currentStop.weight}
-                  </span>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <button
+                type="button"
+                onClick={() => setOptimizedFlag(prev => !prev)}
+                className="btn-secondary"
+                style={{ pointerEvents: 'auto', padding: '0.52rem 0.95rem', fontSize: '0.82rem', boxShadow: '0 4px 12px rgba(15,23,42,0.12)' }}
+              >
+                <RefreshCw size={14} /> {optimizedFlag ? 'Reset Stop Order' : 'Re-optimize Route'}
+              </button>
+              <button
+                type="button"
+                onClick={handleCenterMap}
+                className="btn-secondary"
+                title="Center Map on Route"
+                style={{ pointerEvents: 'auto', width: '40px', height: '40px', padding: 0, borderRadius: '50%', boxShadow: '0 4px 12px rgba(15,23,42,0.12)' }}
+              >
+                <Crosshair size={18} color="#0F766E" />
+              </button>
+            </div>
+
+            <div style={{
+              pointerEvents: 'auto', background: '#FFFFFF', borderRadius: '16px', padding: '1.2rem',
+              boxShadow: '0 12px 32px rgba(15,23,42,0.16)', border: '1px solid #E2E8F0'
+            }}>
+              {isFinished ? (
+                <div style={{ textAlign: 'center', padding: '0.5rem 0' }}>
+                  <CheckCircle2 size={32} color="#16A34A" style={{ margin: '0 auto 0.5rem' }} />
+                  <h4 style={{ margin: '0 0 0.25rem 0', fontSize: '1.05rem', color: '#0F172A' }}>Milk-Run Completed!</h4>
+                  <p style={{ margin: '0 0 1rem 0', fontSize: '0.85rem', color: '#64748B' }}>All {stops.length} stops verified. Extra payout ₹{displayEstExtra} queued.</p>
+                  <button onClick={onClose} className="btn-primary" style={{ width: '100%' }}>Return to Fleet Console</button>
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.75rem' }}>
-                  <div style={{ display: 'flex', gap: '0.75rem' }}>
-                    <div style={{ width: '28px', height: '28px', background: '#0F766E', borderRadius: '50%', color: 'white', fontSize: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '800', flexShrink: 0 }}>
-                      {currentStopIdx + 1}
-                    </div>
-                    <div>
-                      <h4 style={{ margin: 0, fontSize: '0.98rem', fontWeight: '700', color: '#0F172A' }}>{currentStop.name}</h4>
-                      <p style={{ margin: '0.2rem 0', fontSize: '0.82rem', color: '#64748B' }}>{currentStop.contact} • {currentStop.address}</p>
-                      <p style={{ margin: 0, fontSize: '0.8rem', fontWeight: '600', color: '#0F766E' }}>{currentStop.distance}</p>
-                    </div>
+              ) : (
+                <>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+                    <p style={{ margin: 0, fontWeight: '700', fontSize: '0.75rem', color: '#0F766E', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                      {currentStopIdx === stops.length - 1 ? 'Final Drop-Off Hub' : `Next Pickup Stop (${currentStopIdx + 1} of ${stops.length})`}
+                    </p>
+                    <span style={{ fontSize: '0.78rem', fontWeight: '600', color: '#475569', background: '#F1F5F9', padding: '2px 8px', borderRadius: '6px' }}>
+                      {currentStop.weight}
+                    </span>
                   </div>
-                  {currentStop.phone && (
-                    <a
-                      href={`tel:${currentStop.phone}`}
-                      style={{ background: '#F0FDF4', border: '1px solid #BBF7D0', color: '#15803D', padding: '0.55rem', borderRadius: '10px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
-                      title="Call Contact"
-                    >
-                      <Phone size={18} />
-                    </a>
-                  )}
-                </div>
-                <div style={{ display: 'flex', gap: '0.75rem', marginTop: '1rem' }}>
-                  <button type="button" onClick={handleNavigateExternal} className="btn-secondary" style={{ flex: 1, padding: '0.65rem 1rem', fontSize: '0.86rem' }}>
-                    <Navigation size={15} /> Google Maps
-                  </button>
-                  <button type="button" onClick={handleConfirmStop} className="btn-primary" style={{ flex: 1.3, padding: '0.65rem 1rem', fontSize: '0.86rem' }}>
-                    <Check size={16} /> {currentStopIdx === stops.length - 1 ? 'Complete Run' : 'Confirm Stop'}
-                  </button>
-                </div>
-              </>
-            )}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.75rem' }}>
+                    <div style={{ display: 'flex', gap: '0.75rem' }}>
+                      <div style={{ width: '28px', height: '28px', background: '#0F766E', borderRadius: '50%', color: 'white', fontSize: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '800', flexShrink: 0 }}>
+                        {currentStopIdx + 1}
+                      </div>
+                      <div>
+                        <h4 style={{ margin: 0, fontSize: '0.98rem', fontWeight: '700', color: '#0F172A' }}>{currentStop.name}</h4>
+                        <p style={{ margin: '0.2rem 0', fontSize: '0.82rem', color: '#64748B' }}>{currentStop.contact} • {currentStop.address}</p>
+                        <p style={{ margin: 0, fontSize: '0.8rem', fontWeight: '600', color: '#0F766E' }}>{currentStop.distance}</p>
+                      </div>
+                    </div>
+                    {currentStop.phone && (
+                      <a
+                        href={`tel:${currentStop.phone}`}
+                        style={{ background: '#F0FDF4', border: '1px solid #BBF7D0', color: '#15803D', padding: '0.55rem', borderRadius: '10px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
+                        title="Call Contact"
+                      >
+                        <Phone size={18} />
+                      </a>
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', gap: '0.75rem', marginTop: '1rem' }}>
+                    <button type="button" onClick={handleNavigateExternal} className="btn-secondary" style={{ flex: 1, padding: '0.65rem 1rem', fontSize: '0.86rem' }}>
+                      <Navigation size={15} /> Google Maps
+                    </button>
+                    <button type="button" onClick={handleConfirmStop} className="btn-primary" style={{ flex: 1.3, padding: '0.65rem 1rem', fontSize: '0.86rem' }}>
+                      <Check size={16} /> {currentStopIdx === stops.length - 1 ? 'Complete Run' : 'Confirm Stop'}
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -1534,7 +1791,14 @@ function TransportPooling({ user, riderData }) {
                 pool.createdBy === user?.uid ||
                 (Array.isArray(pool.joinedRiders) && pool.joinedRiders.includes(user?.uid)) ||
                 joinedIdsLocal.includes(pool.id);
-              const metrics = getPoolMetrics(pool);
+              const fallbackMetrics = getPoolMetrics(pool);
+              const resolvedPoolInfo = poolRouteMap[pool.id];
+              const metrics = {
+                stops: fallbackMetrics.stops,
+                distanceKm: resolvedPoolInfo?.distanceKm || fallbackMetrics.distanceKm,
+                durationMin: resolvedPoolInfo?.durationMin || fallbackMetrics.durationMin,
+                estExtra: resolvedPoolInfo?.estExtra || fallbackMetrics.estExtra
+              };
 
               return (
                 <div key={pool.id} style={{
@@ -1575,7 +1839,7 @@ function TransportPooling({ user, riderData }) {
                     </h4>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', marginTop: '0.4rem', fontSize: '0.8rem', color: '#64748B', fontWeight: '500' }}>
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}><User size={13} /> {pool.driverName || 'Fleet Partner'} ({(pool.vehicleType || 'tempo').toUpperCase()})</span>
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}><MapPin size={13} /> {metrics.stops} Stops • {metrics.distanceKm} km</span>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}><MapPin size={13} /> {metrics.stops} Stops • {metrics.distanceKm} km (~{metrics.durationMin} min)</span>
                       {pool.departureTime && (
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}><Clock size={13} /> {new Date(pool.departureTime).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}</span>
                       )}
@@ -1774,13 +2038,18 @@ function ReportIssueModal({ user, onClose }) {
   );
 }
 
-function EarningsModal({ orders, onClose }) {
+function EarningsModal({ orders, orderLogisticsMap = {}, onClose }) {
   const { t } = useContext(LanguageContext);
   const history = orders
     .filter(o => o.status === 'delivered')
     .sort((a, b) => (b.deliveredAt?.seconds || 0) - (a.deliveredAt?.seconds || 0));
 
-  const totalSettled = history.reduce((sum, o) => sum + Math.floor((o.deliveryFee || 150) * 0.9), 0);
+  const getSettledPayout = (order) => {
+    if (Number(order.deliveryFee) > 0) return calculateRiderPayout(order.deliveryFee);
+    return (orderLogisticsMap[order.id] || getQuickOrderLogistics(order)).riderPayout;
+  };
+
+  const totalSettled = history.reduce((sum, o) => sum + getSettledPayout(o), 0);
 
   return (
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(15, 23, 42, 0.6)', backdropFilter: 'blur(4px)', zIndex: 11000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1.5rem' }}>
@@ -1812,7 +2081,7 @@ function EarningsModal({ orders, onClose }) {
                   </div>
                 </div>
                 <div style={{ fontWeight: '700', color: '#15803D', background: '#F0FDF4', padding: '4px 10px', borderRadius: '8px', border: '1px solid #BBF7D0' }}>
-                  + ₹{Math.floor((order.deliveryFee || 150) * 0.9)}
+                  + ₹{getSettledPayout(order)}
                 </div>
               </div>
             ))
@@ -1823,13 +2092,13 @@ function EarningsModal({ orders, onClose }) {
   );
 }
 
-function DeliveryPaymentModal({ order, onClose, onConfirm }) {
+function DeliveryPaymentModal({ order, resolvedLogistics, onClose, onConfirm }) {
   const { t } = useContext(LanguageContext);
   const [paymentPhoto, setPaymentPhoto] = useState(null);
   const [isUploading, setIsUploading] = useState(false);
 
-  const deliveryFee = order.deliveryFee || 150;
-  const riderEarnings = Math.floor(deliveryFee * 0.90);
+  const logistics = resolvedLogistics || getQuickOrderLogistics(order);
+  const riderEarnings = logistics.riderPayout;
   const isCOD = order.paymentMethod === 'cod' || order.paymentMethod === 'pay_on_delivery';
 
   const handlePhotoCapture = (e) => {
@@ -2386,10 +2655,12 @@ function HandshakeModal({ user, riderData, onClose, onConfirm }) {
   );
 }
 
-// --- LIVE TRACKING MAP MODAL (FIXED OSM) ---
-function LiveTrackingModal({ order, onClose }) {
+// --- LIVE TRACKING MAP MODAL (FIXED OSM + OSRM ROAD ROUTE) ---
+function LiveTrackingModal({ order, logisticsInfo, onClose }) {
   const mapContainerRef = useRef(null);
   const mapRef = useRef(null);
+  const layersRef = useRef([]);
+  const [routeMeta, setRouteMeta] = useState(() => logisticsInfo || getQuickOrderLogistics(order));
 
   const getStatusIndex = () => {
     if (order.status === 'pending' && !order.readyForPickup) return 0;
@@ -2405,6 +2676,14 @@ function LiveTrackingModal({ order, onClose }) {
   const isFarmerDriving = order.farmerSelfDelivery;
 
   useEffect(() => {
+    let cancelled = false;
+    estimateOrderLogistics(order).then((res) => {
+      if (!cancelled) setRouteMeta(res);
+    });
+    return () => { cancelled = true; };
+  }, [order]);
+
+  useEffect(() => {
     let isMounted = true;
     const initMap = () => {
       if (!isMounted || mapRef.current || !mapContainerRef.current || !window.L) return;
@@ -2417,40 +2696,7 @@ function LiveTrackingModal({ order, onClose }) {
       }).addTo(map);
 
       window.L.control.zoom({ position: 'topright' }).addTo(map);
-
-      const route = [
-        [26.1158, 91.7086],
-        [26.1450, 91.7340],
-        [26.1850, 91.7700]
-      ];
-
-      window.L.polyline(route, { color: '#0F766E', weight: 4, dashArray: '8, 8' }).addTo(map);
-
-      const originIcon = window.L.divIcon({
-        html: `<div style="background:#2563EB;width:16px;height:16px;border-radius:50%;border:3px solid white;box-shadow:0 2px 6px rgba(0,0,0,0.3);"></div>`,
-        className: '', iconSize: [16, 16], iconAnchor: [8, 8]
-      });
-      window.L.marker(route[0], { icon: originIcon }).addTo(map).bindPopup(`<b>Pickup:</b> ${order.farmName || 'Azara Farm Collective'}`);
-
-      const destIcon = window.L.divIcon({
-        html: `<div style="background:#16A34A;width:16px;height:16px;border-radius:50%;border:3px solid white;box-shadow:0 2px 6px rgba(0,0,0,0.3);"></div>`,
-        className: '', iconSize: [16, 16], iconAnchor: [8, 8]
-      });
-      window.L.marker(route[2], { icon: destIcon }).addTo(map).bindPopup(`<b>Drop-Off:</b> ${order.businessName || 'Guwahati HORECA Buyer'}`);
-
-      const ratio = progressPercent / 100;
-      const currentLat = route[0][0] + (route[2][0] - route[0][0]) * ratio;
-      const currentLng = route[0][1] + (route[2][1] - route[0][1]) * ratio;
-
-      const truckIcon = window.L.divIcon({
-        html: `<div style="background:#0F172A;border:2.5px solid #34D399;border-radius:50%;width:34px;height:34px;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 12px rgba(15,23,42,0.35);"><span style="font-size:15px;">${isFarmerDriving ? '🧑' : '🚛'}</span></div>`,
-        className: '', iconSize: [34, 34], iconAnchor: [17, 17]
-      });
-      window.L.marker([currentLat, currentLng], { icon: truckIcon }).addTo(map);
-
-      map.fitBounds(window.L.latLngBounds(route).pad(0.3));
       mapRef.current = map;
-
       setTimeout(() => { if (mapRef.current) mapRef.current.invalidateSize(); }, 250);
     };
 
@@ -2460,7 +2706,67 @@ function LiveTrackingModal({ order, onClose }) {
       isMounted = false;
       if (mapRef.current) { mapRef.current.remove(); mapRef.current = null; }
     };
-  }, [progressPercent, isFarmerDriving, order.farmName, order.businessName]);
+  }, []);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !window.L) return;
+
+    layersRef.current.forEach((l) => map.removeLayer(l));
+    layersRef.current = [];
+
+    const pts = Array.isArray(routeMeta?.geometry) && routeMeta.geometry.length >= 2
+      ? routeMeta.geometry
+      : [routeMeta.originCoords, routeMeta.destCoords];
+
+    const halo = window.L.polyline(pts, {
+      color: '#0F172A',
+      weight: 7,
+      opacity: 0.14,
+      lineCap: 'round',
+      lineJoin: 'round'
+    }).addTo(map);
+    const roadLine = window.L.polyline(pts, {
+      color: '#0F766E',
+      weight: 4.5,
+      opacity: 0.94,
+      lineCap: 'round',
+      lineJoin: 'round',
+      dashArray: routeMeta?.source === 'estimate' ? '8, 6' : null
+    }).addTo(map);
+    layersRef.current.push(halo, roadLine);
+
+    const originIcon = window.L.divIcon({
+      html: `<div style="background:#2563EB;width:16px;height:16px;border-radius:50%;border:3px solid white;box-shadow:0 2px 6px rgba(0,0,0,0.3);"></div>`,
+      className: '', iconSize: [16, 16], iconAnchor: [8, 8]
+    });
+    const om = window.L.marker(routeMeta.originCoords, { icon: originIcon })
+      .addTo(map)
+      .bindPopup(`<b>Pickup:</b> ${order.farmName || 'Farm Origin'}<br/>${order.farmAddress || ''}`);
+
+    const destIcon = window.L.divIcon({
+      html: `<div style="background:#16A34A;width:16px;height:16px;border-radius:50%;border:3px solid white;box-shadow:0 2px 6px rgba(0,0,0,0.3);"></div>`,
+      className: '', iconSize: [16, 16], iconAnchor: [8, 8]
+    });
+    const dm = window.L.marker(routeMeta.destCoords, { icon: destIcon })
+      .addTo(map)
+      .bindPopup(`<b>Drop-Off:</b> ${order.businessName || 'HORECA Buyer'}<br/>${order.deliveryAddress || ''}`);
+
+    const vertexIdx = Math.min(pts.length - 1, Math.max(0, Math.round((pts.length - 1) * (progressPercent / 100))));
+    const truckPos = pts[vertexIdx];
+    const truckIcon = window.L.divIcon({
+      html: `<div style="background:#0F172A;border:2.5px solid #34D399;border-radius:50%;width:34px;height:34px;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 12px rgba(15,23,42,0.35);"><span style="font-size:15px;">${isFarmerDriving ? '🧑' : '🚛'}</span></div>`,
+      className: '', iconSize: [34, 34], iconAnchor: [17, 17]
+    });
+    const tm = window.L.marker(truckPos, { icon: truckIcon }).addTo(map);
+    layersRef.current.push(om, dm, tm);
+
+    map.fitBounds(window.L.latLngBounds(pts), {
+      paddingTopLeft: [44, 44],
+      paddingBottomRight: [44, 150],
+      maxZoom: 14
+    });
+  }, [routeMeta, progressPercent, isFarmerDriving, order.farmName, order.farmAddress, order.businessName, order.deliveryAddress]);
 
   return (
     <div style={{
@@ -2471,9 +2777,11 @@ function LiveTrackingModal({ order, onClose }) {
         <div style={{ padding: '1.2rem 1.5rem', borderBottom: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#0F172A', color: '#FFFFFF' }}>
           <div>
             <h2 style={{ fontSize: '1.1rem', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '0.5rem', margin: 0 }}>
-               Live Dispatch Telemetry
+              Live Dispatch Telemetry
             </h2>
-            <p style={{ color: '#94A3B8', fontSize: '0.8rem', margin: '0.2rem 0 0 0' }}>Dispatch Ref: #{order.id.substring(0, 8).toUpperCase()}</p>
+            <p style={{ color: '#94A3B8', fontSize: '0.8rem', margin: '0.2rem 0 0 0' }}>
+              Ref: #{order.id.substring(0, 8).toUpperCase()} • {routeMeta.distanceKm} km (~{routeMeta.durationMin} min road route) • Payout ₹{routeMeta.riderPayout}
+            </p>
           </div>
           <button onClick={onClose} style={{ background: 'rgba(255,255,255,0.1)', border: 'none', borderRadius: '8px', padding: '0.35rem', color: '#FFFFFF', cursor: 'pointer', display: 'flex' }}><X size={18} /></button>
         </div>
@@ -2818,6 +3126,7 @@ function Dashboard() {
   const [showHandshakeModal, setShowHandshakeModal] = useState(false);
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [trackingOrder, setTrackingOrder] = useState(null);
+  const [orderLogisticsMap, setOrderLogisticsMap] = useState({});
 
   const fetchRiderData = useCallback(async (currentUser) => {
     try {
@@ -2879,6 +3188,27 @@ function Dashboard() {
     };
   }, [fetchRiderData]);
 
+  useEffect(() => {
+    if (orders.length === 0) return;
+    let cancelled = false;
+    (async () => {
+      const updates = {};
+      for (const order of orders.slice(0, 25)) {
+        try {
+          updates[order.id] = await estimateOrderLogistics(order);
+        } catch {
+          updates[order.id] = getQuickOrderLogistics(order);
+        }
+      }
+      if (!cancelled && Object.keys(updates).length > 0) {
+        setOrderLogisticsMap((prev) => ({ ...prev, ...updates }));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [orders]);
+
   const toggleOnlineStatus = async () => {
     const newState = !isOnline;
     setIsOnline(newState);
@@ -2898,6 +3228,7 @@ function Dashboard() {
 
   const handleAcceptOrder = async (order) => {
     try {
+      const resolved = orderLogisticsMap[order.id] || await estimateOrderLogistics(order);
       await runTransaction(db, async (transaction) => {
         const orderRef = doc(db, 'orders', order.id);
         const orderSnap = await transaction.get(orderRef);
@@ -2905,15 +3236,25 @@ function Dashboard() {
         if (orderSnap.data().status !== 'pending') {
           throw new Error('This dispatch was already claimed by another rider.');
         }
+        const snapData = orderSnap.data();
         transaction.update(orderRef, {
           status: 'accepted',
           riderId: user.uid,
           riderName: riderData?.riderName || 'KhetFlow Rider',
           riderPhone: riderData?.phone || '',
-          acceptedAt: serverTimestamp()
+          acceptedAt: serverTimestamp(),
+          ...(Number(snapData.distanceKm) > 0
+            ? {}
+            : {
+                distanceKm: resolved.distanceKm,
+                estimatedMinutes: resolved.durationMin,
+                farmCoords: resolved.originCoords,
+                destCoords: resolved.destCoords,
+                deliveryFee: resolved.deliveryFee
+              })
         });
       });
-      notifyRider('Dispatch accepted — proceed to farm pickup.');
+      notifyRider(`Dispatch accepted (${resolved.distanceKm} km • ₹${resolved.riderPayout} payout) — proceed to farm pickup.`);
       setFilter('accepted');
     } catch (error) {
       notifyRider(error.message || 'Could not accept dispatch.', 'error');
@@ -3000,7 +3341,13 @@ function Dashboard() {
       <AnimatedBackground />
 
       {/* --- ALL MODALS --- */}
-      {trackingOrder && <LiveTrackingModal order={trackingOrder} onClose={() => setTrackingOrder(null)} />}
+      {trackingOrder && (
+        <LiveTrackingModal
+          order={trackingOrder}
+          logisticsInfo={orderLogisticsMap[trackingOrder.id] || getQuickOrderLogistics(trackingOrder)}
+          onClose={() => setTrackingOrder(null)}
+        />
+      )}
 
       {showVerificationModal && selectedOrder && riderData && (
         <VerificationModal
@@ -3018,12 +3365,13 @@ function Dashboard() {
       {showDeliveryModal && selectedOrder && (
         <DeliveryPaymentModal
           order={selectedOrder}
+          resolvedLogistics={orderLogisticsMap[selectedOrder.id] || getQuickOrderLogistics(selectedOrder)}
           onClose={() => { setShowDeliveryModal(false); setSelectedOrder(null); }}
           onConfirm={handleDeliveryComplete}
         />
       )}
       {showReportModal && <ReportIssueModal user={user} onClose={() => setShowReportModal(false)} />}
-      {showEarningsModal && <EarningsModal orders={orders.filter(o => o.riderId === user.uid)} onClose={() => setShowEarningsModal(false)} />}
+      {showEarningsModal && <EarningsModal orders={orders.filter(o => o.riderId === user.uid)} orderLogisticsMap={orderLogisticsMap} onClose={() => setShowEarningsModal(false)} />}
 
       {showHandshakeModal && riderData && (
         <HandshakeModal
@@ -3194,7 +3542,12 @@ function Dashboard() {
 
         {/* Live Fleet Dispatch Map (Shown on Dispatch Tabs) */}
         {filter !== 'pooling' && (
-          <RiderHomeMap isOnline={isOnline} activeOrdersCount={pendingCount + acceptedCount + pickedCount} />
+          <RiderHomeMap
+            isOnline={isOnline}
+            activeOrdersCount={pendingCount + acceptedCount + pickedCount}
+            dispatches={filteredOrders}
+            orderLogisticsMap={orderLogisticsMap}
+          />
         )}
 
         {/* Main Workspace Content */}
@@ -3230,6 +3583,7 @@ function Dashboard() {
                     const farmAddress = order.farmAddress || order.items?.[0]?.farmLocation || 'Azara, Kamrup, Assam';
                     const deliveryAddress = order.deliveryAddress || 'Guwahati Commercial Market, Assam';
                     const totalWeight = order.totalItems || order.items?.reduce((sum, item) => sum + (Number(item.cartQuantity) || Number(item.quantity) || 1), 0) || 15;
+                    const logistics = orderLogisticsMap[order.id] || getQuickOrderLogistics(order);
                     const accentColor = order.status === 'pending' ? '#D97706' : order.status === 'accepted' ? '#2563EB' : order.status === 'picked' ? '#7C3AED' : '#059669';
                     const accentBg = order.status === 'pending' ? '#FFFBEB' : order.status === 'accepted' ? '#EFF6FF' : order.status === 'picked' ? '#F5F3FF' : '#ECFDF5';
 
@@ -3286,6 +3640,9 @@ function Dashboard() {
 
                           {/* Metadata Chips */}
                           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.55rem', paddingLeft: '0.4rem', marginBottom: '1.2rem' }}>
+                            <span style={{ background: '#F0FDFA', border: '1px solid #CCFBF1', padding: '4px 10px', borderRadius: '7px', fontSize: '0.78rem', color: '#0F766E', fontWeight: '700', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+                              <Navigation size={12} color="#0F766E" /> {logistics.distanceKm} km • ~{logistics.durationMin} min
+                            </span>
                             <span style={{ background: '#F1F5F9', padding: '4px 10px', borderRadius: '7px', fontSize: '0.78rem', color: '#334155', fontWeight: '600', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
                               <Package size={13} color="#0F766E" /> {totalWeight} kg
                             </span>
@@ -3297,10 +3654,10 @@ function Dashboard() {
 
                         <div>
                           {/* Navigation Actions */}
-                          {(order.status === 'accepted' || order.status === 'picked') && (
+                          {(order.status === 'pending' || order.status === 'accepted' || order.status === 'picked') && (
                             <div className="responsive-btn-container" style={{ display: 'flex', gap: '0.65rem', marginBottom: '0.9rem', marginLeft: '0.4rem' }}>
                               <button onClick={() => setTrackingOrder(order)} className="btn-secondary responsive-btn" style={{ flex: 1, padding: '0.58rem', fontSize: '0.82rem' }}>
-                                 Internal Tracker
+                                <Map size={14} color="#0F766E" /> {order.status === 'pending' ? 'Preview Route' : 'Internal Tracker'}
                               </button>
                               <button onClick={() => openDirections(farmAddress, deliveryAddress)} className="btn-secondary responsive-btn" style={{ flex: 1, borderColor: '#BFDBFE', color: '#2563EB', background: '#EFF6FF', padding: '0.58rem', fontSize: '0.82rem' }}>
                                 <Navigation size={15} /> Google Maps
@@ -3311,8 +3668,10 @@ function Dashboard() {
                           {/* Payout & Primary CTA */}
                           <div style={{ background: '#F8FAFC', padding: '0.9rem 1rem', borderRadius: '12px', border: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginLeft: '0.4rem', gap: '0.75rem' }}>
                             <div>
-                              <p style={{ fontSize: '0.68rem', color: '#64748B', fontWeight: '700', margin: '0 0 2px 0', letterSpacing: '0.05em' }}>RIDER PAYOUT</p>
-                              <p style={{ fontSize: '1.25rem', fontWeight: '800', color: '#15803D', margin: 0 }}>₹{Math.floor((order.deliveryFee || 150) * 0.9)}</p>
+                              <p style={{ fontSize: '0.68rem', color: '#64748B', fontWeight: '700', margin: '0 0 2px 0', letterSpacing: '0.05em' }}>
+                                RIDER PAYOUT ({logistics.distanceKm} KM)
+                              </p>
+                              <p style={{ fontSize: '1.25rem', fontWeight: '800', color: '#15803D', margin: 0 }}>₹{logistics.riderPayout}</p>
                             </div>
                             {order.status === 'pending' && <button onClick={() => handleAcceptOrder(order)} className="btn-primary" style={{ padding: '0.62rem 1.25rem', fontSize: '0.85rem' }}>{t('btn_accept')}</button>}
                             {order.status === 'accepted' && <button onClick={() => handleVerifyPickup(order)} className="btn-primary" style={{ padding: '0.62rem 1.25rem', fontSize: '0.85rem' }}><QrCode size={15} /> {t('btn_verify')}</button>}

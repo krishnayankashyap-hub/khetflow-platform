@@ -13,6 +13,7 @@ import {
   Truck, Users, ArrowRight, Timer, Search, BarChart3, Map, Navigation, CheckCircle2, Mail, PackageCheck, ArrowLeft, Mic
 } from 'lucide-react';
 import FarmerVoiceAssistant from './components/FarmerVoiceAssistant.jsx';
+import { estimateOrderLogistics, geocodeLocation } from '../../shared/geoRouting.js';
 
 // ==================== 0. LANGUAGE SYSTEM ====================
 
@@ -1238,7 +1239,7 @@ function WeatherWidget({ location, isMobileBox }) {
           </div>
           <div className="flex items-center gap-1.5 text-slate-500 mt-1">
             <MapPin className="w-3.5 h-3.5 text-rose-500 shrink-0" />
-            <span className="font-bold text-sm">{location || 'Farm Location Not Set'}</span>
+            <span className="font-bold text-sm">{location || 'GPS / Regional Cluster'}</span>
           </div>
         </div>
       </div>
@@ -2226,11 +2227,12 @@ function FarmerVerificationModal({ order, onClose, onVerify }) {
   );
 }
 
-// --- LIVE TRACKING MAP MODAL ---
+// --- LIVE TRACKING MAP MODAL (OSRM ROAD ROUTE) ---
 function LiveTrackingModal({ order, onClose }) {
   const mapRef = useRef(null);
   const mapContainerRef = useRef(null);
-  const markerRef = useRef(null);
+  const layersRef = useRef([]);
+  const [routeInfo, setRouteInfo] = useState(null);
 
   const progress = useMemo(() => {
     if (order.status === 'delivered') return 100;
@@ -2240,43 +2242,31 @@ function LiveTrackingModal({ order, onClose }) {
   }, [order.status]);
 
   useEffect(() => {
-    const target = progress;
+    let cancelled = false;
+    estimateOrderLogistics(order).then((res) => {
+      if (!cancelled) setRouteInfo(res);
+    });
+    return () => { cancelled = true; };
+  }, [order]);
 
+  useEffect(() => {
+    let mounted = true;
     const initMap = () => {
-      if (mapRef.current || !mapContainerRef.current) return;
+      if (!mounted || mapRef.current || !mapContainerRef.current || !window.L) return;
       const map = window.L.map(mapContainerRef.current, { zoomControl: false }).setView([26.1445, 91.7362], 12);
       window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(map);
-
-      const hash = order.id.charCodeAt(0) || 0;
-      const farmPos = [26.1158 + (hash * 0.0005), 91.7086 - (hash * 0.0005)]; 
-      const hubPos = [26.1722 - (hash * 0.0005), 91.7518 + (hash * 0.0005)]; 
-      window.L.polyline([farmPos, hubPos], { color: '#059669', weight: 4, dashArray: '8, 8' }).addTo(map);
-
-      const dotIcon = (color) => window.L.divIcon({
-        html: `<div style="background: ${color}; width: 14px; height: 14px; border-radius: 50%; border: 2px solid white; box-shadow: 0 2px 4px rgba(0,0,0,0.3);"></div>`,
-        className: '', iconSize: [14, 14], iconAnchor: [7, 7]
-      });
-      window.L.marker(farmPos, { icon: dotIcon('#059669') }).addTo(map).bindPopup('Farm Origin');
-      window.L.marker(hubPos, { icon: dotIcon('#2563eb') }).addTo(map).bindPopup('Buyer Destination');
-
-      const truckIcon = window.L.divIcon({
-        html: `<div style="background: white; border: 2px solid #059669; border-radius: 50%; width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; font-size: 18px; box-shadow: 0 3px 6px rgba(0,0,0,0.25);">🚚</div>`,
-        className: '', iconSize: [36, 36], iconAnchor: [18, 18]
-      });
-
-      const currentLat = farmPos[0] + (hubPos[0] - farmPos[0]) * (target / 100);
-      const currentLng = farmPos[1] + (hubPos[1] - farmPos[1]) * (target / 100);
-      markerRef.current = window.L.marker([currentLat, currentLng], { icon: truckIcon }).addTo(map);
-      map.fitBounds(window.L.latLngBounds(farmPos, hubPos).pad(0.3));
       mapRef.current = map;
-      setTimeout(() => map.invalidateSize(), 300);
+      setTimeout(() => { if (mapRef.current) mapRef.current.invalidateSize(); }, 250);
     };
 
     if (!window.L) {
-      const link = document.createElement('link');
-      link.rel = 'stylesheet';
-      link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
-      document.head.appendChild(link);
+      if (!document.getElementById('leaflet-css-cdn')) {
+        const link = document.createElement('link');
+        link.id = 'leaflet-css-cdn';
+        link.rel = 'stylesheet';
+        link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+        document.head.appendChild(link);
+      }
       const script = document.createElement('script');
       script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
       script.onload = initMap;
@@ -2285,8 +2275,54 @@ function LiveTrackingModal({ order, onClose }) {
       initMap();
     }
 
-    return () => { if (mapRef.current) { mapRef.current.remove(); mapRef.current = null; } };
-  }, [order, progress]);
+    return () => {
+      mounted = false;
+      if (mapRef.current) { mapRef.current.remove(); mapRef.current = null; }
+    };
+  }, []);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !window.L || !routeInfo) return;
+
+    layersRef.current.forEach((l) => map.removeLayer(l));
+    layersRef.current = [];
+
+    const pts = Array.isArray(routeInfo.geometry) && routeInfo.geometry.length >= 2
+      ? routeInfo.geometry
+      : [routeInfo.originCoords, routeInfo.destCoords];
+
+    const line = window.L.polyline(pts, {
+      color: '#059669',
+      weight: 4.5,
+      opacity: 0.92,
+      lineCap: 'round',
+      lineJoin: 'round',
+      dashArray: routeInfo.source === 'estimate' ? '8, 8' : null
+    }).addTo(map);
+
+    const dotIcon = (color) => window.L.divIcon({
+      html: `<div style="background: ${color}; width: 14px; height: 14px; border-radius: 50%; border: 2px solid white; box-shadow: 0 2px 4px rgba(0,0,0,0.3);"></div>`,
+      className: '', iconSize: [14, 14], iconAnchor: [7, 7]
+    });
+    const om = window.L.marker(routeInfo.originCoords, { icon: dotIcon('#059669') })
+      .addTo(map)
+      .bindPopup(`<b>Farm Origin</b><br/>${order.farmAddress || order.farmName || ''}`);
+    const dm = window.L.marker(routeInfo.destCoords, { icon: dotIcon('#2563eb') })
+      .addTo(map)
+      .bindPopup(`<b>Buyer Destination</b><br/>${order.deliveryAddress || ''}`);
+
+    const idx = Math.min(pts.length - 1, Math.max(0, Math.round((pts.length - 1) * (progress / 100))));
+    const truckPos = pts[idx];
+    const truckIcon = window.L.divIcon({
+      html: `<div style="background: white; border: 2px solid #059669; border-radius: 50%; width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; font-size: 18px; box-shadow: 0 3px 6px rgba(0,0,0,0.25);">🚚</div>`,
+      className: '', iconSize: [36, 36], iconAnchor: [18, 18]
+    });
+    const tm = window.L.marker(truckPos, { icon: truckIcon }).addTo(map);
+    layersRef.current.push(line, om, dm, tm);
+
+    map.fitBounds(window.L.latLngBounds(pts), { padding: [36, 36], maxZoom: 14 });
+  }, [routeInfo, progress, order.farmAddress, order.farmName, order.deliveryAddress]);
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 animate-in fade-in duration-200">
@@ -2294,7 +2330,9 @@ function LiveTrackingModal({ order, onClose }) {
         <div className="p-4 md:p-5 bg-white border-b border-slate-100 flex justify-between items-center">
           <div>
             <h2 className="font-black flex items-center gap-2 text-base md:text-xl text-slate-900"> Live Order Tracking</h2>
-            <p className="text-slate-500 font-bold text-xs mt-0.5">Order ID: #{order.id.slice(0,8)}</p>
+            <p className="text-slate-500 font-bold text-xs mt-0.5">
+              Order ID: #{order.id.slice(0, 8)} {routeInfo ? `• ${routeInfo.distanceKm} km (~${routeInfo.durationMin} min road route)` : ''}
+            </p>
           </div>
           <button onClick={onClose} className="p-2 bg-slate-100 rounded-full hover:bg-slate-200 text-slate-600"><X className="w-4 h-4"/></button>
         </div>
@@ -2982,6 +3020,7 @@ function Dashboard() {
       return;
     }
     try {
+      const pickupCoords = await geocodeLocation(pickupLocation.trim());
       const isFull = (pool.filledCapacity + weight) >= pool.totalCapacity;
       await updateDoc(doc(db, 'transport_pools', pool.id), {
         filledCapacity: increment(weight),
@@ -2994,6 +3033,7 @@ function Dashboard() {
         farmerPhone: farmerData?.farmerPhone || farmerData?.phone || '',
         weightAdded: weight,
         pickupLocation: pickupLocation,
+        pickupCoords,
         type: 'farmer',
         timestamp: serverTimestamp()
       });
@@ -3108,26 +3148,26 @@ function Dashboard() {
 
             {/* Navigation Tabs */}
             <div className="flex-1 flex justify-start md:justify-center w-full overflow-x-auto scrollbar-none py-0.5">
-              <div className="flex bg-slate-100 border border-slate-200/70 p-1 rounded-xl min-w-max gap-1">
-                <button onClick={() => setView('listings')} className={`flex items-center gap-1.5 px-2.5 py-1.5 md:px-4 md:py-1.5 rounded-lg text-[11px] md:text-xs font-extrabold transition-all whitespace-nowrap ${view === 'listings' ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}>
+              <div className="flex bg-slate-100 border border-slate-200/70 p-1 rounded-xl min-w-max gap-0.5 md:gap-1">
+                <button onClick={() => setView('listings')} className={`flex items-center gap-1.5 px-2.5 py-1.5 md:px-3 lg:px-3.5 rounded-lg text-[11px] lg:text-xs font-extrabold transition-all whitespace-nowrap ${view === 'listings' ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}>
                   <Package className="w-3.5 h-3.5" /> {t('listings')}
                 </button>
-                <button onClick={() => setView('orders')} className={`flex items-center gap-1.5 px-2.5 py-1.5 md:px-4 md:py-1.5 rounded-lg text-[11px] md:text-xs font-extrabold transition-all whitespace-nowrap relative ${view === 'orders' ? 'bg-white text-blue-600 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}>
+                <button onClick={() => setView('orders')} className={`flex items-center gap-1.5 px-2.5 py-1.5 md:px-3 lg:px-3.5 rounded-lg text-[11px] lg:text-xs font-extrabold transition-all whitespace-nowrap relative ${view === 'orders' ? 'bg-white text-blue-600 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}>
                   <ShoppingBag className="w-3.5 h-3.5" /> {t('orders')}
                   {orders.filter(o => o.status === 'pending' && !o.readyForPickup).length > 0 && (
                     <span className="ml-1 px-1.5 bg-rose-500 text-white text-[9px] rounded-full">{orders.filter(o => o.status === 'pending' && !o.readyForPickup).length}</span>
                   )}
                 </button>
-                <button onClick={() => setView('transactions')} className={`flex items-center gap-1.5 px-2.5 py-1.5 md:px-4 md:py-1.5 rounded-lg text-[11px] md:text-xs font-extrabold transition-all whitespace-nowrap ${view === 'transactions' ? 'bg-white text-amber-600 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}>
+                <button onClick={() => setView('transactions')} className={`flex items-center gap-1.5 px-2.5 py-1.5 md:px-3 lg:px-3.5 rounded-lg text-[11px] lg:text-xs font-extrabold transition-all whitespace-nowrap ${view === 'transactions' ? 'bg-white text-amber-600 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}>
                   <IndianRupee className="w-3.5 h-3.5" /> {t('payments')}
                 </button>
-                <button onClick={() => setView('mandi')} className={`flex items-center gap-1.5 px-2.5 py-1.5 md:px-4 md:py-1.5 rounded-lg text-[11px] md:text-xs font-extrabold transition-all whitespace-nowrap ${view === 'mandi' ? 'bg-white text-indigo-600 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}>
+                <button onClick={() => setView('mandi')} className={`flex items-center gap-1.5 px-2.5 py-1.5 md:px-3 lg:px-3.5 rounded-lg text-[11px] lg:text-xs font-extrabold transition-all whitespace-nowrap ${view === 'mandi' ? 'bg-white text-indigo-600 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}>
                   <BarChart3 className="w-3.5 h-3.5" /> {t('mandi')}
                 </button>
-                <button onClick={() => setView('khetscore')} className={`flex items-center gap-1.5 px-2.5 py-1.5 md:px-4 md:py-1.5 rounded-lg text-[11px] md:text-xs font-extrabold transition-all whitespace-nowrap ${view === 'khetscore' ? 'bg-white text-purple-600 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}>
+                <button onClick={() => setView('khetscore')} className={`flex items-center gap-1.5 px-2.5 py-1.5 md:px-3 lg:px-3.5 rounded-lg text-[11px] lg:text-xs font-extrabold transition-all whitespace-nowrap ${view === 'khetscore' ? 'bg-white text-purple-600 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}>
                   <CreditCard className="w-3.5 h-3.5" /> {t('khetScore')}
                 </button>
-                <button onClick={() => setView('transport')} className={`flex items-center gap-1.5 px-2.5 py-1.5 md:px-4 md:py-1.5 rounded-lg text-[11px] md:text-xs font-extrabold transition-all whitespace-nowrap ${view === 'transport' ? 'bg-white text-orange-600 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}>
+                <button onClick={() => setView('transport')} className={`flex items-center gap-1.5 px-2.5 py-1.5 md:px-3 lg:px-3.5 rounded-lg text-[11px] lg:text-xs font-extrabold transition-all whitespace-nowrap ${view === 'transport' ? 'bg-white text-orange-600 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}>
                   <Truck className="w-3.5 h-3.5" /> {t('transport')}
                 </button>
               </div>
