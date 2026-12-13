@@ -1,7 +1,7 @@
 <div align="center">
 
 <a href="https://khetflow.com">
-  <img src="docs/animations/khetflow-hero.gif" alt="KhetFlow — Rescued, Graded, Affordable, Bankable Imperfect Produce" width="100%" />
+  <img src="docs/animations/khetflow-hero.gif" alt="KhetFlow — Grade B &amp; C Imperfect Produce: +30% Farmer Income, -40% Business Raw Cost" width="100%" />
 </a>
 
 ## *The AI-Driven B2B Operating System for Imperfect Produce*
