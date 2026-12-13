@@ -1,6 +1,8 @@
 <div align="center">
 
-<img src="https://capsule-render.vercel.app/api?type=waving&color=00BF63&height=170&section=header&text=🌾%20KhetFlow&fontSize=60&fontColor=ffffff&animation=fadeIn" width="100%"/>
+<a href="https://khetflow.com">
+  <img src="docs/animations/khetflow-hero.gif" alt="KhetFlow — Rescued, Graded, Affordable, Bankable Imperfect Produce" width="100%" />
+</a>
 
 ## *The AI-Driven B2B Operating System for Imperfect Produce*
 
