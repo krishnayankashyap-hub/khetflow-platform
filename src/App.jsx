@@ -471,31 +471,31 @@ export default function KhetFlowFullPortfolio() {
         </section>
 
         {/* --- THE PRODUCE: WHAT IMPERFECT LOOKS LIKE --- */}
-        <section id="the-produce" className="py-8 sm:py-14 md:py-24 px-3.5 sm:px-6 bg-[#EEF5E6] border-y border-[#E0EAD4] text-left">
+        <section id="the-produce" className="py-5 sm:py-14 md:py-24 px-2.5 sm:px-6 bg-[#EEF5E6] border-y border-[#E0EAD4] text-left">
           <div className="max-w-7xl mx-auto">
-            <div className="max-w-2xl mb-5 sm:mb-8 md:mb-12">
-              <p className="text-[10px] md:text-xs font-extrabold tracking-[0.14em] uppercase text-[#17513B] mb-1.5 md:mb-3">
+            <div className="max-w-2xl mb-3.5 sm:mb-8 md:mb-12">
+              <p className="text-[9px] md:text-xs font-extrabold tracking-[0.14em] uppercase text-[#17513B] mb-1 md:mb-3">
                 The Produce
               </p>
-              <h2 className="text-[26px] sm:text-4xl md:text-[52px] font-black tracking-[-0.025em] text-[#18221D] leading-[1.15] mb-2.5 md:mb-5 max-w-[540px]">
+              <h2 className="text-[22px] sm:text-4xl md:text-[52px] font-black tracking-[-0.025em] text-[#18221D] leading-[1.15] mb-1.5 md:mb-5 max-w-[540px]">
                 This is what{' '}
-                <span className="inline-block bg-[#CFEAB1] text-[#154834] px-2 md:px-2.5 py-0.5 rounded-md md:rounded-lg leading-tight">
+                <span className="inline-block bg-[#CFEAB1] text-[#154834] px-1.5 md:px-2.5 py-0.5 rounded-md md:rounded-lg leading-tight">
                   imperfect
                 </span>{' '}
                 looks like.
               </h2>
-              <p className="text-xs sm:text-sm md:text-[16px] text-[#4C5851] font-medium leading-[1.55] md:leading-[1.65] max-w-[600px]">
+              <p className="text-[11px] sm:text-sm md:text-[16px] text-[#4C5851] font-medium leading-[1.45] md:leading-[1.65] max-w-[600px]">
                 Around 30% of a farmer&apos;s harvest goes unsold on appearance alone &mdash; too small, misshapen, rain-marked, scarred. The food is unaffected. Only the grading standard says otherwise, and once it is chopped, pur&eacute;ed or fried, nobody can tell the difference.
               </p>
             </div>
 
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-5 lg:gap-6">
+            <div className="grid grid-cols-4 gap-1.5 sm:gap-4 lg:gap-6">
               {imperfectProduceCards.map((item) => (
                 <article
                   key={item.title}
-                  className="group bg-white rounded-xl md:rounded-2xl border border-[#DCE6D3] shadow-[0_2px_12px_rgba(20,50,30,0.04)] hover:shadow-[0_12px_28px_rgba(20,50,30,0.09)] hover:-translate-y-1 transition-all duration-300 overflow-hidden flex flex-col"
+                  className="group bg-white rounded-lg sm:rounded-xl md:rounded-2xl border border-[#DCE6D3] shadow-[0_2px_12px_rgba(20,50,30,0.04)] hover:shadow-[0_12px_28px_rgba(20,50,30,0.09)] hover:-translate-y-1 transition-all duration-300 overflow-hidden flex flex-col"
                 >
-                  <div className="aspect-[4/3] w-full overflow-hidden bg-[#E5ECD9]">
+                  <div className="aspect-square sm:aspect-[4/3] w-full overflow-hidden bg-[#E5ECD9]">
                     <img
                       src={item.img}
                       alt={item.alt}
@@ -503,11 +503,11 @@ export default function KhetFlowFullPortfolio() {
                       className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                     />
                   </div>
-                  <div className="p-2.5 sm:p-4 md:p-6 flex-1 bg-white">
-                    <h3 className="text-[10px] md:text-[11px] font-black tracking-[0.05em] md:tracking-[0.07em] uppercase text-[#17513B] leading-tight mb-1 md:mb-2">
+                  <div className="p-1.5 sm:p-4 md:p-6 flex-1 bg-white">
+                    <h3 className="text-[7.5px] sm:text-[10px] md:text-[11px] font-black tracking-[0.02em] md:tracking-[0.07em] uppercase text-[#17513B] leading-[1.2] mb-0.5 md:mb-2">
                       {item.title}
                     </h3>
-                    <p className="text-[11px] sm:text-[13px] leading-[1.45] md:leading-[1.6] text-[#526058] font-medium">
+                    <p className="text-[7.5px] sm:text-[12px] md:text-[13px] leading-[1.3] sm:leading-[1.5] md:leading-[1.6] text-[#526058] font-medium">
                       {item.desc}
                     </p>
                   </div>
