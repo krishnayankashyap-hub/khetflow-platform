@@ -204,6 +204,30 @@ export async function geocodeLocation(locationInput, regionHint = 'Assam, India'
   return fallback;
 }
 
+// Like geocodeLocation, but returns null when the place is unknown instead of guessing the city centre.
+export async function geocodeStrict(locationInput, headers = {}) {
+  if (isValidCoords(locationInput)) return normalizeCoords(locationInput);
+  const text = String(locationInput || '').trim();
+  if (text.length < 3) return null;
+  const known = matchFromList(text, KNOWN_LOCALITIES);
+  if (known) return known;
+  const key = `strict:${text.toLowerCase()}`;
+  if (memGeoCache.has(key)) return [...memGeoCache.get(key)];
+  try {
+    const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=in&q=${encodeURIComponent(text)}`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(5000), headers: { Accept: 'application/json', ...headers } });
+    const found = res.ok ? (await res.json())[0] : null;
+    if (found) {
+      const coords = [Number(Number(found.lat).toFixed(5)), Number(Number(found.lon).toFixed(5))];
+      memGeoCache.set(key, coords);
+      return coords;
+    }
+  } catch {
+    // The map service did not answer: fall through to the city list
+  }
+  return matchFromList(text, CITY_FALLBACKS);
+}
+
 export function haversineKm(pointA, pointB) {
   const [lat1, lon1] = pointA;
   const [lat2, lon2] = pointB;
@@ -311,6 +335,12 @@ export function calculateDeliveryFee(distanceKm, weightKg = 10) {
   const distanceCharge = km * 9.5;
   const weightSurcharge = Math.max(0, kg - 10) * 1.25;
   return Math.max(45, Math.round(baseFare + distanceCharge + weightSurcharge));
+}
+
+// Fee when a truck is already driving this way and has space: only the detour and handling are charged.
+export function calculatePooledFee(directKm, detourKm, weightKg) {
+  const pooled = Math.round(30 + Math.max(0, Number(detourKm) || 0) * 9.5 + Math.max(1, Number(directKm) || 1) * 2.5 + Math.max(0, (Number(weightKg) || 0) - 10) * 0.6);
+  return Math.min(calculateDeliveryFee(directKm, weightKg), Math.max(40, pooled));
 }
 
 export function calculateRiderPayout(deliveryFee) {

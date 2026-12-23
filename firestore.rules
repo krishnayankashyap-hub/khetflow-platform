@@ -1,0 +1,85 @@
+rules_version = '2';
+// Orders, payments, stock after ordering, scores and payouts are written only by the server functions.
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function signedIn() { return request.auth != null; }
+    function isMe(uid) { return signedIn() && request.auth.uid == uid; }
+    function isAdmin() { return signedIn() && exists(/databases/$(db)/documents/admins/$(request.auth.uid)); }
+    function isRider() { return signedIn() && exists(/databases/$(db)/documents/riders/$(request.auth.uid)); }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    function shortText(d, key, max) { return !(key in d) || (d[key] is string && d[key].size() <= max); }
+
+    function cleanProfile(d) {
+      return !d.keys().hasAny(['verified', 'suspended', 'cashDue', 'stats'])
+        && shortText(d, 'phone', 15) && shortText(d, 'location', 200) && shortText(d, 'address', 300)
+        && shortText(d, 'farmerName', 80) && shortText(d, 'farmName', 80) && shortText(d, 'businessName', 100)
+        && shortText(d, 'riderName', 80) && shortText(d, 'ownerName', 80) && shortText(d, 'email', 120);
+    }
+
+    match /admins/{uid} { allow read: if isMe(uid) || isAdmin(); }
+
+    match /farmers/{uid} {
+      allow read: if isMe(uid) || isAdmin();
+      allow create: if isMe(uid) && cleanProfile(request.resource.data)
+        && request.resource.data.get('totalEarnings', 0) == 0 && request.resource.data.get('khetScore', 300) == 300;
+      allow update: if isMe(uid)
+        && changed().hasOnly(['farmerName', 'farmName', 'phone', 'farmerPhone', 'location', 'hasTransport', 'vehicleType', 'vehiclePlate', 'upiId']);
+    }
+    match /businesses/{uid} {
+      allow read: if isMe(uid) || isAdmin();
+      allow create: if isMe(uid) && cleanProfile(request.resource.data);
+      allow update: if isMe(uid) && changed().hasOnly(['businessName', 'ownerName', 'phone', 'businessPhone', 'address', 'gstin']);
+    }
+    match /riders/{uid} {
+      allow read: if isMe(uid) || isAdmin();
+      allow create: if isMe(uid) && cleanProfile(request.resource.data)
+        && request.resource.data.get('totalEarnings', 0) == 0 && request.resource.data.get('totalDeliveries', 0) == 0;
+      allow update: if isMe(uid) && changed().hasOnly(['riderName', 'phone', 'vehicleType', 'vehicleNumber', 'isOnline', 'upiId']);
+    }
+
+    match /listings/{id} {
+      function farmer() { return get(/databases/$(db)/documents/farmers/$(request.auth.uid)).data; }
+      function priceOk(p) { return p is number && p > 0 && p <= 5000; }
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.farmerId == request.auth.uid
+        && farmer().get('suspended', false) != true
+        && request.resource.data.status == 'active'
+        && request.resource.data.quantity is number && request.resource.data.quantity > 0 && request.resource.data.quantity <= 50000
+        && request.resource.data.initialQuantity == request.resource.data.quantity
+        && priceOk(request.resource.data.price)
+        && request.resource.data.grade in ['B', 'C']
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 60
+        && shortText(request.resource.data, 'description', 600)
+        && !request.resource.data.keys().hasAny(['hiddenByAdmin']);
+      // Stock itself cannot be edited here: orders and restocking go through the server.
+      allow update: if signedIn() && resource.data.farmerId == request.auth.uid
+        && changed().hasOnly(['price', 'originalPrice', 'description', 'image', 'status', 'updatedAt', 'isFlashSale', 'flashSaleDiscount', 'flashSaleEndTime'])
+        && priceOk(request.resource.data.price)
+        && shortText(request.resource.data, 'description', 600)
+        && (request.resource.data.status == resource.data.status
+          || request.resource.data.status == 'removed'
+          || (request.resource.data.status == 'paused' && resource.data.status == 'active')
+          || (request.resource.data.status == 'active' && resource.data.status == 'paused' && resource.data.quantity > 0 && resource.data.get('hiddenByAdmin', false) != true));
+      allow delete: if false;
+    }
+
+    match /orders/{id} {
+      function party(o) { return o.get('farmerId', '') == request.auth.uid || o.get('businessId', '') == request.auth.uid || o.get('riderId', '') == request.auth.uid; }
+      allow read: if signedIn() && (party(resource.data) || isAdmin() || (resource.data.get('dispatch', '') == 'open' && isRider()));
+      match /codes/{who} { allow read: if who in ['farmer', 'business'] && signedIn() && resource.data.uid == request.auth.uid; }
+      match /evidence/{kind} {
+        allow read: if signedIn() && (isAdmin() || party(get(/databases/$(db)/documents/orders/$(id)).data));
+      }
+    }
+
+    match /runs/{id} { allow read: if signedIn() && (resource.data.riderId == request.auth.uid || isAdmin()); }
+    match /payouts/{id} { allow read: if signedIn() && (resource.data.farmerId == request.auth.uid || resource.data.riderId == request.auth.uid || isAdmin()); }
+    match /complaints/{id} { allow read: if signedIn() && (resource.data.uid == request.auth.uid || isAdmin()); }
+    match /audit_log/{id} { allow read: if isAdmin(); }
+    match /checkouts/{id} { allow read: if isAdmin(); }
+    match /transport_pools/{id} { allow read: if isAdmin(); }
+    match /issues/{id} { allow read: if isAdmin(); }
+    match /{path=**} { allow read, write: if false; }
+  }
+}

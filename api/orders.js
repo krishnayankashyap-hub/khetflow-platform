@@ -1,0 +1,95 @@
+import { mandiPerKg, getMandi } from './_lib/mandi.js';
+import { placeOrders, quote, stepOrder, sweepExpired } from './_lib/orders.js';
+import { db, endpoint, event, photo, requireRole, text, Timestamp, UserError } from './_lib/server.js';
+import { normalizeOrder, ORDER_STATUS } from '../shared/orderRules.js';
+import crypto from 'node:crypto';
+
+const sweepQuietly = () => sweepExpired().catch((err) => console.error('sweep failed', err.message));
+
+const step = (role, action, prepare = () => ({})) => async (user, body) => {
+  const actor = await requireRole(user, role);
+  const result = await stepOrder(actor, body.orderId, action, prepare(body));
+  await sweepQuietly();
+  return result;
+};
+
+const pickupData = (b) => ({
+  code: text(b.code, 8), checklist: b.checklist && typeof b.checklist === 'object' ? b.checklist : {}, notes: text(b.notes, 500),
+  photos: (Array.isArray(b.photos) ? b.photos : []).slice(0, 4).map((p) => photo(p)).filter(Boolean)
+});
+const deliverData = (b) => ({ code: text(b.code, 8), collected: b.collected === true, mode: b.mode, photo: photo(b.photo) });
+const reason = (b) => ({ reason: text(b.reason, 200) });
+
+export default endpoint({
+  quote: async (user, body) => {
+    await requireRole(user, 'business');
+    await sweepQuietly();
+    return quote(body);
+  },
+  place: async (user, body) => placeOrders(await requireRole(user, 'business'), body),
+  cancel: step('business', 'cancel', reason),
+  confirm_receipt: step('business', 'confirm_receipt', (b) => ({ rating: b.rating })),
+  farmer_accept: step('farmer', 'farmer_accept'),
+  farmer_reject: step('farmer', 'farmer_reject', reason),
+  mark_ready: step('farmer', 'mark_ready', (b) => ({ selfDelivery: b.selfDelivery === true })),
+  farmer_pickup: step('farmer', 'pickup', pickupData),
+  farmer_deliver: step('farmer', 'deliver', deliverData),
+  rider_accept: step('rider', 'rider_accept'),
+  rider_release: step('rider', 'rider_release', reason),
+  pickup: step('rider', 'pickup', pickupData),
+  deliver: step('rider', 'deliver', deliverData),
+
+  // Called when a countdown reaches zero on someone's screen.
+  sweep: async () => ({ expired: await sweepExpired() }),
+
+  // Adds more stock to a listing the farmer already has.
+  restock: async (user, body) => {
+    const actor = await requireRole(user, 'farmer');
+    const kg = Math.round(Number(body.kg) * 10) / 10;
+    if (!(kg > 0) || kg > 50_000) throw new UserError('Please enter a valid weight in kg.');
+    const ref = db().collection('listings').doc(text(body.listingId, 60) || '-');
+    await db().runTransaction(async (tx) => {
+      const l = (await tx.get(ref)).data();
+      if (l?.farmerId !== actor.uid) throw new UserError('Listing not found.', 404);
+      const left = Math.max(0, Number(l.quantity) || 0) + kg;
+      tx.update(ref, { quantity: left, initialQuantity: Math.max(left, Number(l.initialQuantity) || 0), status: 'active', updatedAt: Timestamp.now() });
+    });
+    return {};
+  },
+
+  // Handing goods from one rider to another: the first rider reads out a code, the second types it.
+  offer_transfer: async (user, body) => {
+    const actor = await requireRole(user, 'rider');
+    const ref = db().collection('orders').doc(text(body.orderId, 60) || '-');
+    const order = normalizeOrder((await ref.get()).data());
+    if (order?.riderId !== actor.uid || order.status !== ORDER_STATUS.PICKED_UP) throw new UserError('Only goods you are carrying can be handed over.', 409);
+    const code = String(crypto.randomInt(100000, 1000000));
+    await ref.collection('codes').doc('transfer').set({ code, uid: actor.uid, until: Timestamp.fromMillis(Date.now() + 15 * 60_000), tries: 0 });
+    return { code };
+  },
+  accept_transfer: async (user, body) => {
+    const actor = await requireRole(user, 'rider');
+    const shortCode = text(body.orderCode, 60).replace('#', '');
+    const picked = await db().collection('orders').where('status', '==', ORDER_STATUS.PICKED_UP).limit(200).get();
+    const found = picked.docs.find((d) => shortCode.length >= 6 && d.id.toLowerCase().startsWith(shortCode.toLowerCase()));
+    if (!found) throw new UserError('No order on the road matches this number.', 404);
+    const codeRef = found.ref.collection('codes').doc('transfer');
+    const ok = await db().runTransaction(async (tx) => {
+      const [order, saved] = [(await tx.get(found.ref)).data(), (await tx.get(codeRef)).data()];
+      if (!saved || saved.until.toMillis() < Date.now() || saved.tries >= 5 || saved.uid !== order.riderId) return false;
+      if (saved.code !== text(body.code, 8)) { tx.update(codeRef, { tries: saved.tries + 1 }); return false; }
+      const run = order.runId ? await tx.get(db().collection('runs').doc(order.runId)) : null;
+      if (run?.exists) tx.update(run.ref, { loads: run.data().loads.filter((l) => l.orderId !== found.id), orderIds: run.data().orderIds.filter((i) => i !== found.id) });
+      tx.update(found.ref, { riderId: actor.uid, riderName: actor.name, riderPhone: actor.profile.phone || '', runId: '', updatedAt: Timestamp.now(), events: [...(order.events || []), event('transfer', { role: 'rider', name: actor.name })] });
+      tx.delete(codeRef);
+      return true;
+    });
+    if (!ok) throw new UserError('Wrong or expired handover code.', 400, 'code');
+    return { orderId: found.id };
+  },
+
+  price_check: async (user, body) => {
+    const mandi = await getMandi(text(body.place, 80));
+    return { perKg: mandiPerKg(mandi, text(body.crop, 60)), source: mandi.source, syncedAt: mandi.syncedAt };
+  }
+});
