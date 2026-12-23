@@ -8,7 +8,7 @@ const MODEL = 'qwen/qwen3.8-27b';
 const FIREBASE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID || 'khetflow-38a6e';
 const CERTS_URL = 'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
 const MAX_IMAGE_CHARS = 3_000_000;
-const HEAP_SAMPLE_SIZE = 15;
+const HEAP_SAMPLE_SIZE = 12;
 // The free Groq plan allows 1,000 output tokens a minute, and this reserve counts against it.
 const MAX_OUTPUT_TOKENS = 600;
 const MAX_WAIT_SECONDS = 15;
@@ -39,7 +39,7 @@ If there is no fruit or vegetable, return {"items":[]}.`;
 
 export const PROMPTS = {
   items: `Detect and grade every individual piece of fruit or vegetable in this photo.\n\n${RUBRIC}`,
-  heap: `This is a photo of a pile of produce. Choose the ${HEAP_SAMPLE_SIZE} pieces that are easiest to see, from all parts of the pile, both good and bad ones, then detect and grade each of them. If fewer are visible, grade those. Never return more than ${HEAP_SAMPLE_SIZE}.\n\n${RUBRIC}`
+  heap: `This is a photo of a pile of produce. Choose the ${HEAP_SAMPLE_SIZE} pieces that are easiest to see, from all parts of the pile, both good and bad ones, then detect and grade each of them. If fewer are visible, grade those. Never return more than ${HEAP_SAMPLE_SIZE}.\n\n${RUBRIC}\nWrite the JSON minified on one line, with no line breaks, no indentation and no code fence.`
 };
 
 let certCache = { certs: null, expires: 0 };
@@ -171,7 +171,7 @@ export default async function handler(req, res) {
 
     const choice = data.choices?.[0];
     const items = readReply(choice?.message?.content, scanMode === 'heap' ? HEAP_SAMPLE_SIZE : 60);
-    return res.status(200).json({ mode: scanMode, model: MODEL, items });
+    return res.status(200).json({ mode: scanMode, model: MODEL, items, cutOff: choice?.finish_reason === 'length' });
   } catch (err) {
     console.error('Grade request failed', err?.message);
     return res.status(502).json({ code: 'ai', error: 'The AI scanner could not read this photo.' });

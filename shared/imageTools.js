@@ -10,7 +10,12 @@ function loadImage(src) {
   });
 }
 
-export function sourceToJpeg(source, width, height, { maxSide = 1024, quality = 0.82, maxChars = Infinity } = {}) {
+// With square: true, only the middle square of the picture is kept.
+export function sourceToJpeg(source, fullWidth, fullHeight, { maxSide = 1024, quality = 0.82, maxChars = Infinity, square = false } = {}) {
+  const width = square ? Math.min(fullWidth, fullHeight) : fullWidth;
+  const height = square ? width : fullHeight;
+  const left = (fullWidth - width) / 2;
+  const top = (fullHeight - height) / 2;
   let side = maxSide;
   let q = quality;
   let result = '';
@@ -19,7 +24,7 @@ export function sourceToJpeg(source, width, height, { maxSide = 1024, quality = 
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(width * scale));
     canvas.height = Math.max(1, Math.round(height * scale));
-    canvas.getContext('2d').drawImage(source, 0, 0, canvas.width, canvas.height);
+    canvas.getContext('2d').drawImage(source, left, top, width, height, 0, 0, canvas.width, canvas.height);
     result = canvas.toDataURL('image/jpeg', q);
     if (result.length <= maxChars) return result;
     if (q > 0.5) q -= 0.12;

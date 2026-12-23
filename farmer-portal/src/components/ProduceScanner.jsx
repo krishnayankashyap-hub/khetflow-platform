@@ -12,16 +12,18 @@ const LISTING_PHOTO = { maxSide: 800, quality: 0.75, maxChars: 130_000 };
 const GRADE_STYLE = {
   B: { dot: 'bg-emerald-500', box: 'border-emerald-400', text: 'text-emerald-700', label: 'Grade B', use: 'chopping' },
   C: { dot: 'bg-amber-500', box: 'border-amber-400', text: 'text-amber-700', label: 'Grade C', use: 'puree / gravy' },
-  R: { dot: 'bg-rose-600', box: 'border-rose-500', text: 'text-rose-700', label: 'Reject', use: 'do not sell' }
+  R: { dot: 'bg-rose-600', box: 'border-rose-500', text: 'text-rose-700', label: 'Reject', use: 'do not sell' },
+  X: { dot: 'bg-slate-500', box: 'border-slate-300 border-dashed opacity-60', text: 'text-slate-600', label: 'Removed', use: '' }
 };
 const SCAN_MODES = [
   { value: 'items', label: 'Few items', icon: Camera },
   { value: 'heap', label: 'Big heap', icon: Layers }
 ];
-const NEXT_GRADE = { B: 'C', C: 'R', R: 'B' };
+// X marks a box the farmer removed because it is not a piece of produce.
+const NEXT_GRADE = { B: 'C', C: 'R', R: 'X', X: 'B' };
 
 const HEAP_TIPS = [
-  'Photo 1: the top of the heap, from about 1 metre away.',
+  'Photo 1: the top of the heap, from about 1 metre away. Fill the square with produce.',
   'Photo 2: one side of the heap, near the bottom.',
   'Photo 3: dig or turn the heap, then photograph the inside.',
   'Photo 4: another side of the heap.',
@@ -112,7 +114,7 @@ export default function ProduceScanner({ onClose, onComplete, onManual, getUnitW
     };
   }, [reviewing, stopCamera]);
 
-  const allItems = photos.flatMap((p) => p.items);
+  const allItems = photos.flatMap((p) => p.items).filter((it) => it.grade !== 'X');
   const counted = countGrades(allItems);
   const crops = Object.keys(counted);
   const countOf = (crop, grade) => Math.max(0, counted[crop][grade] + (countEdits[crop]?.[grade] || 0));
@@ -130,13 +132,13 @@ export default function ProduceScanner({ onClose, onComplete, onManual, getUnitW
     setError('');
     setFailedPhoto(null);
     try {
-      const items = await gradePhoto(image, mode);
+      const { items, cutOff } = await gradePhoto(image, mode);
       if (closedRef.current) return;
       if (items.length === 0) {
         setError('No fruit or vegetable found. Move closer, use good light and try again.');
         return;
       }
-      setPhotos((prev) => (mode === 'heap' ? [...prev, { image, items }] : [{ image, items }]));
+      setPhotos((prev) => (mode === 'heap' ? [...prev, { image, items }] : [{ image, items, cutOff }]));
       setCountEdits({});
       setSkippedCrops({});
       setReviewing(true);
@@ -152,7 +154,7 @@ export default function ProduceScanner({ onClose, onComplete, onManual, getUnitW
   const takePhoto = () => {
     if (busy || !videoRef.current) return;
     try {
-      scan(captureVisibleFrame(videoRef.current, SCAN_PHOTO));
+      scan(captureVisibleFrame(videoRef.current, { ...SCAN_PHOTO, square: mode === 'heap' }));
     } catch (err) {
       setError(err.message);
     }
@@ -163,7 +165,7 @@ export default function ProduceScanner({ onClose, onComplete, onManual, getUnitW
     e.target.value = '';
     if (!file || busy) return;
     try {
-      await scan(await compressImageFile(file, SCAN_PHOTO));
+      await scan(await compressImageFile(file, { ...SCAN_PHOTO, square: mode === 'heap' }));
     } catch (err) {
       setError(err.message);
     }
@@ -259,7 +261,7 @@ export default function ProduceScanner({ onClose, onComplete, onManual, getUnitW
         <div className="bg-white rounded-t-3xl p-4 md:p-6 shadow-2xl shrink-0 max-h-[54vh] overflow-y-auto">
           <div className="flex justify-between items-center gap-2 mb-3 pb-2 border-b border-slate-100">
             <h3 className="text-base md:text-lg font-black text-slate-900">Check the grades</h3>
-            <span className="text-[11px] font-bold text-slate-500 text-right">Tap a box to change B → C → Reject</span>
+            <span className="text-[11px] font-bold text-slate-500 text-right">Tap a box: B → C → Reject → X (remove)</span>
           </div>
 
           <div className="space-y-2.5 mb-4">
@@ -267,6 +269,12 @@ export default function ProduceScanner({ onClose, onComplete, onManual, getUnitW
             {rejected > 0 && (
               <div className="bg-rose-50 border border-rose-200 text-rose-800 px-3 py-2 rounded-xl text-xs font-bold flex items-start gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0" /> {rejected} piece(s) look rotten or unsafe. Remove them. They will not be listed.
+              </div>
+            )}
+
+            {photos[0]?.cutOff && (
+              <div className="bg-amber-50 border border-amber-200 text-amber-800 px-3 py-2 rounded-xl text-xs font-bold flex items-start gap-2">
+                <Info className="w-4 h-4 shrink-0" /> Too many pieces for one photo, so some are not counted. Use Big heap, or scan fewer at a time.
               </div>
             )}
 
@@ -342,9 +350,12 @@ export default function ProduceScanner({ onClose, onComplete, onManual, getUnitW
 
   return (
     <div className="fixed inset-0 z-[150] flex flex-col bg-black">
-      <div className="relative flex-1 min-h-0 overflow-hidden">
+      <div className="relative flex-1 min-h-0 overflow-hidden" style={{ containerType: 'size' }}>
         <video ref={videoRef} autoPlay playsInline muted className="absolute inset-0 w-full h-full object-cover" />
         <input ref={fileInputRef} type="file" accept="image/*" onChange={uploadPhoto} className="hidden" />
+        {mode === 'heap' && (
+          <div aria-hidden="true" className="absolute inset-0 m-auto border-2 border-dashed border-emerald-300 pointer-events-none shadow-[0_0_0_9999px_rgba(0,0,0,0.45)]" style={{ width: 'min(100cqw, 100cqh)', height: 'min(100cqw, 100cqh)' }} />
+        )}
 
         <div className="absolute top-0 inset-x-0 z-30 p-4 flex justify-between items-center gap-2 bg-gradient-to-b from-black/80 to-transparent">
           <div className="flex bg-black/60 rounded-full p-1 border border-white/20" role="group" aria-label="What are you scanning?">
