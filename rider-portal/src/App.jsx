@@ -19,6 +19,7 @@ import MilkRun from './components/MilkRun.jsx';
 import { loadLeafletAssets, OSM_ATTRIBUTION, OSM_TILE_URL } from './lib/leaflet';
 import { fitsVehicle, riderPay } from './lib/riderPay';
 import { tx } from './lib/text';
+import ProfileDialog from '../../shared/ui/ProfileDialog.jsx';
 
 const riderToastListeners = new Set();
 const notifyRider = (message, type = 'success') => {
@@ -1658,6 +1659,7 @@ function Dashboard() {
   const [pickup, setPickup] = useState(null);
   const [delivery, setDelivery] = useState(null);
   const [showTransfer, setShowTransfer] = useState(false);
+  const [showProfile, setShowProfile] = useState(false);
   const [trackingOrder, setTrackingOrder] = useState(null);
   const [orderLogisticsMap, setOrderLogisticsMap] = useState({});
 
@@ -1796,6 +1798,11 @@ function Dashboard() {
       {delivery && <DeliverForm order={delivery} lang={lang} notify={notifyRider} onClose={() => setDelivery(null)} onDone={() => { setDelivery(null); if (filter !== 'pooling') setFilter('delivered'); notifyRider('Delivered. You are paid when the kitchen confirms.'); }} />}
       {showTransfer && <TransferForm carrying={orders.filter(inTab.picked)} notify={notifyRider} onClose={() => setShowTransfer(false)} onDone={() => { setShowTransfer(false); setFilter('picked'); notifyRider('The goods are now with you.'); }} />}
       {showReportModal && <ReportIssueModal user={user} orders={orders} onClose={() => setShowReportModal(false)} />}
+      {showProfile && (
+        <ProfileDialog title={t('full_name')} profile={riderData} onClose={() => setShowProfile(false)}
+          fields={[['riderName', t('full_name')], ['phone', t('phone')], ['vehicleType', t('vehicle_type'), '', ['bike', 'scooter', 'auto', 'tempo', 'van', 'car', 'truck', 'bus']], ['vehicleNumber', t('plate_no')], ['upiId', 'UPI ID', 'KhetFlow sends your payments here']]}
+          onSave={(p) => updateDoc(doc(db, 'riders', user.uid), { ...p, vehicleNumber: p.vehicleNumber.toUpperCase() })} />
+      )}
       {showEarningsModal && <EarningsModal orders={orders} onClose={() => setShowEarningsModal(false)} />}
       {!pickup && !delivery && <JobBell jobs={ringJobs} run={currentRun} ready={jobsReady && Boolean(riderData)} lang={lang} notify={notifyRider} onTaken={(o) => { notifyRider(`Job taken. Go to ${o.farmName}.`); setFilter(currentRun ? 'pooling' : 'accepted'); }} />}
 
@@ -1846,6 +1853,7 @@ function Dashboard() {
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
             <SoundButton lang={lang} />
+            <button onClick={() => setShowProfile(true)} className="btn-secondary" style={{ padding: '0.5rem 0.7rem' }} title="Profile" aria-label="Profile"><User size={17} color="#475569" /></button>
             <button onClick={() => setShowReportModal(true)} className="btn-secondary" style={{ padding: '0.5rem 0.7rem' }} title={t('report_issue')}>
               <AlertCircle size={17} color="#64748B" />
             </button>

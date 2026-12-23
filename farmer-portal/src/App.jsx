@@ -22,6 +22,7 @@ import TrucksPanel from './components/TrucksPanel.jsx';
 import { KHETSCORE_START, LOAN_SCORE, INSURANCE_SCORE } from './lib/khetScore';
 import { suggestedPrice } from './lib/price';
 import { tx } from './lib/text';
+import ProfileDialog from '../../shared/ui/ProfileDialog.jsx';
 import { callApi, fetchMandi, toMs } from '../../shared/api.js';
 import { cropInfo as getCropIntel, cropKey, TICKER_CROPS } from '../../shared/cropData.js';
 import { estimateOrderLogistics } from '../../shared/geoRouting.js';
@@ -1670,6 +1671,7 @@ function Dashboard() {
   const [mandi, setMandi] = useState(null);
   const [reportOrder, setReportOrder] = useState('');
   const [editing, setEditing] = useState(null);
+  const [showProfile, setShowProfile] = useState(false);
   
   const [uploading, setUploading] = useState(false);
   const [isAutoFilled, setIsAutoFilled] = useState(false);
@@ -1941,6 +1943,11 @@ function Dashboard() {
       )}
 
       <OrderBell orders={orders} lang={lang} notify={showNotice} />
+      {showProfile && (
+        <ProfileDialog title={farmerData?.farmName || t('farmName')} profile={farmerData} onClose={() => setShowProfile(false)}
+          fields={[['farmerName', t('yourName')], ['farmName', t('farmName')], ['phone', t('phone')], ['location', t('location'), 'Include the area and city, for example: Azara, Guwahati'], ['upiId', 'UPI ID', 'KhetFlow sends your payments here']]}
+          onSave={(p) => updateDoc(doc(db, 'farmers', user.uid), { ...p, farmerPhone: p.phone })} />
+      )}
 
       {showTrackingList && (
         <TrackingListModal
@@ -1961,7 +1968,7 @@ function Dashboard() {
           <div className="flex flex-col md:flex-row justify-between items-center py-1.5 md:py-0 md:h-16 gap-1.5 md:gap-4">
             
             <div className="w-full md:w-auto flex justify-between items-center shrink-0">
-              <div className="flex items-center gap-2 shrink-0">
+              <button type="button" onClick={() => setShowProfile(true)} title="Edit profile" className="flex items-center gap-2 shrink-0 text-left rounded-xl hover:bg-slate-50">
                 <div className="w-8 h-8 md:w-10 md:h-10 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center justify-center text-emerald-600">
                   <Leaf className="w-4 h-4 md:w-5 md:h-5" />
                 </div>
@@ -1971,7 +1978,7 @@ function Dashboard() {
                   </h1>
                   <p className="text-[9px] md:text-[11px] text-slate-500 font-bold leading-none">{t('farmerDash')}</p>
                 </div>
-              </div>
+              </button>
 
               <div className="flex md:hidden items-center gap-1.5 shrink-0">
                 <SoundButton lang={lang} compact />
@@ -2464,7 +2471,7 @@ function Dashboard() {
                         {listing.image && (listing.image.startsWith('data:') || listing.image.startsWith('http') || listing.image.startsWith('/')) ? (
                           <img src={listing.image} alt={listing.name} className="w-full h-full object-cover" />
                         ) : (
-                          <div className="w-full h-full flex items-center justify-center text-3xl bg-white">🌾</div>
+                          <div className="w-full h-full flex items-center justify-center text-4xl bg-white">{getCropIcon(listing.name)}</div>
                         )}
                         <div className="absolute bottom-1.5 left-1.5 md:bottom-2.5 md:left-2.5 bg-slate-900/90 text-white px-2 py-0.5 md:px-3 md:py-1 rounded-md md:rounded-lg text-[10px] md:text-xs font-extrabold">
                           ₹{listing.price} <span className="text-slate-300 text-[8px] md:text-[10px] font-normal">/kg</span>

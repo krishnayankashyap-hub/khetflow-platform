@@ -13,6 +13,9 @@
         ],
         "rider": [
           "rider-portal-yourproject"
+        ],
+        "admin": [
+          "khetflow-admin"
         ]
       }
     }

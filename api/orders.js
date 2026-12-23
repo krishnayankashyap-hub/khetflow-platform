@@ -1,6 +1,6 @@
 import { mandiPerKg, getMandi } from './_lib/mandi.js';
 import { placeOrders, quote, stepOrder, sweepExpired } from './_lib/orders.js';
-import { db, endpoint, event, photo, requireRole, text, Timestamp, UserError } from './_lib/server.js';
+import { db, endpoint, event, photo, requireRole, spendDailyAllowance, text, Timestamp, UserError } from './_lib/server.js';
 import { normalizeOrder, ORDER_STATUS } from '../shared/orderRules.js';
 import crypto from 'node:crypto';
 
@@ -26,7 +26,12 @@ export default endpoint({
     await sweepQuietly();
     return quote(body);
   },
-  place: async (user, body) => placeOrders(await requireRole(user, 'business'), body),
+  place: async (user, body) => {
+    const actor = await requireRole(user, 'business');
+    // Stops one account from locking up everyone's stock with fake orders.
+    await spendDailyAllowance(user.uid, 'orders', 60);
+    return placeOrders(actor, body);
+  },
   cancel: step('business', 'cancel', reason),
   confirm_receipt: step('business', 'confirm_receipt', (b) => ({ rating: b.rating })),
   farmer_accept: step('farmer', 'farmer_accept'),
@@ -50,7 +55,8 @@ export default endpoint({
     const ref = db().collection('listings').doc(text(body.listingId, 60) || '-');
     await db().runTransaction(async (tx) => {
       const l = (await tx.get(ref)).data();
-      if (l?.farmerId !== actor.uid) throw new UserError('Listing not found.', 404);
+      if (l?.farmerId !== actor.uid || l.status === 'removed') throw new UserError('Listing not found.', 404);
+      if (l.hiddenByAdmin) throw new UserError('KhetFlow has hidden this listing. Please contact support.', 403);
       const left = Math.max(0, Number(l.quantity) || 0) + kg;
       tx.update(ref, { quantity: left, initialQuantity: Math.max(left, Number(l.initialQuantity) || 0), status: 'active', updatedAt: Timestamp.now() });
     });

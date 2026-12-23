@@ -18,7 +18,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: 'npm'
 
       - name: Install Monorepo Dependencies
@@ -27,6 +27,19 @@ jobs:
           cd farmer-portal && (npm ci || npm install) && cd ..
           cd business-portal && (npm ci || npm install) && cd ..
           cd rider-portal && (npm ci || npm install) && cd ..
+          cd admin-portal && (npm ci || npm install) && cd ..
 
       - name: Build All Portals
         run: npm run build:all
+
+      - name: Check Code
+        run: npm run lint
+
+      - name: Set up Java for the Firestore emulator
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Test Orders, Payments and Database Rules
+        run: npx --yes firebase-tools@14 emulators:exec --only firestore,auth --project demo-khetflow "npm test"

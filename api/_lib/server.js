@@ -118,7 +118,7 @@ export async function spendDailyAllowance(uid, kind, limit) {
   const ref = db().collection('usage').doc(`${uid}_${kind}_${new Date().toISOString().slice(0, 10)}`);
   await db().runTransaction(async (tx) => {
     const used = (await tx.get(ref)).data()?.count || 0;
-    if (used >= limit) throw new UserError('You have reached today\'s limit for this. Please type it instead.', 429, 'limit');
+    if (used >= limit) throw new UserError('You have reached today\'s limit for this. Please try again tomorrow or contact support.', 429, 'limit');
     tx.set(ref, { count: used + 1, uid, kind, at: Timestamp.now() });
   });
 }

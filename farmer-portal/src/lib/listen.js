@@ -93,7 +93,8 @@ export function speak(text, lang, signal) {
     const limit = setTimeout(resolve, 3000 + text.length * 110);
     const done = () => { clearTimeout(limit); resolve(); };
     u.onend = done;
-    u.onerror = done;
+    // If the phone cannot speak, there is still time to read the text.
+    u.onerror = () => { clearTimeout(limit); setTimeout(resolve, Math.min(3500, 900 + text.length * 35)); };
     signal?.addEventListener('abort', () => { synth.cancel(); done(); }, { once: true });
     synth.speak(u);
   });

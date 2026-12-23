@@ -79,6 +79,9 @@ This rejected produce doesn't just mean lost vegetables. It directly causes:
 ### 💻 [2. View the KhetFlow Portals Code](https://github.com/krishnayankashyap-hub/khetflow-platform/tree/portals)
 *(Business Portal, Farmer Portal, and Rider Portal)*
 
+### 🚀 [3. Setup, keys and release steps](docs/GO-LIVE.md)
+*(Farmer, business, rider and admin portals with server-checked orders and payments)*
+
 ---
 
 <br/>

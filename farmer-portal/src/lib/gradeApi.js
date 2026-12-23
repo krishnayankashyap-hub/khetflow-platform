@@ -2,7 +2,7 @@ import { auth } from '../firebase/config';
 import { padToSquare } from '../../../shared/imageTools.js';
 import { cleanItems } from '../../../shared/boxMath.js';
 
-const API_BASE = import.meta.env.VITE_API_BASE || 'https://khetflow.com';
+import { API_BASE } from '../../../shared/api.js';
 
 export async function gradePhoto(photo, mode) {
   const { image, width, height } = await padToSquare(photo);

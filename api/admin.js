@@ -4,7 +4,7 @@ import { normalizeOrder, PAYMENT_STATE, SCHEMA_VERSION } from '../shared/orderRu
 import { getMandi } from './_lib/mandi.js';
 import { paymentsReady, paymentsTestMode, stepOrder, sweepExpired } from './_lib/orders.js';
 import { razorpay } from './_lib/payments.js';
-import { db, endpoint, number, PROFILE_COLLECTION, requireRole, text, Timestamp, UserError } from './_lib/server.js';
+import { db, endpoint, FieldValue, number, PROFILE_COLLECTION, requireRole, text, Timestamp, UserError } from './_lib/server.js';
 
 const log = (admin, action, target, details = {}) => db().collection('audit_log').add({ adminId: admin.uid, adminName: admin.name, action, target, details, at: Timestamp.now() });
 
@@ -166,8 +166,9 @@ export default endpoint({
     (await db().collection('listings').get()).forEach((d) => {
       const l = d.data();
       const status = Number(l.quantity) > 0 ? (['paused', 'removed'].includes(l.status) ? l.status : 'active') : 'sold_out';
-      if (l.status === status) return;
-      writer.update(d.ref, { status, quantity: Math.max(0, Number(l.quantity) || 0) });
+      if (l.status === status && !l.farmerPhone) return;
+      // The old app stored phone numbers where every signed-in person could read them.
+      writer.update(d.ref, { status, quantity: Math.max(0, Number(l.quantity) || 0), farmerPhone: FieldValue.delete() });
       listings += 1;
     });
     await writer.close();

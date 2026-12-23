@@ -207,11 +207,11 @@ export default function KhetFlowFullPortfolio() {
       title: 'Farmer Portal',
       hindi: 'किसान पोर्टल (B2B Marketplace)',
       role: 'Agri Producers',
-      desc: 'Sell surplus Grade B & C produce that mandis reject. Access transparent live prices, eliminate middleman cuts, and earn extra income while building KhetScore for bank loans.',
+      desc: 'Sell surplus Grade B & C produce that mandis reject. Access transparent live prices, eliminate middleman cuts, and earn extra income while building your KhetScore sales record.',
       hindiDesc: 'Grade B & C फसल के लिए लाइव मंडी भाव जानें, अतिरिक्त आय कमाएं और बैंक लोन हेतु KhetScore बनाएं।',
       features: [
         'Extra Income from Grade B & C Produce',
-        'Real-Time Agmarknet Price Discovery',
+        'Agmarknet mandi price comparison',
         'Build KhetScore for Low-Interest Loans'
       ],
       url: 'https://farmer-portal-yourproject.web.app/',
@@ -239,12 +239,12 @@ export default function KhetFlowFullPortfolio() {
       title: 'Logistics Portal',
       hindi: 'लॉजिस्टिक्स पोर्टल (Fleet & Fleet Owners)',
       role: 'Smart Fleet',
-      desc: 'Join India\'s dedicated agricultural transit network. AI load pooling eliminates empty return trips, cuts diesel costs by up to 35%, and guarantees daily direct-to-bank settlements.',
+      desc: 'Tell us your route and free space. Milk Run shows the farm loads on your way, so fewer trips run empty and each trip earns more.',
       hindiDesc: 'एग्री लॉजिस्टिक्स नेटवर्क से जुड़ें। स्मार्ट लोड पूलिंग से खाली फेरे खत्म करें, 35% डीज़ल खर्च बचाएं और रोज़ाना पक्का बैंक भुगतान पाएं।',
       features: [
         'Dynamic Load & Route Optimization',
         'Transparent Price Discovery & Load Rates',
-        'Zero Empty Returns & Guaranteed Daily Payouts'
+        'Milk Run loads that fit your free space'
       ],
       url: 'https://rider-portal-yourproject.web.app/',
       accent: 'blue',

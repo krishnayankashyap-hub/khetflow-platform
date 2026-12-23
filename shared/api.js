@@ -1,5 +1,5 @@
 // Calls the KhetFlow server functions as the signed-in person.
-const API_BASE = import.meta.env.VITE_API_BASE || (import.meta.env.DEV ? 'http://localhost:5190' : 'https://khetflow.com');
+export const API_BASE = import.meta.env.VITE_API_BASE || (import.meta.env.DEV ? 'http://localhost:5190' : 'https://khetflow.com');
 
 export class ApiError extends Error {
   constructor(message, code, data) {

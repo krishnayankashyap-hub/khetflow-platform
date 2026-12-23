@@ -145,7 +145,8 @@ export default function FarmerVoiceAssistant({ lang, setLang, actions, info }) {
       {(active || reply) && (
         <div role="status" aria-live="polite" className="pointer-events-auto bg-slate-900 text-white rounded-2xl px-4 py-3 shadow-xl max-w-lg min-w-0">
           {heard && <p className="text-sm font-medium text-slate-300">“{heard}”</p>}
-          <p className="text-base font-bold leading-snug">{phase === 'listening' ? tx(lang, 'listening') : phase === 'thinking' ? tx(lang, 'thinking') : reply}</p>
+          {reply && <p className="text-base font-bold leading-snug">{reply}</p>}
+          {['listening', 'thinking'].includes(phase) && <p className="text-sm font-bold text-emerald-300">{tx(lang, phase)}</p>}
           {phase === 'listening' && <div className="flex items-end gap-1 h-5 mt-1.5" aria-hidden="true">{[0.5, 0.8, 1, 0.7, 0.9, 0.6].map((k, i) => <span key={i} className="w-1.5 rounded-full bg-emerald-400 transition-all duration-75" style={{ height: `${Math.max(14, level * k * 100)}%` }} />)}</div>}
         </div>
       )}
