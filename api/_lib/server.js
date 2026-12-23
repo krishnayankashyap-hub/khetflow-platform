@@ -114,6 +114,9 @@ export function photo(value, max = 160_000) {
 
 export const event = (type, by, extra = {}) => ({ type, at: Timestamp.now(), role: by.role, byName: by.name || '', ...extra });
 
+// Every admin action is written to the activity log.
+export const log = (admin, action, target, details = {}) => db().collection('audit_log').add({ adminId: admin.uid, adminName: admin.name, action, target, details, at: Timestamp.now() });
+
 // Limits heavy use of shared free services per person per day.
 export async function spendDailyAllowance(uid, kind, limit) {
   const ref = db().collection('usage').doc(`${uid}_${kind}_${new Date().toISOString().slice(0, 10)}`);

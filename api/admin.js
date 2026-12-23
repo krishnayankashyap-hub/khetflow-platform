@@ -5,9 +5,8 @@ import { cleanData, deleteItem } from './_lib/cleanup.js';
 import { getMandi } from './_lib/mandi.js';
 import { paymentsReady, paymentsTestMode, stepOrder, sweepExpired } from './_lib/orders.js';
 import { razorpay } from './_lib/payments.js';
-import { db, endpoint, FieldValue, number, PROFILE_COLLECTION, requireRole, text, Timestamp, UserError } from './_lib/server.js';
+import { db, endpoint, FieldValue, log, number, PROFILE_COLLECTION, requireRole, text, Timestamp, UserError } from './_lib/server.js';
 
-const log = (admin, action, target, details = {}) => db().collection('audit_log').add({ adminId: admin.uid, adminName: admin.name, action, target, details, at: Timestamp.now() });
 
 const admin = (action, fn) => async (user, body) => {
   const who = await requireRole(user, 'admin');

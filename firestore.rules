@@ -82,6 +82,8 @@ service cloud.firestore {
     match /issues/{id} { allow read: if isAdmin(); }
     match /transfers/{id} { allow read: if isAdmin(); }
     match /verifications/{id} { allow read: if isAdmin(); }
+    match /grader/{id} { allow read: if isAdmin(); }
+    match /grader_lessons/{id} { allow read: if isAdmin(); }
     match /{path=**} { allow read, write: if false; }
   }
 }

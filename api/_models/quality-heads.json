@@ -1,0 +1,19 @@
+{
+ "heads": [
+  "general",
+  "apple",
+  "banana",
+  "lime",
+  "tomato",
+  "potato"
+ ],
+ "widths": [
+  3392,
+  768
+ ],
+ "layers": [
+  "/blocks/blocks.4/blocks.4.0/bn1/act/Relu_output_0",
+  "/flatten/Flatten_output_0",
+  "/blocks/blocks.2/blocks.2.5/Add_output_0"
+ ]
+}

@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertCircle, Aperture, Camera, Check, CheckCircle2, Info, Layers, Plus, Ruler, ScanLine, UploadCloud, X } from 'lucide-react';
-import { gradePhoto } from '../lib/gradeApi';
+import { AlertCircle, Aperture, Camera, Check, CheckCircle2, Eye, Info, Layers, Plus, Ruler, ScanLine, UploadCloud, X } from 'lucide-react';
+import { cropInfo } from '../../../shared/cropData.js';
+import { gradeOnePiece, gradePhoto, knownCrops, PIECE_BOX } from '../lib/gradeApi';
 import { captureVisibleFrame, compressImageFile, shrinkDataUrl } from '../../../shared/imageTools.js';
 import { countGrades, splitHeap } from '../../../shared/heapMath.js';
 import { nextSample, ZONE_PLAN, ZONES } from '../../../shared/heapScan.js';
 import HeapMeasure from './HeapMeasure.jsx';
 
 const MAX_HEAP_PHOTOS = ZONE_PLAN.length;
-const SCAN_PHOTO = { maxSide: 1024, quality: 0.85, maxChars: 2_000_000 };
+const SCAN_PHOTO = { maxSide: 1600, quality: 0.86, maxChars: 2_800_000 };
 const LISTING_PHOTO = { maxSide: 800, quality: 0.75, maxChars: 130_000 };
 
 const GRADE_STYLE = {
@@ -20,6 +21,7 @@ const SCAN_MODES = [
   { value: 'items', label: 'Few items', icon: Camera },
   { value: 'heap', label: 'Big heap', icon: Layers }
 ];
+const cropLabel = (key) => cropInfo(key).crop.replace(/^./, (c) => c.toUpperCase());
 // X marks a box the farmer removed because it is not a piece of produce.
 const NEXT_GRADE = { B: 'C', C: 'R', R: 'X', X: 'B' };
 
@@ -42,11 +44,12 @@ function PhotoWithGrades({ photo, onToggle }) {
             type="button"
             onClick={() => onToggle(idx)}
             title={`${item.crop_name}, ${style.label}: ${item.defect_tag || 'no defect seen'}`}
-            aria-label={`${item.crop_name}, ${style.label}. Tap to change grade.`}
-            className={`absolute border-2 rounded-lg flex items-center justify-center ${style.box}`}
+            aria-label={`${item.crop_name}, ${style.label}. ${item.trust === 'look' ? 'Please look closely. ' : ''}Tap to change grade.`}
+            className={`absolute border-2 rounded-lg flex items-center justify-center ${style.box} ${item.trust === 'look' ? 'ring-4 ring-sky-400' : ''}`}
             style={{ left: `${x1 / 10}%`, top: `${y1 / 10}%`, width: `${(x2 - x1) / 10}%`, height: `${(y2 - y1) / 10}%`, zIndex: 100 - Math.round(((x2 - x1) * (y2 - y1)) / 10000) }}
           >
             <span className={`w-5 h-5 rounded-full border-2 border-white text-[9px] font-black text-white flex items-center justify-center shadow-lg ${style.dot}`}>{item.grade}</span>
+            {item.trust === 'look' && <span className="absolute -top-2 -right-2 w-5 h-5 rounded-full bg-sky-600 text-white flex items-center justify-center shadow"><Eye className="w-3 h-3" /></span>}
           </button>
         );
       })}
@@ -80,6 +83,9 @@ export default function ProduceScanner({ onClose, onComplete, onManual, getUnitW
   const [countEdits, setCountEdits] = useState({});
   const [skippedCrops, setSkippedCrops] = useState({});
   const [heapKg, setHeapKg] = useState('');
+  const [learned, setLearned] = useState([]);
+  // Set when the farmer checks single pieces with only the KhetFlow grader.
+  const [soloCrop, setSoloCrop] = useState('');
   const [measured, setMeasured] = useState(null);
   const [measuring, setMeasuring] = useState(false);
 
@@ -90,6 +96,7 @@ export default function ProduceScanner({ onClose, onComplete, onManual, getUnitW
 
   useEffect(() => {
     closedRef.current = false;
+    knownCrops().then((list) => { if (!closedRef.current) setLearned(list); });
     return () => { closedRef.current = true; };
   }, []);
 
@@ -130,11 +137,24 @@ export default function ProduceScanner({ onClose, onComplete, onManual, getUnitW
   const zone = ZONE_PLAN[photos.length] && photos.length < 3 ? ZONE_PLAN[photos.length] : sample.zone;
   const heapRows = mode === 'heap' ? splitHeap(allItems, totalHeapKg) : [];
 
+  const square = mode === 'heap' || Boolean(soloCrop);
+  const part = soloCrop ? (PIECE_BOX[2] - PIECE_BOX[0]) / 1000 : 1;
+  const guide = `calc(min(100cqw, 100cqh) * ${part})`;
+  const toLook = allItems.filter((it) => it.trust === 'look').length;
+  const agreed = allItems.filter((it) => it.trust === 'double').length;
+
   const scan = async (image) => {
     setBusy(true);
     setError('');
     setFailedPhoto(null);
     try {
+      if (soloCrop) {
+        const piece = await gradeOnePiece(image, cropLabel(soloCrop));
+        if (closedRef.current) return;
+        setPhotos((prev) => [...prev, { image, items: [piece] }]);
+        setReviewing(true);
+        return;
+      }
       const { items, cutOff } = await gradePhoto(image, mode);
       if (closedRef.current) return;
       if (items.length === 0) {
@@ -157,7 +177,7 @@ export default function ProduceScanner({ onClose, onComplete, onManual, getUnitW
   const takePhoto = () => {
     if (busy || !videoRef.current) return;
     try {
-      scan(captureVisibleFrame(videoRef.current, { ...SCAN_PHOTO, square: mode === 'heap' }));
+      scan(captureVisibleFrame(videoRef.current, { ...SCAN_PHOTO, square }));
     } catch (err) {
       setError(err.message);
     }
@@ -168,15 +188,16 @@ export default function ProduceScanner({ onClose, onComplete, onManual, getUnitW
     e.target.value = '';
     if (!file || busy) return;
     try {
-      await scan(await compressImageFile(file, { ...SCAN_PHOTO, square: mode === 'heap' }));
+      await scan(await compressImageFile(file, { ...SCAN_PHOTO, square }));
     } catch (err) {
       setError(err.message);
     }
   };
 
   const changeMode = (next) => {
-    if (busy || next === mode) return;
+    if (busy || (next === mode && !soloCrop)) return;
     setMode(next);
+    setSoloCrop('');
     setPhotos([]);
     setError('');
     setFailedPhoto(null);
@@ -194,7 +215,7 @@ export default function ProduceScanner({ onClose, onComplete, onManual, getUnitW
   const toggleGrade = (photoIdx, itemIdx) => {
     setPhotos((prev) => prev.map((p, i) => (i !== photoIdx ? p : {
       ...p,
-      items: p.items.map((it, j) => (j !== itemIdx ? it : { ...it, grade: NEXT_GRADE[it.grade], defect_tag: 'Set by farmer' }))
+      items: p.items.map((it, j) => (j !== itemIdx ? it : { ...it, grade: NEXT_GRADE[it.grade], defect_tag: 'Set by farmer', trust: 'farmer' }))
     })));
   };
 
@@ -246,7 +267,7 @@ export default function ProduceScanner({ onClose, onComplete, onManual, getUnitW
 
   if (reviewing) {
     const rejected = allItems.filter((it) => it.grade === 'R').length;
-    const moreHeapPhotos = mode === 'heap' && photos.length < MAX_HEAP_PHOTOS;
+    const morePhotos = soloCrop ? photos.length < 30 : mode === 'heap' && photos.length < MAX_HEAP_PHOTOS;
     return (
       <div className="fixed inset-0 z-[150] bg-slate-950 flex flex-col">
         <div className="px-4 py-3 flex justify-between items-center bg-slate-900 text-white border-b border-white/10 shrink-0">
@@ -278,6 +299,20 @@ export default function ProduceScanner({ onClose, onComplete, onManual, getUnitW
               <div className="bg-rose-50 border border-rose-200 text-rose-800 px-3 py-2 rounded-xl text-xs font-bold flex items-start gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0" /> {rejected} piece(s) look rotten or unsafe. Remove them. They will not be listed.
               </div>
+            )}
+
+            {toLook > 0 && (
+              <div className="bg-sky-50 border border-sky-200 text-sky-900 px-3 py-2 rounded-xl text-xs font-bold flex items-start gap-2">
+                <Eye className="w-4 h-4 shrink-0" /> <span>Look closely at {toLook} piece(s) with a blue ring. {soloCrop ? 'The grader is not sure.' : 'The two checks did not agree, so the lower grade is used.'} Tap to set the right grade.</span>
+              </div>
+            )}
+            {soloCrop && allItems.some((it) => it.grade === 'C') && (
+              <div className="bg-amber-50 border border-amber-200 text-amber-800 px-3 py-2 rounded-xl text-xs font-bold flex items-start gap-2">
+                <Info className="w-4 h-4 shrink-0" /> Damaged pieces are marked C. If a piece is rotten, mouldy or leaking, tap it to set Reject.
+              </div>
+            )}
+            {agreed > 0 && (
+              <p className="text-xs font-bold text-emerald-700 flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4 shrink-0" /> {agreed} of {allItems.length} pieces: both checks agree</p>
             )}
 
             {photos[0]?.cutOff && (
@@ -341,7 +376,7 @@ export default function ProduceScanner({ onClose, onComplete, onManual, getUnitW
 
           <div className="flex gap-2.5">
             <button type="button" onClick={restart} className="px-4 py-3 bg-slate-100 text-slate-700 font-black rounded-xl text-sm">Retake</button>
-            {moreHeapPhotos && (
+            {morePhotos && (
               <button type="button" onClick={() => { setError(''); setReviewing(false); }} className="px-4 py-3 bg-slate-900 text-white font-black rounded-xl text-sm flex items-center gap-1.5"><Plus className="w-4 h-4" /> Photo</button>
             )}
             <button type="button" onClick={confirm} className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-black py-3 rounded-xl flex items-center justify-center gap-2 text-sm">
@@ -358,8 +393,8 @@ export default function ProduceScanner({ onClose, onComplete, onManual, getUnitW
       <div className="relative flex-1 min-h-0 overflow-hidden" style={{ containerType: 'size' }}>
         <video ref={videoRef} autoPlay playsInline muted className="absolute inset-0 w-full h-full object-cover" />
         <input ref={fileInputRef} type="file" accept="image/*" onChange={uploadPhoto} className="hidden" />
-        {mode === 'heap' && (
-          <div aria-hidden="true" className="absolute inset-0 m-auto border-2 border-dashed border-emerald-300 pointer-events-none shadow-[0_0_0_9999px_rgba(0,0,0,0.45)]" style={{ width: 'min(100cqw, 100cqh)', height: 'min(100cqw, 100cqh)' }} />
+        {square && (
+          <div aria-hidden="true" className="absolute inset-0 m-auto border-2 border-dashed border-emerald-300 pointer-events-none shadow-[0_0_0_9999px_rgba(0,0,0,0.45)]" style={{ width: guide, height: guide }} />
         )}
 
         <div className="absolute top-0 inset-x-0 z-30 p-4 flex justify-between items-center gap-2 bg-gradient-to-b from-black/80 to-transparent">
@@ -393,14 +428,22 @@ export default function ProduceScanner({ onClose, onComplete, onManual, getUnitW
       <div className="bg-white p-4 text-center space-y-2 shrink-0">
         {errorBox}
         {error && (
-          <div className="flex justify-center gap-2">
+          <div className="flex justify-center flex-wrap gap-2">
+            {!soloCrop && mode === 'items' && learned.length > 0 && <button type="button" onClick={() => { setSoloCrop(learned[0]); setError(''); setFailedPhoto(null); setPhotos([]); }} className="px-4 py-2 rounded-xl bg-sky-700 text-white text-xs font-black">Use KhetFlow grader</button>}
             {failedPhoto && <button type="button" disabled={busy} onClick={() => scan(failedPhoto)} className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-black">Try again</button>}
             <button type="button" onClick={onManual} className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-black">Add by hand</button>
           </div>
         )}
-        <h3 className="text-slate-900 font-black text-base">{mode === 'heap' ? `Heap photo ${photos.length + 1}: ${ZONES[zone].label}` : 'Scan your produce'}</h3>
+        {soloCrop && (
+          <label className="block text-xs font-bold text-slate-700 max-w-sm mx-auto text-left">Crop
+            <select value={soloCrop} disabled={photos.length > 0} onChange={(e) => setSoloCrop(e.target.value)} className="mt-1 w-full border border-slate-300 rounded-xl px-3 py-2 text-base font-black text-slate-900 bg-white">
+              {learned.map((key) => <option key={key} value={key}>{cropLabel(key)}</option>)}
+            </select>
+          </label>
+        )}
+        <h3 className="text-slate-900 font-black text-base">{soloCrop ? `KhetFlow grader: piece ${photos.length + 1}` : mode === 'heap' ? `Heap photo ${photos.length + 1}: ${ZONES[zone].label}` : 'Scan your produce'}</h3>
         <p className="text-slate-500 font-medium text-xs max-w-sm mx-auto">
-          {mode === 'heap' ? ZONE_TIPS[zone] : 'Spread pieces apart on a plain surface, in good light. For a pile, choose Big heap.'}
+          {soloCrop ? 'Put one piece on a plain surface and fill the small square with it.' : mode === 'heap' ? ZONE_TIPS[zone] : 'Spread pieces apart on a plain surface, in good light. For a pile, choose Big heap.'}
         </p>
       </div>
     </div>
