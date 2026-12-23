@@ -28,7 +28,7 @@ function FarmBlock({ farm, lines, setKg, pooled, setPooled }) {
     <section className="card pad stack">
       <div className="row between wrap"><div><h2>{farm.farmName}</h2><p className="small muted">{farm.farmAddress} · {farm.distanceKm} km by road{farm.distanceIsEstimate ? ' (estimate)' : ''}</p></div><span className="muted num">{farm.kg} kg</span></div>
       {lines.map((l) => (
-        <div key={l.id} className="row wrap between">
+        <div key={l.id} className="row wrap between cart-line">
           <div className="grow"><h3>{l.listing.name} <span className="badge">Grade {l.listing.grade}</span></h3><p className="small muted num">{rupees(l.listing.price)}/kg · {l.listing.quantity} kg available</p></div>
           <Quantity line={l} setKg={setKg} />
           <span className="strong num" style={{ minWidth: 82, textAlign: 'right' }}>{rupees(l.kg * l.listing.price)}</span>

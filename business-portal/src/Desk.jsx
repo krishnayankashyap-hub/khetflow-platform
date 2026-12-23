@@ -22,6 +22,7 @@ function readCart(uid) {
 export default function Desk({ user }) {
   const [page, setPage] = useState('market');
   const [profile, setProfile] = useState(undefined);
+  const [waited, setWaited] = useState(false);
   const [listings, setListings] = useState(null);
   const [orders, setOrders] = useState(null);
   const [complaints, setComplaints] = useState([]);
@@ -44,6 +45,9 @@ export default function Desk({ user }) {
     return () => stops.forEach((stop) => stop());
   }, [user.uid]);
 
+  // Right after sign-up the profile is still being saved, so a missing profile is only reported after a while.
+  useEffect(() => { const id = setTimeout(() => setWaited(true), 6000); return () => clearTimeout(id); }, []);
+
   const place = profile?.address;
   useEffect(() => { if (place !== undefined) fetchMandi(place).then(setMandi).catch(() => {}); }, [place]);
   useEffect(() => { try { localStorage.setItem(`kf_cart_${user.uid}`, JSON.stringify(cart)); } catch { /* private mode */ } }, [cart, user.uid]);
@@ -56,7 +60,7 @@ export default function Desk({ user }) {
     return next;
   });
 
-  if (profile === undefined || !listings || !orders) return <Loading />;
+  if (profile === undefined || (profile === null && !waited) || !listings || !orders) return <Loading />;
   if (!profile) return <div className="center"><div className="card pad stack"><h2>This login is not a business account</h2><p>Please log in with a business account, or create one.</p><button className="btn" onClick={() => signOut(auth)}>Log out</button></div></div>;
 
   const active = orders.filter(isActiveOrder);
