@@ -1,6 +1,7 @@
 // Admin actions. Every one is checked against the admins list and written to the audit log.
 import process from 'node:process';
 import { normalizeOrder, PAYMENT_STATE, SCHEMA_VERSION } from '../shared/orderRules.js';
+import { cleanData, deleteItem } from './_lib/cleanup.js';
 import { getMandi } from './_lib/mandi.js';
 import { paymentsReady, paymentsTestMode, stepOrder, sweepExpired } from './_lib/orders.js';
 import { razorpay } from './_lib/payments.js';
@@ -150,6 +151,17 @@ export default endpoint({
       await db().collection('orders').doc(data.orderId).update({ complaintOpen: others.docs.some((d) => d.data().status !== 'resolved') });
     }
     return { target: ref.id, details: { status, message: message.slice(0, 120) } };
+  }),
+
+  // Permanent. The log keeps who deleted what, when and why.
+  delete_item: admin('delete_item', async (who, b) => {
+    const reason = needReason(b);
+    await deleteItem(b.kind, b.id, b.role);
+    return { target: String(b.id), details: { kind: String(b.kind), reason, name: text(b.name, 80) } };
+  }),
+  clean_data: admin('clean_data', async (who, b) => {
+    const counts = await cleanData(b.choices, b.confirm);
+    return { details: counts, result: { counts } };
   }),
 
   // One-time upgrade of orders and listings saved by the old app. Safe to run again.

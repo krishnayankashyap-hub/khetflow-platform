@@ -3,6 +3,7 @@ import { doc, getDoc } from 'firebase/firestore';
 import { rupees, whenText } from '../../shared/api.js';
 import { isActiveOrder, isStuck, orderCode, ORDER_STATUS as S, paymentLabel } from '../../shared/orderRules.js';
 import { Dialog, Empty, Field, StatusBadge, Timeline, useAction } from '../../shared/ui/kit.jsx';
+import DeleteButton from './DeleteButton.jsx';
 import { db } from './firebase/config';
 
 const ACTIONS = {
@@ -31,7 +32,7 @@ function Detail({ order: o, act, onClose, open, complaints }) {
         <dl className="kv"><dt>Produce</dt><dd>{o.items.map((i) => `${i.name} ${i.grade}: ${i.kg} kg × ${rupees(i.pricePerKg)}`).join(', ')}</dd><dt>Total</dt><dd>{rupees(o.produceValue)} + {rupees(o.deliveryFee)} delivery = {rupees(o.totalAmount)}</dd>{o.pooled && <><dt>Milk Run</dt><dd>Shared truck price (normal {rupees(o.soloFee)})</dd></>}<dt>Farmer</dt><dd>{o.farmName} {o.farmerPhone && <a href={`tel:${o.farmerPhone}`}>{o.farmerPhone}</a>}<br /><span className="muted">{o.farmAddress}</span></dd><dt>Kitchen</dt><dd>{o.businessName} {o.businessPhone && <a href={`tel:${o.businessPhone}`}>{o.businessPhone}</a>}<br /><span className="muted">{o.deliveryAddress}</span></dd><dt>Rider</dt><dd>{o.riderName || 'Not assigned'} {o.riderPhone && <a href={`tel:${o.riderPhone}`}>{o.riderPhone}</a>}</dd><dt>Distance</dt><dd>{o.distanceKm} km</dd>{o.rating && <><dt>Rating</dt><dd>{o.rating} of 5</dd></>}</dl>
       </div>
       {evidence.map((e) => <div key={e.k}><p className="small strong">{e.k === 'pickup' ? 'Photos at pickup' : 'Photo at delivery'} <span className="muted">{whenText(e.at)}</span></p><div className="photos">{e.photos.map((p, i) => <img key={i} src={p} alt={`${e.k} ${i + 1}`} />)}</div>{e.notes && <p className="small">{e.notes}</p>}</div>)}
-      <div className="row wrap">{Object.entries(ACTIONS).filter(([, x]) => x.from.includes(o.status)).map(([id, x]) => <button key={id} className={`btn small line ${x.bad ? 'bad' : ''}`} onClick={() => { setAction(id); setReason(''); }}>{x.label}</button>)}</div>
+      <div className="row wrap">{Object.entries(ACTIONS).filter(([, x]) => x.from.includes(o.status)).map(([id, x]) => <button key={id} className={`btn small line ${x.bad ? 'bad' : ''}`} onClick={() => { setAction(id); setReason(''); }}>{x.label}</button>)}{!isActiveOrder(o) && <DeleteButton act={act} kind="order" id={o.id} name={`order #${orderCode(o.id)}`} note="Its photos and payout record are deleted too. Earnings and scores already counted stay the same." onDone={onClose} />}</div>
       {a && <form className="note warn stack" onSubmit={(e) => { e.preventDefault(); run(async () => { await act(action, { orderId: o.id, reason }); setAction(''); }, `${a.label}: done.`); }}><p>{a.text}</p>{!a.noReason && <Field label="Reason (saved in the log)"><input className="input" required minLength={5} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>}<div className="row"><button className={`btn small ${a.bad ? 'bad' : ''}`} disabled={busy}>{a.label}</button><button type="button" className="btn small line" onClick={() => setAction('')}>Go back</button></div></form>}
     </Dialog>
   );

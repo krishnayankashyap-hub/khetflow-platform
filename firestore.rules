@@ -80,6 +80,8 @@ service cloud.firestore {
     match /checkouts/{id} { allow read: if isAdmin(); }
     match /transport_pools/{id} { allow read: if isAdmin(); }
     match /issues/{id} { allow read: if isAdmin(); }
+    match /transfers/{id} { allow read: if isAdmin(); }
+    match /verifications/{id} { allow read: if isAdmin(); }
     match /{path=**} { allow read, write: if false; }
   }
 }

@@ -32,6 +32,7 @@ function app() {
 }
 
 export const db = () => getFirestore(app());
+export const authAdmin = () => getAuth(app());
 
 export function applyCors(req, res) {
   const origin = req.headers.origin;
