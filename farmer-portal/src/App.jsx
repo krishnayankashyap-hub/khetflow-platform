@@ -1,7 +1,7 @@
 import { BrowserRouter, Routes, Route, useNavigate, Navigate } from 'react-router-dom';
 import { useState, useEffect, useRef, useMemo, useCallback, createContext, useContext } from 'react';
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged, signOut } from 'firebase/auth';
-import { doc, setDoc, getDoc, collection, getDocs, addDoc, deleteDoc, updateDoc, query, where, serverTimestamp, onSnapshot, orderBy, increment } from 'firebase/firestore';
+import { doc, setDoc, collection, addDoc, updateDoc, query, where, serverTimestamp, onSnapshot } from 'firebase/firestore';
 import { auth, db } from './firebase/config';
 import QRCode from 'react-qr-code';
 import { 
@@ -14,8 +14,19 @@ import {
 } from 'lucide-react';
 import FarmerVoiceAssistant from './components/FarmerVoiceAssistant.jsx';
 import ProduceScanner from './components/ProduceScanner.jsx';
-import { KHETSCORE_START, LOAN_SCORE, INSURANCE_SCORE, calculateKhetScore } from './lib/khetScore';
-import { estimateOrderLogistics, geocodeLocation } from '../../shared/geoRouting.js';
+import OrderBell, { SoundButton } from './components/OrderBell.jsx';
+import OrdersPanel from './components/OrdersPanel.jsx';
+import PriceReview from './components/PriceReview.jsx';
+import SupportPanel from './components/SupportPanel.jsx';
+import TrucksPanel from './components/TrucksPanel.jsx';
+import { KHETSCORE_START, LOAN_SCORE, INSURANCE_SCORE } from './lib/khetScore';
+import { suggestedPrice } from './lib/price';
+import { tx } from './lib/text';
+import { callApi, fetchMandi, toMs } from '../../shared/api.js';
+import { cropInfo as getCropIntel, cropKey, TICKER_CROPS } from '../../shared/cropData.js';
+import { estimateOrderLogistics } from '../../shared/geoRouting.js';
+import { mandiBadge } from '../../shared/mandiBadge.js';
+import { farmerEarning, isActiveOrder, isListingLive, listingBadge, normalizeOrder, ORDER_STATUS, statusLabel } from '../../shared/orderRules.js';
 
 // ==================== 0. LANGUAGE SYSTEM ====================
 
@@ -569,9 +580,9 @@ const BOT_TRANSLATIONS = {
     answers: {
       sell: "To sell: Go to 'My Produce', click + 'Add', upload a photo or use AI Scan to set your Grade B/C price and publish.",
       score: "KhetScore is your digital credit profile starting at 300. Each completed delivery adds +25 pts, ₹1,000 earned adds +5 pts, and each unique crop adds +10 pts (up to 900).",
-      loan: "Once your KhetScore reaches 650+, you unlock Loan Eligibility inside the Khet Score tab for partner bank micro-loans.",
+      loan: "Loans are planned but not open yet, because no bank partner is connected. A KhetScore of 650 or more will help when they start.",
       payment: "Payouts (90% net after 10% platform logistics fee) settle to Earned balance as soon as delivery is confirmed in the Earnings tab.",
-      support: "For urgent issues, reach our farmer helpline at 1800-KHET-FLOW (1800-543-8356) between 8 AM and 8 PM.",
+      support: "Open the 'Support' tab and choose 'Report a problem'. KhetFlow replies there.",
       scan: "Click 'AI Scan' on the dashboard and take or upload a photo. It marks each piece Grade B, Grade C or Reject. For a large pile, choose 'Big heap' and take 3 to 5 photos.",
       default: "Please pick one of the quick options below or contact our farmer helpline."
     }
@@ -591,9 +602,9 @@ const BOT_TRANSLATIONS = {
     answers: {
       sell: "'मेरी उपज' टैब में '+ Add' दबाएं या AI स्कैन से ग्रेड B/C फसल की कीमत तय करके लिस्टिंग डालें।",
       score: "खेत स्कोर आपकी डिजिटल क्रेडिट साख है (शुरुआत 300 से)। हर सफल QR डिलीवरी पर +25, हर ₹1,000 कमाई पर +5 और हर नई फसल पर +10 अंक जुड़ते हैं।",
-      loan: "650+ खेत स्कोर होने पर 'खेत स्कोर' टैब में माइक्रो-लोन पात्रता खुल जाती है।",
+      loan: "लोन की सुविधा अभी शुरू नहीं हुई है, क्योंकि कोई बैंक अभी जुड़ा नहीं है। शुरू होने पर 650 या ज़्यादा खेत स्कोर काम आएगा।",
       payment: "डिलीवरी की पुष्टि होते ही 90% राशि आपके 'कमाई' खाते में जुड़ जाती है।",
-      support: "सुबह 8 से रात 8 बजे तक किसान हेल्पलाइन 1800-543-8356 पर कॉल करें।",
+      support: "'सहायता' टैब खोलकर अपनी समस्या लिखें। खेतफ्लो वहीं जवाब देगा।",
       scan: "डैशबोर्ड पर 'AI Scan' दबाकर फसल की फोटो लें, ग्रेड B और C अपने आप अलग हो जाएंगे।",
       default: "नीचे दिए गए विकल्प चुनें या हेल्पलाइन से संपर्क करें।"
     }
@@ -613,9 +624,9 @@ const BOT_TRANSLATIONS = {
     answers: {
       sell: "'মোৰ শস্য' টেবত '+ Add' বা AI স্কেন ব্যৱহাৰ কৰি গ্ৰেড B/C সামগ্ৰী প্ৰকাশ কৰক।",
       score: "খেত স্কোৰ ৩০০ৰ পৰা আৰম্ভ হয়। প্ৰতিটো সফল ডেলিভাৰীত +২৫ পইণ্ট, ₹১,০০০ উপাৰ্জনত +৫ পইণ্ট যোগ হয়।",
-      loan: "৬৫০+ স্কোৰ হ’লেই খেত স্কোৰ টেবত ঋণৰ সুবিধা মুকলি হয়।",
+      loan: "ঋণৰ সুবিধা এতিয়াও আৰম্ভ হোৱা নাই, কাৰণ কোনো বেংক সংযুক্ত হোৱা নাই। আৰম্ভ হ'লে ৬৫০ বা অধিক খেত স্কোৰে সহায় কৰিব।",
       payment: "ডেলিভাৰী নিশ্চিত হ’লেই 'উপাৰ্জন' টেবত ধন জমা দেখা পাব।",
-      support: "সহায়ৰ বাবে পুৱা ৮-ৰ পৰা নিশা ৮ বজালৈ 1800-543-8356 নম্বৰত ফোন কৰক।",
+      support: "'সহায়' টেব খুলি আপোনাৰ সমস্যা লিখক। খেতফ্ল'ই তাতেই উত্তৰ দিব।",
       scan: "'AI Scan' বুটাম টিপি ফটো লওক, গ্ৰেড B আৰু C স্বয়ংক্ৰিয়ভাৱে পৃথক হ’ব।",
       default: "তলৰ যিকোনো এটা বিকল্প বাছনি কৰক।"
     }
@@ -635,9 +646,9 @@ const BOT_TRANSLATIONS = {
     answers: {
       sell: "'ਮੇਰੀ ਉਪਜ' ਵਿੱਚ '+ Add' ਦਬਾਓ ਜਾਂ AI ਸਕੈਨ ਨਾਲ ਗ੍ਰੇਡ B/C ਫਸਲ ਲਿਸਟ ਕਰੋ।",
       score: "ਖੇਤ ਸਕੋਰ 300 ਤੋਂ ਸ਼ੁਰੂ ਹੁੰਦਾ ਹੈ। ਹਰ ਸਫਲ ਡਿਲੀਵਰੀ +25 ਅੰਕ ਅਤੇ ਹਰ ₹1,000 ਕਮਾਈ +5 ਅੰਕ ਜੋੜਦੀ ਹੈ।",
-      loan: "650+ ਸਕੋਰ ਤੇ ਖੇਤ ਸਕੋਰ ਟੈਬ ਵਿੱਚ ਮਾਈਕ੍ਰੋ-ਲੋਨ ਯੋਗਤਾ ਖੁੱਲ੍ਹਦੀ ਹੈ।",
+      loan: "ਲੋਨ ਦੀ ਸਹੂਲਤ ਅਜੇ ਸ਼ੁਰੂ ਨਹੀਂ ਹੋਈ, ਕਿਉਂਕਿ ਕੋਈ ਬੈਂਕ ਅਜੇ ਜੁੜਿਆ ਨਹੀਂ। ਸ਼ੁਰੂ ਹੋਣ ਤੇ 650 ਜਾਂ ਵੱਧ ਸਕੋਰ ਕੰਮ ਆਵੇਗਾ।",
       payment: "ਡਿਲੀਵਰੀ ਪੂਰੀ ਹੁੰਦੇ ਹੀ 'ਕਮਾਈ' ਟੈਬ ਵਿੱਚ ਰਕਮ ਜੁੜ ਜਾਂਦੀ ਹੈ।",
-      support: "ਮਦਦ ਲਈ 1800-543-8356 ਤੇ ਸਵੇਰੇ 8 ਤੋਂ ਰਾਤ 8 ਵਜੇ ਤੱਕ ਕਾਲ ਕਰੋ।",
+      support: "'ਸਹਾਇਤਾ' ਟੈਬ ਖੋਲ੍ਹ ਕੇ ਆਪਣੀ ਸਮੱਸਿਆ ਲਿਖੋ। ਖੇਤਫਲੋ ਉੱਥੇ ਹੀ ਜਵਾਬ ਦੇਵੇਗਾ।",
       scan: "ਡੈਸ਼ਬੋਰਡ ਤੇ 'AI Scan' ਦਬਾਓ ਅਤੇ ਫਸਲ ਦੀ ਫੋਟੋ ਲਓ।",
       default: "ਕਿਰਪਾ ਕਰਕੇ ਹੇਠਾਂ ਦਿੱਤੇ ਵਿਕਲਪਾਂ ਵਿੱਚੋਂ ਚੁਣੋ।"
     }
@@ -657,9 +668,9 @@ const BOT_TRANSLATIONS = {
     answers: {
       sell: "'میری پیداوار' میں جا کر '+ Add' دبائیں یا AI اسکین سے گریڈ B/C فصل شائع کریں۔",
       score: "کھیت اسکور 300 سے شروع ہوتا ہے۔ ہر کامیاب ڈلیوری پر +25 پوائنٹس ملتے ہیں۔",
-      loan: "650+ اسکور مکمل ہونے پر کھیت اسکور ٹیب میں مائیکرو لون کھل جاتا ہے۔",
+      loan: "قرض کی سہولت ابھی شروع نہیں ہوئی کیونکہ کوئی بینک ابھی جڑا نہیں ہے۔ شروع ہونے پر 650 یا زیادہ اسکور کام آئے گا۔",
       payment: "ڈلیوری کی تصدیق کے بعد رقم 'آمدنی' ٹیب میں نظر آتی ہے۔",
-      support: "مدد کے لیے 1800-543-8356 پر صبح 8 سے رات 8 بجے تک کال کریں۔",
+      support: "'مدد' ٹیب کھول کر اپنا مسئلہ لکھیں۔ کھیت فلو وہیں جواب دے گا۔",
       scan: "ڈیش بورڈ پر 'AI Scan' دبائیں اور فصل کی تصویر لیں۔",
       default: "براہ کرم نیچے دیے گئے اختیارات میں سے ایک منتخب کریں۔"
     }
@@ -679,9 +690,9 @@ const BOT_TRANSLATIONS = {
     answers: {
       sell: "'मेरी फसल' में '+ Add' दबाओ या AI स्कैन तै फोटो खींच के भाव तय करो।",
       score: "खेत स्कोर 300 तै शुरू होवै सै। हर पक्की डिलीवरी पै +25 नंबर जुड़ै सैं।",
-      loan: "650+ स्कोर होते ए 'खेत स्कोर' टैब में लोन खुल ज्या सै।",
+      loan: "लोन की सुविधा इब तक शुरू कोनी हुई, क्यूंके कोई बैंक जुड़्या कोनी। शुरू होण पै 650 तै ऊपर का स्कोर काम आवैगा।",
       payment: "डिलीवरी पक्की होते ए रुपये 'कमाई' टैब में दिख ज्यांगे।",
-      support: "जरूरी मदद खातिर 1800-543-8356 पै सवेरे 8 तै रात 8 बजे तक फोन करो।",
+      support: "'सहायता' टैब खोलके अपणी समस्या लिखो। खेतफ्लो ओड़ै जवाब देगा।",
       scan: "'AI Scan' दबा के फसल की फोटो खींचो, ग्रेड अपने आप बण ज्यागा।",
       default: "नीचे दिये ऑप्शन चुनो या हेल्पलाइन पै बात करो।"
     }
@@ -696,57 +707,8 @@ const CROP_CATEGORIES = {
   Millets: ['Pearl Millet (Bajra)', 'Sorghum (Jowar)', 'Finger Millet (Ragi)', 'Foxtail Millet', 'Kodo Millet', 'Little Millet', 'Barnyard Millet', 'Proso Millet']
 };
 
-const MANDI_RATES = [
-  { crop: 'Tomato', gradeA: 40, gradeB: 22, gradeC: 15, trend: 'up' },
-  { crop: 'Onion', gradeA: 35, gradeB: 18, gradeC: 12, trend: 'down' },
-  { crop: 'Potato', gradeA: 28, gradeB: 15, gradeC: 10, trend: 'stable' },
-  { crop: 'Spinach', gradeA: 45, gradeB: 25, gradeC: 18, trend: 'up' },
-  { crop: 'Carrot', gradeA: 50, gradeB: 30, gradeC: 20, trend: 'up' },
-  { crop: 'Cauliflower', gradeA: 38, gradeB: 20, gradeC: 14, trend: 'down' },
-  { crop: 'Okra', gradeA: 42, gradeB: 24, gradeC: 16, trend: 'stable' },
-  { crop: 'Brinjal', gradeA: 30, gradeB: 16, gradeC: 10, trend: 'down' },
-  { crop: 'Ginger', gradeA: 120, gradeB: 80, gradeC: 50, trend: 'up' },
-  { crop: 'Garlic', gradeA: 140, gradeB: 95, gradeC: 65, trend: 'up' }
-];
-
-const CROP_INTELLIGENCE_DB = {
-  tomato: { crop: 'Tomato', icon: '🍅', gradeA: 40, gradeB: 22, gradeC: 15, unitWeightKg: 0.09, shelfLifeDays: 5, trend: 'up', bestUseB: 'HORECA Salads & Chopping', bestUseC: 'Purees, Gravies & Ketchup' },
-  onion: { crop: 'Onion', icon: '🧅', gradeA: 35, gradeB: 18, gradeC: 12, unitWeightKg: 0.12, shelfLifeDays: 21, trend: 'down', bestUseB: 'Restaurant Curries & Dicing', bestUseC: 'Onion Paste & Dehydrated Base' },
-  potato: { crop: 'Potato', icon: '🥔', gradeA: 28, gradeB: 15, gradeC: 10, unitWeightKg: 0.14, shelfLifeDays: 30, trend: 'stable', bestUseB: 'Hotel Kitchens, Chips & Fries', bestUseC: 'Mashed Prep & Samosa Filling' },
-  carrot: { crop: 'Carrot', icon: '🥕', gradeA: 50, gradeB: 30, gradeC: 20, unitWeightKg: 0.11, shelfLifeDays: 10, trend: 'up', bestUseB: 'Stir-Fry & Julienning', bestUseC: 'Juicing, Soups & Halwa' },
-  cabbage: { crop: 'Cabbage', icon: '🥬', gradeA: 24, gradeB: 15, gradeC: 10, unitWeightKg: 0.65, shelfLifeDays: 12, trend: 'stable', bestUseB: 'Fast-Food Momos & Noodles', bestUseC: 'Bulk Institutional Sabzi' },
-  cauliflower: { crop: 'Cauliflower', icon: '🥦', gradeA: 38, gradeB: 20, gradeC: 14, unitWeightKg: 0.55, shelfLifeDays: 7, trend: 'down', bestUseB: 'Catering Florets', bestUseC: 'Mixed Veg Gravy' },
-  spinach: { crop: 'Spinach', icon: '🥬', gradeA: 45, gradeB: 25, gradeC: 18, unitWeightKg: 0.25, shelfLifeDays: 3, trend: 'up', bestUseB: 'Fresh Palak Paneer', bestUseC: 'Blanched Puree' },
-  brinjal: { crop: 'Brinjal', icon: '🍆', gradeA: 30, gradeB: 16, gradeC: 10, unitWeightKg: 0.18, shelfLifeDays: 6, trend: 'down', bestUseB: 'Catering Curries', bestUseC: 'Baingan Bharta' },
-  okra: { crop: 'Okra', icon: '🫑', gradeA: 42, gradeB: 24, gradeC: 16, unitWeightKg: 0.02, shelfLifeDays: 5, trend: 'stable', bestUseB: 'Hotel Bhindi Fry', bestUseC: 'Institutional Mess Sambar' },
-  ginger: { crop: 'Ginger', icon: '🫚', gradeA: 120, gradeB: 80, gradeC: 50, unitWeightKg: 0.08, shelfLifeDays: 25, trend: 'up', bestUseB: 'Tea & Kitchen Slicing', bestUseC: 'Ginger-Garlic Paste' },
-  garlic: { crop: 'Garlic', icon: '🧄', gradeA: 140, gradeB: 95, gradeC: 65, unitWeightKg: 0.05, shelfLifeDays: 30, trend: 'up', bestUseB: 'Peeled Clove Supply', bestUseC: 'Garlic Paste & Powder' },
-  peas: { crop: 'Peas', icon: '🫛', gradeA: 65, gradeB: 42, gradeC: 28, unitWeightKg: 0.04, shelfLifeDays: 5, trend: 'up', bestUseB: 'Matar Paneer & Pulao', bestUseC: 'Frozen Commercial Mix' },
-  capsicum: { crop: 'Capsicum', icon: '🫑', gradeA: 70, gradeB: 44, gradeC: 28, unitWeightKg: 0.15, shelfLifeDays: 7, trend: 'up', bestUseB: 'Indo-Chinese & Pizza', bestUseC: 'Relishes & Sauces' },
-  chilli: { crop: 'Chilli', icon: '🌶️', gradeA: 80, gradeB: 52, gradeC: 35, unitWeightKg: 0.02, shelfLifeDays: 10, trend: 'stable', bestUseB: 'Tadka & Kitchen Spice', bestUseC: 'Chilli Paste & Pickle' },
-  'bottle gourd': { crop: 'Bottle Gourd', icon: '🥒', gradeA: 26, gradeB: 16, gradeC: 10, unitWeightKg: 0.8, shelfLifeDays: 8, trend: 'stable', bestUseB: 'Institutional Hostel Curry', bestUseC: 'Juice & Halwa Prep' },
-  'bitter gourd': { crop: 'Bitter Gourd', icon: '🥒', gradeA: 48, gradeB: 30, gradeC: 20, unitWeightKg: 0.12, shelfLifeDays: 6, trend: 'stable', bestUseB: 'Stuffed & Sautéed Dishes', bestUseC: 'Health Juice Processing' },
-  apple: { crop: 'Apple', icon: '🍎', gradeA: 130, gradeB: 85, gradeC: 55, unitWeightKg: 0.16, shelfLifeDays: 20, trend: 'stable', bestUseB: 'Bakery Tarts & Salads', bestUseC: 'Cider, Jam & Juice' },
-  banana: { crop: 'Banana', icon: '🍌', gradeA: 45, gradeB: 28, gradeC: 18, unitWeightKg: 0.14, shelfLifeDays: 4, trend: 'up', bestUseB: 'Hospitality Smoothies', bestUseC: 'Puree, Chips & Bakery' },
-  mango: { crop: 'Mango', icon: '🥭', gradeA: 90, gradeB: 58, gradeC: 36, unitWeightKg: 0.25, shelfLifeDays: 6, trend: 'up', bestUseB: 'Hotel Desserts & Cubes', bestUseC: 'Pulp, Juice & Aamras' },
-  orange: { crop: 'Orange', icon: '🍊', gradeA: 70, gradeB: 45, gradeC: 28, unitWeightKg: 0.15, shelfLifeDays: 12, trend: 'stable', bestUseB: 'Hotel Breakfast Juice', bestUseC: 'Squash & Concentrate' },
-  grapes: { crop: 'Grapes', icon: '🍇', gradeA: 95, gradeB: 62, gradeC: 40, unitWeightKg: 0.5, shelfLifeDays: 6, trend: 'up', bestUseB: 'Buffet Fruit Salad', bestUseC: 'Juice & Raisin Drying' },
-  papaya: { crop: 'Papaya', icon: '🍈', gradeA: 40, gradeB: 24, gradeC: 16, unitWeightKg: 1.1, shelfLifeDays: 5, trend: 'stable', bestUseB: 'Diced Fruit Cups', bestUseC: 'Smoothies & Chutneys' },
-  pomegranate: { crop: 'Pomegranate', icon: '🍎', gradeA: 140, gradeB: 92, gradeC: 60, unitWeightKg: 0.25, shelfLifeDays: 15, trend: 'up', bestUseB: 'Aril Garnishing', bestUseC: 'Cold-Pressed Juice' },
-  guava: { crop: 'Guava', icon: '🍐', gradeA: 55, gradeB: 35, gradeC: 22, unitWeightKg: 0.18, shelfLifeDays: 6, trend: 'stable', bestUseB: 'Fruit Platter Service', bestUseC: 'Guava Nectar & Jelly' },
-  watermelon: { crop: 'Watermelon', icon: '🍉', gradeA: 26, gradeB: 16, gradeC: 11, unitWeightKg: 2.5, shelfLifeDays: 7, trend: 'up', bestUseB: 'Catering Melon Cubes', bestUseC: 'Fresh Kitchen Juice' },
-  muskmelon: { crop: 'Muskmelon', icon: '🍈', gradeA: 36, gradeB: 22, gradeC: 15, unitWeightKg: 1.0, shelfLifeDays: 6, trend: 'stable', bestUseB: 'Hotel Fruit Buffet', bestUseC: 'Milkshakes & Smoothies' },
-  pineapple: { crop: 'Pineapple', icon: '🍍', gradeA: 50, gradeB: 32, gradeC: 22, unitWeightKg: 1.3, shelfLifeDays: 8, trend: 'up', bestUseB: 'Pizza Toppings & Rings', bestUseC: 'Canned Crush & Juice' },
-  strawberry: { crop: 'Strawberry', icon: '🍓', gradeA: 240, gradeB: 160, gradeC: 105, unitWeightKg: 0.2, shelfLifeDays: 3, trend: 'up', bestUseB: 'Pastry Decoration', bestUseC: 'Syrups, Jam & Ice Cream' },
-  'custard apple': { crop: 'Custard Apple', icon: '🍏', gradeA: 90, gradeB: 58, gradeC: 38, unitWeightKg: 0.22, shelfLifeDays: 4, trend: 'stable', bestUseB: 'Sitaphal Cream Desserts', bestUseC: 'Frozen Pulp' },
-  millet: { crop: 'Millet', icon: '🌾', gradeA: 58, gradeB: 42, gradeC: 30, unitWeightKg: 1.0, shelfLifeDays: 120, trend: 'up', bestUseB: 'Commercial Atta & Roti', bestUseC: 'Institutional Porridge & Feed' }
-};
-
 function getCropIcon(cropName = '') {
-  const key = (cropName || '').trim().toLowerCase();
-  if (CROP_INTELLIGENCE_DB[key]?.icon) return CROP_INTELLIGENCE_DB[key].icon;
-  const partial = Object.keys(CROP_INTELLIGENCE_DB).find(k => key.includes(k) || k.includes(key));
-  return partial ? CROP_INTELLIGENCE_DB[partial].icon : '🌾';
+  return getCropIntel(cropName).icon;
 }
 
 function compressImageToDataUrl(file, maxWidth = 800, quality = 0.78) {
@@ -771,46 +733,10 @@ function compressImageToDataUrl(file, maxWidth = 800, quality = 0.78) {
   });
 }
 
-const REGIONAL_MANDI_FACTORS = [
-  { keywords: ['shillong', 'meghalaya', 'dhankhetti', 'laitumkhrah', 'umiam', 'khasi'], mandiName: 'Mawiong Regulated Market (Shillong)', factor: 1.12, baselineHoreca: 46 },
-  { keywords: ['guwahati', 'bhetapara', 'beltola', 'khanapara', 'azara', 'kamrup', 'pamohi', 'assam', 'north'], mandiName: 'Pamohi & Beltola Mandi (Guwahati)', factor: 1.05, baselineHoreca: 58 },
-  { keywords: ['jorhat', 'potiagaon', 'dibrugarh', 'tezpur'], mandiName: 'Jorhat Regulated Market (Assam)', factor: 1.02, baselineHoreca: 34 },
-  { keywords: ['guntur', 'andhra'], mandiName: 'Guntur NTR Mandi (AP)', factor: 0.96, baselineHoreca: 49 },
-  { keywords: ['chandigarh', 'punjab'], mandiName: 'Sector 26 Mandi (Chandigarh)', factor: 1.08, baselineHoreca: 52 }
-];
-
-function getCropIntel(cropName = '') {
-  const key = (cropName || '').trim().toLowerCase();
-  if (CROP_INTELLIGENCE_DB[key]) return CROP_INTELLIGENCE_DB[key];
-  const partial = Object.keys(CROP_INTELLIGENCE_DB).find(k => key.includes(k) || k.includes(key));
-  if (partial) return CROP_INTELLIGENCE_DB[partial];
-  return { crop: cropName || 'Onion', gradeA: 35, gradeB: 25, gradeC: 15, unitWeightKg: 0.12, shelfLifeDays: 14, trend: 'up', bestUseB: 'Commercial Kitchen Chopping', bestUseC: 'Bulk Purees & Gravies' };
-}
-
-function getRegionalMandiProfile(locationStr = '') {
-  const lower = (locationStr || '').toLowerCase();
-  for (const reg of REGIONAL_MANDI_FACTORS) {
-    if (reg.keywords.some(k => lower.includes(k))) return reg;
-  }
-  return { mandiName: 'Pamohi & Beltola Wholesale Mandi', factor: 1.05, baselineHoreca: 54 };
-}
-
-function getTimeOfDayPricingFactor(date = new Date()) {
-  const hour = date.getHours();
-  if (hour >= 5 && hour < 11) return { label: 'Morning HORECA Restock Peak', multiplier: 1.05, badgeText: '+5% Morning Kitchen Surge' };
-  if (hour >= 11 && hour < 16) return { label: 'Mid-Day Processor Window', multiplier: 1.02, badgeText: '+2% Standard B2B Demand' };
-  if (hour >= 16 && hour < 21) return { label: 'Evening Dinner Prep Window', multiplier: 1.04, badgeText: '+4% Dinner Prep Surge' };
-  return { label: 'Night Mandi Pre-Order Window', multiplier: 1.01, badgeText: '+1% Night Mandi Demand' };
-}
-
 async function generateSHA256Seal(payloadObj) {
-  try {
-    const data = new TextEncoder().encode(JSON.stringify(payloadObj));
-    const hashBuffer = await window.crypto.subtle.digest('SHA-256', data);
-    return Array.from(new Uint8Array(hashBuffer)).map(b => b.toString(16).padStart(2, '0')).join('');
-  } catch {
-    return '8f4b2e91c7d34a109e6b5c821d4f7a30c9e1b2d4f6a8c0e219384756a1b2c3d4';
-  }
+  const data = new TextEncoder().encode(JSON.stringify(payloadObj));
+  const hashBuffer = await window.crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(hashBuffer)).map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
 const LanguageContext = createContext();
@@ -948,17 +874,7 @@ function mapWeatherCode(code) {
 }
 
 function WeatherWidget({ location, isMobileBox }) {
-  const [weather, setWeather] = useState({
-    temp: 28,
-    condition: 'Clear Sky',
-    humidity: 64,
-    wind: 10,
-    forecast: [
-      { day: 'Today', temp: 28, rain: false },
-      { day: 'Tmrw', temp: 27, rain: true },
-      { day: 'Next', temp: 29, rain: false }
-    ]
-  });
+  const [weather, setWeather] = useState(null);
 
   useEffect(() => {
     let mounted = true;
@@ -980,15 +896,15 @@ function WeatherWidget({ location, isMobileBox }) {
           const d = dailyTimes[idx] ? new Date(`${dailyTimes[idx]}T00:00:00`) : new Date(Date.now() + idx * 86400000);
           return {
             day: d.toLocaleDateString('en-US', { weekday: 'short' }),
-            temp: Math.round(dailyTemps[idx] ?? data.current.temperature_2m ?? 28),
+            temp: Math.round(dailyTemps[idx] ?? data.current.temperature_2m),
             rain: mapWeatherCode(Number(dailyCodes[idx] ?? 1)).rain
           };
         });
         setWeather({
-          temp: Math.round(data.current.temperature_2m ?? 28),
+          temp: Math.round(data.current.temperature_2m),
           condition: currentMeta.label,
-          humidity: Math.round(data.current.relative_humidity_2m ?? 64),
-          wind: Math.round(data.current.wind_speed_10m ?? 10),
+          humidity: Math.round(data.current.relative_humidity_2m),
+          wind: Math.round(data.current.wind_speed_10m),
           forecast: nextDays
         });
       } catch (err) {
@@ -1010,6 +926,8 @@ function WeatherWidget({ location, isMobileBox }) {
       mounted = false;
     };
   }, [location]);
+
+  if (!weather) return isMobileBox ? <div className="md:hidden col-span-1 bg-white p-2.5 rounded-xl border border-slate-200/80 min-h-[68px] text-[10px] font-bold text-slate-400">Weather is loading</div> : null;
 
   if (isMobileBox) {
     return (
@@ -1075,21 +993,24 @@ function WeatherWidget({ location, isMobileBox }) {
 }
 
 // --- Mandi Ticker Component ---
-function MandiTicker() {
-  const rates = MANDI_RATES;
-
+function MandiTicker({ mandi }) {
+  if (!mandi) return null;
+  const badge = mandiBadge(mandi);
+  const rates = mandi.rates.filter((r) => (badge.live ? r.official : TICKER_CROPS.includes(r.key)));
   return (
     <div className="bg-slate-900 text-white py-1.5 overflow-hidden relative z-30">
-      <div className="flex items-center gap-4 animate-[marquee_30s_linear_infinite] whitespace-nowrap px-4">
-        <span className="text-[10px] md:text-xs font-extrabold text-emerald-400 uppercase tracking-wider flex items-center gap-1">
-          <TrendingUp className="w-3.5 h-3.5" /> LIVE AGMARKNET MANDI:
-        </span>
-        {[...rates, ...rates].map((rate, i) => (
-          <div key={i} className="flex items-center gap-2 text-[11px] md:text-xs px-3 border-r border-slate-700">
-            <span className="font-bold text-white">{rate.crop}</span>
-            <span className="text-slate-400">Gr A: ₹{rate.gradeA}</span>
-            <span className="text-emerald-400 font-bold">Gr B: ₹{rate.gradeB}</span>
-            <span className="text-amber-400 font-bold">Gr C: ₹{rate.gradeC}</span>
+      <div className="flex items-center gap-4 animate-[marquee_40s_linear_infinite] whitespace-nowrap px-4 w-max">
+        {[0, 1].map((copy) => (
+          <div key={copy} className="flex items-center" aria-hidden={copy === 1}>
+            <span className={`text-xs font-extrabold flex items-center gap-1 pr-3 ${badge.live ? 'text-emerald-400' : 'text-amber-300'}`}><TrendingUp className="w-3.5 h-3.5" /> {badge.label}</span>
+            {rates.map((rate) => (
+              <div key={rate.key} className="flex items-center gap-2 text-xs px-3 border-r border-slate-700">
+                <span className="font-bold text-white">{rate.crop}</span>
+                <span className="text-slate-300">Mandi ₹{rate.gradeA}</span>
+                <span className="text-emerald-400 font-bold">B ₹{rate.gradeB}</span>
+                <span className="text-amber-400 font-bold">C ₹{rate.gradeC}</span>
+              </div>
+            ))}
           </div>
         ))}
       </div>
@@ -1102,6 +1023,9 @@ function MandiTicker() {
 function QRCodeModal({ listing, order, onClose }) {
   const [sha256Hash, setSha256Hash] = useState(listing?.sha256Seal || order?.sha256Seal || '');
   const codeId = order ? `order-${order.id}` : listing.id;
+  const [pickupCode, setPickupCode] = useState('');
+  const orderId = order?.id;
+  useEffect(() => (orderId ? onSnapshot(doc(db, 'orders', orderId, 'codes', 'farmer'), (s) => setPickupCode(s.data()?.code || ''), () => {}) : undefined), [orderId]);
 
   useEffect(() => {
     const existingSeal = listing?.sha256Seal || order?.sha256Seal;
@@ -1118,6 +1042,7 @@ function QRCodeModal({ listing, order, onClose }) {
     order
       ? {
           orderId: order.id,
+          pickupCode,
           id: order.id,
           farmerId: order.farmerId || order.items?.[0]?.farmerId,
           farmerName: order.farmerName || order.items?.[0]?.farmerName || 'Verified Farmer',
@@ -1195,7 +1120,7 @@ function QRCodeModal({ listing, order, onClose }) {
                   <span className="text-slate-500 font-bold">Buyer:</span>
                   <span className="font-extrabold text-slate-900 text-right truncate">{order.businessName || 'HORECA Buyer'}</span>
                   <span className="text-slate-500 font-bold">Status:</span>
-                  <span className="font-extrabold text-emerald-700 text-right uppercase">{order.status}</span>
+                  <span className="font-extrabold text-emerald-700 text-right uppercase">{statusLabel(order.status)}</span>
                 </>
               ) : (
                 <>
@@ -1230,273 +1155,6 @@ function QRCodeModal({ listing, order, onClose }) {
   );
 }
 
-// ==================== 3. INTELLIGENT MULTI-FACTOR PRICE DISCOVERY MODAL ====================
-
-function PriceDiscoveryModal({ listing, onClose, onConfirm, setListing, farmerLocation }) {
-  const cropIntel = getCropIntel(listing.name);
-  const initialProfile = getRegionalMandiProfile(farmerLocation || 'Guwahati, Assam');
-  const [geoState, setGeoState] = useState({
-    loading: Boolean(navigator.geolocation),
-    detectedCity: farmerLocation || 'Guwahati, Assam',
-    mandiName: initialProfile.mandiName,
-    regionalFactor: initialProfile.factor,
-    horecaCount: initialProfile.baselineHoreca,
-    hospitalsAndHostels: 14
-  });
-
-  const timeFactorObj = getTimeOfDayPricingFactor(new Date());
-
-  useEffect(() => {
-    let isMounted = true;
-    const fallbackProfile = getRegionalMandiProfile(farmerLocation || 'Guwahati, Assam');
-
-    if (!navigator.geolocation) {
-      return () => { isMounted = false; };
-    }
-
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const { latitude, longitude } = pos.coords;
-        let cityLabel = farmerLocation || 'Regional Cluster';
-        let profile = fallbackProfile;
-
-        try {
-          const nomRes = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&zoom=12`, { headers: { 'Accept-Language': 'en' } });
-          if (nomRes.ok) {
-            const nomData = await nomRes.json();
-            const addr = nomData.address || {};
-            const town = addr.suburb || addr.city || addr.town || addr.county || '';
-            const state = addr.state || '';
-            cityLabel = [town, state].filter(Boolean).join(', ') || cityLabel;
-            profile = getRegionalMandiProfile(`${cityLabel} ${nomData.display_name || ''}`);
-          }
-        } catch (err) {
-          console.debug('Reverse geocode fallback:', err?.message);
-        }
-
-        let horecaFound = profile.baselineHoreca;
-        let instFound = 14;
-        try {
-          const overpassQuery = `[out:json][timeout:5];(node["amenity"~"restaurant|fast_food|cafe|hotel|hospital|college"](around:8000,${latitude},${longitude}););out count;`;
-          const ovRes = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: overpassQuery });
-          if (ovRes.ok) {
-            const ovData = await ovRes.json();
-            const totalNodes = parseInt(ovData?.elements?.[0]?.tags?.total || '0', 10);
-            if (totalNodes > 5) {
-              horecaFound = Math.min(260, Math.max(20, totalNodes));
-              instFound = Math.max(5, Math.round(horecaFound * 0.22));
-            }
-          }
-        } catch (err) {
-          console.debug('Overpass HORECA count fallback:', err?.message);
-        }
-
-        if (isMounted) {
-          setGeoState({
-            loading: false,
-            detectedCity: cityLabel,
-            mandiName: profile.mandiName,
-            regionalFactor: profile.factor,
-            horecaCount: horecaFound,
-            hospitalsAndHostels: instFound
-          });
-        }
-      },
-      () => {
-        if (isMounted) {
-          setGeoState({
-            loading: false,
-            detectedCity: farmerLocation || 'Guwahati, Assam',
-            mandiName: fallbackProfile.mandiName,
-            regionalFactor: fallbackProfile.factor,
-            horecaCount: fallbackProfile.baselineHoreca,
-            hospitalsAndHostels: 14
-          });
-        }
-      },
-      { timeout: 4000, maximumAge: 60000 }
-    );
-
-    return () => { isMounted = false; };
-  }, [farmerLocation]);
-
-  const regionalGradeA = Math.round(cropIntel.gradeA * geoState.regionalFactor);
-  const horecaSurgePct = Math.min(9, Math.max(3, Math.round(geoState.horecaCount / 11)));
-  const horecaMultiplier = 1 + (horecaSurgePct / 100);
-
-  const dynamicGradeB = Math.max(8, Math.round(cropIntel.gradeB * geoState.regionalFactor * horecaMultiplier * timeFactorObj.multiplier));
-  const dynamicGradeC = Math.max(5, Math.round(cropIntel.gradeC * geoState.regionalFactor * horecaMultiplier * timeFactorObj.multiplier));
-  const marketRate = listing.grade === 'B' ? dynamicGradeB : dynamicGradeC;
-
-  const hasCustomPrice = Boolean(listing.priceEditedByUser);
-  useEffect(() => {
-    if (!hasCustomPrice) {
-      setListing(prev => (prev.priceEditedByUser ? prev : { ...prev, price: marketRate }));
-    }
-  }, [marketRate, hasCustomPrice, setListing]);
-
-  const userPrice = parseFloat(listing.price) || marketRate;
-  const middlemanPrice = Math.max(2, Math.floor(regionalGradeA * 0.28));
-  const multiplier = (userPrice / middlemanPrice).toFixed(1);
-  const buyerSavingsPct = Math.max(18, Math.round(((regionalGradeA - userPrice) / regionalGradeA) * 100));
-
-  return (
-    <div className="fixed inset-0 z-[200] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 md:p-4 animate-in fade-in duration-200">
-      <div className="bg-white w-full max-w-lg rounded-3xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden border border-slate-200">
-        
-        <div className="p-4 border-b border-slate-100 flex items-center gap-3 shrink-0 bg-white">
-          <button onClick={onClose} className="p-2 hover:bg-slate-100 rounded-full transition-colors text-slate-800">
-            <ArrowLeft className="w-5 h-5" />
-          </button>
-          <div className="flex-1">
-            <h2 className="text-base md:text-lg font-black text-slate-900 tracking-tight">Live Price Discovery</h2>
-            <p className="text-slate-500 text-[11px] font-medium">Agmarknet Mandi + Location + Nearby HORECA Demand</p>
-          </div>
-          <span className="bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-extrabold px-2.5 py-1 rounded-full flex items-center gap-1">
-            <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse"></span>Live
-          </span>
-        </div>
-
-        <div className="p-4 overflow-y-auto space-y-3.5 bg-slate-50/70 flex-1">
-          
-          <div className="grid grid-cols-3 gap-2">
-            <div className="bg-white border border-slate-200/80 rounded-xl p-2.5">
-              <span className="text-[9px] font-extrabold text-slate-400 uppercase flex items-center gap-1"><MapPin className="w-3 h-3 text-emerald-600"/> Cluster</span>
-              <p className="text-xs font-black text-slate-800 truncate mt-0.5">{geoState.detectedCity}</p>
-              <p className="text-[9px] font-bold text-slate-500 truncate">{geoState.mandiName}</p>
-            </div>
-            <div className="bg-white border border-slate-200/80 rounded-xl p-2.5">
-              <span className="text-[9px] font-extrabold text-slate-400 uppercase flex items-center gap-1"><ShoppingBag className="w-3 h-3 text-blue-600"/> HORECA Nearby</span>
-              <p className="text-xs font-black text-slate-800 mt-0.5"><span className="hl-green">{geoState.horecaCount} Kitchens</span></p>
-              <p className="text-[9px] font-bold text-emerald-700">+{horecaSurgePct}% Demand ({geoState.hospitalsAndHostels} Inst.)</p>
-            </div>
-            <div className="bg-white border border-slate-200/80 rounded-xl p-2.5">
-              <span className="text-[9px] font-extrabold text-slate-400 uppercase flex items-center gap-1"><Clock className="w-3 h-3 text-amber-500"/> Time Pulse</span>
-              <p className="text-xs font-black text-slate-800 mt-0.5">{new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</p>
-              <p className="text-[9px] font-bold text-amber-700 truncate">{timeFactorObj.badgeText}</p>
-            </div>
-          </div>
-
-          <div className="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-4 relative overflow-hidden">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="font-black text-slate-900 text-sm">
-                  {listing.name || 'Produce'} — <span className="hl-green">Grade {listing.grade}</span> Reference Rate
-                </h3>
-                <div className="flex items-baseline gap-2.5 mt-1">
-                  <span className="text-3xl font-black text-slate-900">₹{marketRate} <span className="text-sm font-bold text-slate-500">/ kg</span></span>
-                  <span className="text-emerald-800 font-extrabold text-[11px] hl-yellow">▲ +{horecaSurgePct}% HORECA Surge</span>
-                </div>
-                <p className="text-[11px] font-bold text-slate-600 mt-1">
-                  Commercial Fit: <strong>{listing.grade === 'B' ? cropIntel.bestUseB : cropIntel.bestUseC}</strong>
-                </p>
-              </div>
-
-              <div className="flex flex-col gap-1 bg-white p-1 rounded-xl border border-emerald-200 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setListing({ ...listing, grade: 'B', price: dynamicGradeB, priceEditedByUser: false })}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition-all ${listing.grade === 'B' ? 'bg-emerald-600 text-white' : 'text-slate-600'}`}
-                >
-                  Gr B: ₹{dynamicGradeB}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setListing({ ...listing, grade: 'C', price: dynamicGradeC, priceEditedByUser: false })}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition-all ${listing.grade === 'C' ? 'bg-amber-500 text-white' : 'text-slate-600'}`}
-                >
-                  Gr C: ₹{dynamicGradeC}
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-white border border-slate-200 rounded-2xl p-4">
-            <div className="flex justify-between items-center mb-3">
-              <h3 className="font-extrabold text-slate-800 text-xs md:text-sm flex items-center gap-1">Price Comparison <Info className="w-3.5 h-3.5 text-slate-400"/></h3>
-              <span className="text-[11px] font-bold text-slate-700 hl-green">HORECA saves {buyerSavingsPct}%</span>
-            </div>
-            
-            <div className="space-y-2.5">
-              <div className="flex items-center gap-3">
-                <span className="w-28 text-xs font-bold text-slate-500">Middleman</span>
-                <div className="flex-1 h-4 bg-slate-100 rounded-full overflow-hidden">
-                  <div className="h-full bg-rose-400 rounded-full" style={{ width: `${Math.min(100, Math.round((middlemanPrice / regionalGradeA) * 100))}%` }}></div>
-                </div>
-                <span className="w-10 text-right font-black text-slate-700 text-xs">₹{middlemanPrice}</span>
-              </div>
-              <div className="flex items-center gap-3">
-                <span className="w-28 text-xs font-bold text-slate-500">Local Mandi (Gr A)</span>
-                <div className="flex-1 h-4 bg-slate-100 rounded-full overflow-hidden">
-                  <div className="h-full bg-amber-400 rounded-full w-full"></div>
-                </div>
-                <span className="w-10 text-right font-black text-slate-700 text-xs">₹{regionalGradeA}</span>
-              </div>
-              <div className="flex items-center gap-3">
-                <span className="w-28 text-xs font-extrabold text-emerald-700">Your Ask Price</span>
-                <div className="flex-1 h-4 bg-slate-100 rounded-full overflow-hidden">
-                  <div className="h-full bg-emerald-500 rounded-full" style={{ width: `${Math.min(100, Math.round((userPrice / regionalGradeA) * 100))}%` }}></div>
-                </div>
-                <span className="w-10 text-right font-black text-emerald-700 text-xs">₹{userPrice}</span>
-              </div>
-            </div>
-
-            <div className="mt-3.5 bg-slate-50 border border-slate-200/80 rounded-xl p-2.5 flex items-center gap-2">
-              <BarChart3 className="w-4 h-4 text-emerald-600 shrink-0" />
-              <p className="text-xs text-slate-700 font-medium">
-                You earn <span className="hl-green">{multiplier}x higher price</span> than distress dumping to middlemen.
-              </p>
-            </div>
-          </div>
-
-          <div className="bg-white border border-slate-200 rounded-2xl p-4">
-            <div className="flex gap-3.5 items-center">
-              <div className="w-20 h-20 rounded-xl overflow-hidden relative shrink-0 bg-slate-100 border border-slate-200">
-                {listing.imagePreview ? (
-                  <img src={listing.imagePreview} alt="Produce" className="w-full h-full object-cover" />
-                ) : (
-                  <div className="w-full h-full flex items-center justify-center"><Camera className="w-6 h-6 text-slate-300"/></div>
-                )}
-                <div className="absolute bottom-1 left-1 right-1 bg-white/95 px-1 py-0.5 rounded text-[8px] font-black text-slate-800 text-center">
-                  Gr {listing.grade} • {listing.quantity || '0'} kg
-                </div>
-              </div>
-
-              <div className="flex-1">
-                <label className="text-xs font-bold text-emerald-700 flex items-center gap-1 mb-1"><Wand2 className="w-3.5 h-3.5"/> AI Suggested Price (Editable)</label>
-                <div className="relative">
-                  <input 
-                    type="number" 
-                    value={listing.price} 
-                    onChange={(e) => setListing({...listing, price: e.target.value, priceEditedByUser: true})}
-                    className="w-full bg-emerald-50/50 border border-emerald-300 rounded-xl px-3.5 py-2 outline-none text-xl font-black text-emerald-950"
-                  />
-                  <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-emerald-700 font-bold text-sm">/kg</span>
-                </div>
-                <p className="text-[10px] text-slate-500 font-bold mt-1">
-                  Est. Batch Total: <strong className="text-slate-900">₹{Math.round((parseFloat(listing.quantity) || 0) * userPrice)}</strong>
-                </p>
-              </div>
-            </div>
-          </div>
-
-        </div>
-
-        <div className="p-4 bg-white border-t border-slate-100 shrink-0">
-          <button 
-            onClick={onConfirm} 
-            className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl shadow-sm transition-colors active:scale-95 flex items-center justify-center gap-2 text-sm"
-          >
-            <UploadCloud className="w-4 h-4" />
-            Publish Listing at ₹{userPrice}/kg
-          </button>
-        </div>
-
-      </div>
-    </div>
-  );
-}
-
 // --- Supporting Modals ---
 function TrackingListModal({ orders, onClose, onSelectOrder }) {
   return (
@@ -1526,22 +1184,6 @@ function TrackingListModal({ orders, onClose, onSelectOrder }) {
   );
 }
 
-function FarmerVerificationModal({ order, onClose, onVerify }) {
-  return (
-    <div className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 animate-in fade-in">
-      <div className="bg-white w-full max-w-md rounded-3xl p-6 shadow-2xl border border-slate-200 text-center">
-        <div className="w-14 h-14 bg-emerald-50 text-emerald-600 rounded-full flex items-center justify-center mx-auto mb-3 border border-emerald-200"><ShieldCheck className="w-7 h-7" /></div>
-        <h3 className="text-lg font-black text-slate-900">Start Delivery (QC)</h3>
-        <p className="text-xs font-bold text-slate-500 mt-1 mb-5">Confirm quality seal on crate for Order #{order.id.slice(0, 8)}.</p>
-        <div className="flex gap-3">
-          <button onClick={onClose} className="flex-1 py-2.5 rounded-xl bg-slate-100 text-slate-700 font-bold text-sm">Cancel</button>
-          <button onClick={async () => { await updateDoc(doc(db, 'orders', order.id), { status: 'picked' }); onVerify(); }} className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white font-black text-sm">Confirm & Dispatch</button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 // --- LIVE TRACKING MAP MODAL (OSRM ROAD ROUTE) ---
 function LiveTrackingModal({ order, onClose }) {
   const mapRef = useRef(null);
@@ -1549,12 +1191,7 @@ function LiveTrackingModal({ order, onClose }) {
   const layersRef = useRef([]);
   const [routeInfo, setRouteInfo] = useState(null);
 
-  const progress = useMemo(() => {
-    if (order.status === 'delivered') return 100;
-    if (order.status === 'picked') return 65;
-    if (order.status === 'accepted') return 35;
-    return 15;
-  }, [order.status]);
+  const progress = { placed: 5, confirmed: 15, ready: 25, assigned: 40, picked_up: 70, delivered: 100, completed: 100 }[order.status] || 0;
 
   useEffect(() => {
     let cancelled = false;
@@ -1669,11 +1306,11 @@ function LiveTrackingModal({ order, onClose }) {
             </div>
             <div className="bg-slate-50 p-3 rounded-xl border border-slate-200/60">
               <span className="block text-slate-400 font-bold text-[10px] uppercase mb-0.5">Net Payout</span>
-              <span className="font-extrabold text-emerald-600 text-sm">₹{((order.items?.reduce((sum, item) => sum + (item.price * item.cartQuantity), 0) || 0) * 0.9).toFixed(0)}</span>
+              <span className="font-extrabold text-emerald-600 text-sm">₹{farmerEarning(order).toFixed(0)}</span>
             </div>
             <div className="bg-slate-50 p-3 rounded-xl border border-slate-200/60">
               <span className="block text-slate-400 font-bold text-[10px] uppercase mb-0.5">Status</span>
-              <span className="font-extrabold text-slate-900 text-sm">{progress === 100 ? 'Delivered' : 'In Transit'}</span>
+              <span className="font-extrabold text-slate-900 text-sm">{statusLabel(order.status)}</span>
             </div>
           </div>
         </div>
@@ -2030,6 +1667,9 @@ function Dashboard() {
   const [showAddForm, setShowAddForm] = useState(false);
   const [showCameraModal, setShowCameraModal] = useState(false);
   const [showPriceDiscovery, setShowPriceDiscovery] = useState(false);
+  const [mandi, setMandi] = useState(null);
+  const [reportOrder, setReportOrder] = useState('');
+  const [editing, setEditing] = useState(null);
   
   const [uploading, setUploading] = useState(false);
   const [isAutoFilled, setIsAutoFilled] = useState(false);
@@ -2048,15 +1688,11 @@ function Dashboard() {
 
   const [listings, setListings] = useState([]);
   const [orders, setOrders] = useState([]);
-  const [transactions, setTransactions] = useState([]);
   const [loading, setLoading] = useState(true);
   
   const [showQRModal, setShowQRModal] = useState(false);
   const [selectedOrderForQR, setSelectedOrderForQR] = useState(null);
-  const [totalEarnings, setTotalEarnings] = useState(0);
-  const [pendingEarnings, setPendingEarnings] = useState(0);
   const [activeCategory, setActiveCategory] = useState('Vegetables');
-  const [khetScore, setKhetScore] = useState(KHETSCORE_START);
   const [toastMsg, setToastMsg] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
 
@@ -2065,18 +1701,9 @@ function Dashboard() {
     setTimeout(() => setToastMsg(prev => (prev?.text === text ? null : prev)), 3600);
   }, []);
   
-  const [transportPools, setTransportPools] = useState([]);
-  const [joinId, setJoinId] = useState(null);
-  const [joinWeight, setJoinWeight] = useState('');
-  const [pickupLocation, setPickupLocation] = useState('');
-
-  const [showVerificationModal, setShowVerificationModal] = useState(false);
-  const [selectedOrder, setSelectedOrder] = useState(null);
-
   const [trackingOrder, setTrackingOrder] = useState(null);
   const [showTrackingList, setShowTrackingList] = useState(false);
 
-  const mandiRates = MANDI_RATES;
   const [searchTerm, setSearchTerm] = useState('');
 
   const [newListing, setNewListing] = useState({
@@ -2092,136 +1719,42 @@ function Dashboard() {
     flashSaleEndTime: ''
   });
 
-  const calculateEarnings = useCallback(async (uid, preloadedOrders = null) => {
-    try {
-      const allOrders = preloadedOrders || (await getDocs(collection(db, 'orders'))).docs.map(d => ({ id: d.id, ...d.data() }));
-      let delivered = 0, pending = 0, deliveredCount = 0;
-      const deliveredCrops = new Set();
-
-      allOrders.forEach(order => {
-        if (order.items) {
-          const farmerItems = order.items.filter(item => item.farmerId === uid);
-          if (farmerItems.length === 0) return;
-          const orderTotal = farmerItems.reduce((sum, item) => sum + (item.price * item.cartQuantity), 0);
-          const farmerEarning = orderTotal * 0.9;
-
-          if (order.status === 'delivered') {
-            delivered += farmerEarning;
-            deliveredCount++;
-            farmerItems.forEach(item => deliveredCrops.add(item.name));
-          } else if (order.status === 'pending' || order.status === 'accepted' || order.status === 'picked') {
-            pending += farmerEarning;
-          }
-        }
-      });
-
-      setTotalEarnings(delivered);
-      setPendingEarnings(pending);
-
-      const finalScore = calculateKhetScore({ deliveries: deliveredCount, earned: delivered, crops: deliveredCrops.size });
-      setKhetScore(finalScore);
-
-      await setDoc(doc(db, 'farmers', uid), { totalEarnings: delivered, pendingEarnings: pending, khetScore: finalScore }, { merge: true });
-    } catch (error) {
-      console.error('Error calculating earnings:', error);
-    }
-  }, []);
-
-  const fetchFarmerData = useCallback(async (uid) => {
-    try {
-      const docSnap = await getDoc(doc(db, 'farmers', uid));
-      if (docSnap.exists()) {
-        const data = docSnap.data();
-        setFarmerData(data);
-        if (data.khetScore) setKhetScore(data.khetScore);
-      }
-    } catch (error) {
-      console.error('Error fetching farmer data:', error);
-    }
-  }, []);
-
-  const fetchListings = useCallback(async (uid) => {
-    try {
-      const q = query(collection(db, 'listings'), where('farmerId', '==', uid));
-      const snapshot = await getDocs(q);
-      setListings(snapshot.docs.map(d => ({ id: d.id, ...d.data() })));
-    } catch (error) {
-      console.error('Error fetching listings:', error);
-    }
-  }, []);
-
-  const fetchOrders = useCallback(async (uid) => {
-    try {
-      const ordersSnapshot = await getDocs(collection(db, 'orders'));
-      const allOrders = ordersSnapshot.docs.map(d => ({ id: d.id, ...d.data() }));
-      const farmerOrders = allOrders.filter(order => order.items && order.items.some(item => item.farmerId === uid));
-      setOrders(farmerOrders.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0)));
-
-      const deliveredOrders = farmerOrders.filter(order => order.status === 'delivered');
-      const txns = deliveredOrders.map(order => {
-        const farmerItems = order.items.filter(item => item.farmerId === uid);
-        const orderTotal = farmerItems.reduce((sum, item) => sum + (item.price * item.cartQuantity), 0);
-        return {
-          id: `TXN-${order.id.substring(0, 6).toUpperCase()}`,
-          orderId: order.id,
-          date: order.createdAt?.toDate ? order.createdAt.toDate().toLocaleDateString() : new Date().toLocaleDateString(),
-          amount: (orderTotal * 0.9).toFixed(2),
-          status: 'Completed',
-          items: farmerItems.length
-        };
-      });
-      setTransactions(txns);
-      await calculateEarnings(uid, allOrders);
-    } catch (error) {
-      console.error('Error fetching orders:', error);
-    }
-  }, [calculateEarnings]);
-
+  // Everything on screen follows the database live. Money and score are only read, never written here.
   useEffect(() => {
+    let stops = [];
     const unsubscribe = onAuthStateChanged(auth, (u) => {
+      stops.forEach((stop) => stop());
+      stops = [];
+      setUser(u);
       if (u) {
-        setUser(u);
-        Promise.all([
-          fetchFarmerData(u.uid),
-          fetchListings(u.uid),
-          fetchOrders(u.uid)
-        ]);
-      } else {
-        setUser(null);
+        const failed = (what) => (err) => { console.error(what, err); showNotice(`${what} could not be loaded. Please refresh.`, 'error'); };
+        const rows = (snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt));
+        stops = [
+          onSnapshot(doc(db, 'farmers', u.uid), (s) => setFarmerData(s.data() || null), failed('Your profile')),
+          onSnapshot(query(collection(db, 'listings'), where('farmerId', '==', u.uid)), (s) => setListings(rows(s).filter((l) => l.status !== 'removed')), failed('Your produce')),
+          onSnapshot(query(collection(db, 'orders'), where('farmerId', '==', u.uid)), (s) => setOrders(rows(s).map(normalizeOrder)), failed('Your orders'))
+        ];
       }
       setLoading(false);
     });
-    return unsubscribe;
-  }, [fetchFarmerData, fetchListings, fetchOrders]);
+    return () => { unsubscribe(); stops.forEach((stop) => stop()); };
+  }, [showNotice]);
 
+  const farmPlace = farmerData?.location;
   useEffect(() => {
-    const q = query(collection(db, 'transport_pools'), orderBy('createdAt', 'desc'));
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const data = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
-      setTransportPools(data);
-    });
-    return () => unsubscribe();
-  }, []);
+    const load = () => fetchMandi(farmPlace).then(setMandi).catch(() => {});
+    load();
+    const id = setInterval(load, 30 * 60_000);
+    return () => clearInterval(id);
+  }, [farmPlace]);
 
-  const markReadyForPickup = async (orderId) => {
-    try {
-      await updateDoc(doc(db, 'orders', orderId), {
-        readyForPickup: true,
-        readyAt: serverTimestamp(),
-        farmerSelfDelivery: farmerData?.hasTransport || false,
-        farmerPhone: farmerData?.farmerPhone || farmerData?.phone || ''
-      });
-      showNotice('Order marked Ready for Pickup!', 'success');
-      await fetchOrders(user.uid);
-    } catch (error) {
-      showNotice('Error: ' + error.message, 'error');
-    }
-  };
-
-  const handleStartDelivery = (order) => {
-    setSelectedOrder(order);
-    setShowVerificationModal(true);
-  };
+  const khetScore = farmerData?.khetScore ?? KHETSCORE_START;
+  const completedOrders = orders.filter((o) => o.status === ORDER_STATUS.COMPLETED);
+  const totalEarnings = completedOrders.reduce((sum, o) => sum + farmerEarning(o), 0);
+  const pendingEarnings = orders.filter((o) => isActiveOrder(o) && o.status !== ORDER_STATUS.AWAITING_PAYMENT).reduce((sum, o) => sum + farmerEarning(o), 0);
+  const transactions = completedOrders.map((o) => ({ id: `TXN-${o.id.substring(0, 6).toUpperCase()}`, date: new Date(toMs(o.updatedAt) || toMs(o.createdAt)).toLocaleDateString('en-IN'), amount: farmerEarning(o).toFixed(2) }));
+  const ratings = orders.filter((o) => o.rating);
+  const liveListings = listings.filter(isListingLive);
 
   const handleImageUpload = async (e) => {
     const file = e.target.files?.[0];
@@ -2240,72 +1773,95 @@ function Dashboard() {
 
   const handleAddListing = (e) => {
     e.preventDefault();
-    let currentPrice = newListing.price;
-    if (!currentPrice) {
-      const matchedCrop = getCropIntel(newListing.name);
-      currentPrice = newListing.grade === 'B' ? matchedCrop.gradeB : matchedCrop.gradeC;
-    }
-    setNewListing({ ...newListing, price: currentPrice });
+    if (!newListing.price) setNewListing({ ...newListing, price: suggestedPrice(mandi, newListing.name, newListing.grade), priceEditedByUser: false });
+    else setNewListing({ ...newListing, priceEditedByUser: true });
     setShowPriceDiscovery(true);
+  };
+
+  // Used by the form and by voice.
+  const publishListing = async ({ name, quantity, price, grade, description = '', image = '', flash = null }) => {
+    const kg = Math.round(Number(quantity) * 10) / 10;
+    const base = Math.round(Number(price) * 100) / 100;
+    if (!(kg > 0) || kg > 50000) throw new Error('Please enter a weight between 0.1 and 50,000 kg.');
+    if (!(base > 0) || base > 5000) throw new Error('Please enter a price between ₹1 and ₹5,000 per kg.');
+    if (!farmerData?.location) throw new Error('Please add your farm address first.');
+    const finalPrice = flash ? Math.round(base * (1 - flash.discount / 100) * 100) / 100 : base;
+    const crop = getCropIntel(name);
+    const sha256Seal = await generateSHA256Seal({ farmerId: user.uid, name, grade, price: finalPrice, ts: Date.now() });
+    await addDoc(collection(db, 'listings'), {
+      farmerId: user.uid,
+      farmerName: farmerData.farmerName || '',
+      farmName: farmerData.farmName || 'Farm',
+      farmLocation: farmerData.location,
+      name: String(name).trim().slice(0, 60),
+      quantity: kg,
+      initialQuantity: kg,
+      price: finalPrice,
+      originalPrice: base,
+      grade: grade === 'C' ? 'C' : 'B',
+      sha256Seal,
+      image,
+      icon: getCropIcon(name),
+      description: description.trim().slice(0, 600) || (grade === 'C' ? crop.bestUseC : crop.bestUseB),
+      status: 'active',
+      isFlashSale: Boolean(flash),
+      flashSaleDiscount: flash?.discount || 0,
+      flashSaleEndTime: flash?.until || null,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
   };
 
   const executeAddListing = async () => {
     setUploading(true);
     try {
-      const parsedPrice = parseFloat(newListing.price);
-      const parsedQty = parseFloat(newListing.quantity);
-      const finalPrice = newListing.isFlashSale
-        ? parsedPrice * (1 - parseFloat(newListing.flashSaleDiscount) / 100)
-        : parsedPrice;
-
-      const sha256Seal = await generateSHA256Seal({ farmerId: user.uid, name: newListing.name, grade: newListing.grade, price: finalPrice, ts: Date.now() });
-
-      const listing = {
-        farmerId: user.uid,
-        farmerName: farmerData?.farmerName || user.displayName || 'Verified Farmer',
-        farmName: farmerData?.farmName || 'My Farm',
-        farmLocation: farmerData?.location || 'Location not specified',
-        farmerPhone: farmerData?.farmerPhone || farmerData?.phone || '',
-        name: newListing.name,
-        quantity: parsedQty,
-        initialQuantity: parsedQty,
-        price: finalPrice,
-        originalPrice: parsedPrice,
-        grade: newListing.grade,
-        sha256Seal,
-        image: newListing.imagePreview || '',
-        icon: getCropIcon(newListing.name),
-        description: newListing.description,
-        savings: newListing.grade === 'B' ? '40-50%' : '50-60%',
-        status: 'active',
-        isFlashSale: newListing.isFlashSale,
-        flashSaleDiscount: newListing.isFlashSale ? parseFloat(newListing.flashSaleDiscount) : 0,
-        flashSaleEndTime: newListing.isFlashSale ? newListing.flashSaleEndTime : null,
-        createdAt: serverTimestamp(),
-        hasTrackingCode: true
-      };
-
-      await addDoc(collection(db, 'listings'), listing);
-      showNotice('Produce listing published to marketplace!', 'success');
+      await publishListing({ ...newListing, image: newListing.imagePreview || '', flash: newListing.isFlashSale ? { discount: Number(newListing.flashSaleDiscount) || 0, until: newListing.flashSaleEndTime || null } : null });
+      showNotice('Your produce is now on sale.', 'success');
       setNewListing({ name: '', quantity: '', price: '', grade: 'B', description: '', imageFile: null, imagePreview: null, isFlashSale: false, flashSaleDiscount: 0, flashSaleEndTime: '', priceEditedByUser: false });
       setShowPriceDiscovery(false);
       setShowAddForm(false);
-      await fetchListings(user.uid);
       if (scannedItems.length > 0) setShowBatchSummary(true);
     } catch (error) {
-      showNotice('Error listing product: ' + error.message, 'error');
+      showNotice(error.code === 'permission-denied' ? 'This listing was refused. Your account may be paused. Please contact support.' : error.message, 'error');
     } finally {
       setUploading(false);
+    }
+  };
+
+  const changeListing = async (listing, change, done) => {
+    try {
+      await updateDoc(doc(db, 'listings', listing.id), { ...change, updatedAt: serverTimestamp() });
+      if (done) showNotice(done, 'success');
+    } catch (error) {
+      showNotice(error.code === 'permission-denied' ? 'This change is not allowed. KhetFlow support can help.' : error.message, 'error');
+      throw error;
+    }
+  };
+
+  const saveEdit = async (e) => {
+    e.preventDefault();
+    const value = Number(editing.value);
+    try {
+      if (editing.kind === 'price') {
+        if (!(value > 0 && value <= 5000)) throw new Error('Please enter a price between ₹1 and ₹5,000 per kg.');
+        await changeListing(editing.listing, { price: value, originalPrice: value }, 'Price changed.');
+      } else {
+        await callApi(auth, 'orders', { action: 'restock', listingId: editing.listing.id, kg: value });
+        showNotice('Stock added.', 'success');
+      }
+      setEditing(null);
+    } catch (error) {
+      if (error.code !== 'permission-denied') showNotice(error.message, 'error');
     }
   };
 
   const confirmDeleteListing = async () => {
     if (!confirmDeleteId) return;
     try {
-      await deleteDoc(doc(db, 'listings', confirmDeleteId));
+      // Kept as "removed" so that orders already made from it still have their details.
+      await updateDoc(doc(db, 'listings', confirmDeleteId), { status: 'removed', updatedAt: serverTimestamp() });
       setConfirmDeleteId(null);
       showNotice('Listing removed.', 'success');
-      await fetchListings(user.uid);
     } catch (error) {
       showNotice('Error deleting listing: ' + error.message, 'error');
     }
@@ -2316,45 +1872,20 @@ function Dashboard() {
     navigate('/login');
   };
 
-  const handleJoinPool = async (pool) => {
-    if (!joinWeight || !pickupLocation) {
-      showNotice('Please provide both weight and pickup location on the highway.', 'error');
-      return;
-    }
-    const weight = parseInt(joinWeight, 10);
-    if (!weight || weight <= 0) {
-      showNotice('Enter a valid cargo weight in kg.', 'error');
-      return;
-    }
-    if (pool.filledCapacity + weight > pool.totalCapacity) {
-      showNotice(`Exceeds capacity! Only ${pool.totalCapacity - pool.filledCapacity}kg space left.`, 'error');
-      return;
-    }
-    try {
-      const pickupCoords = await geocodeLocation(pickupLocation.trim());
-      const isFull = (pool.filledCapacity + weight) >= pool.totalCapacity;
-      await updateDoc(doc(db, 'transport_pools', pool.id), {
-        filledCapacity: increment(weight),
-        farmerCount: increment(1),
-        status: isFull ? 'full' : 'open'
-      });
-      await addDoc(collection(db, `transport_pools/${pool.id}/joiners`), {
-        riderId: user.uid,
-        riderName: farmerData?.farmerName || 'Farmer',
-        farmerPhone: farmerData?.farmerPhone || farmerData?.phone || '',
-        weightAdded: weight,
-        pickupLocation: pickupLocation,
-        pickupCoords,
-        type: 'farmer',
-        timestamp: serverTimestamp()
-      });
-      setJoinId(null);
-      setJoinWeight('');
-      setPickupLocation('');
-      showNotice('Successfully reserved space on this Milk-Run truck!', 'success');
-    } catch (err) {
-      showNotice(err.message, 'error');
-    }
+  const voiceActions = {
+    go: (next) => { setShowAddForm(false); setView(next); },
+    scan: () => { setScannedItems([]); setShowCameraModal(true); },
+    publish: (d) => publishListing({ name: d.crop, quantity: d.kg, price: d.price, grade: d.grade }),
+    order: (o, action) => callApi(auth, 'orders', { action, orderId: o.id }),
+    removeListing: (l) => changeListing(l, { status: 'removed' }),
+    setPrice: (l, price) => changeListing(l, { price, originalPrice: price })
+  };
+  const voiceInfo = {
+    advice: (crop, grade) => suggestedPrice(mandi, crop, grade),
+    firstOrder: (status) => orders.filter((o) => o.status === status).at(-1),
+    listing: (crop) => liveListings.find((l) => cropKey(l.name) === cropKey(crop)),
+    mandi: (crop) => mandi?.rates.find((r) => r.key === cropKey(crop))?.gradeA ?? getCropIntel(crop).gradeA,
+    activeOrders: orders.filter(isActiveOrder).length, earned: totalEarnings, pending: pendingEarnings, score: khetScore
   };
 
   if (loading) return <KhetFlowLoader />;
@@ -2396,27 +1927,20 @@ function Dashboard() {
       )}
 
       {showPriceDiscovery && (
-        <PriceDiscoveryModal 
-          listing={newListing} 
-          setListing={setNewListing} 
-          onClose={() => setShowPriceDiscovery(false)} 
-          onConfirm={executeAddListing} 
-          farmerLocation={farmerData?.location}
-        />
+        <PriceReview listing={newListing} setListing={setNewListing} mandi={mandi} busy={uploading} onClose={() => setShowPriceDiscovery(false)} onConfirm={executeAddListing} />
       )}
 
-      {showVerificationModal && selectedOrder && (
-        <FarmerVerificationModal
-          order={selectedOrder}
-          onClose={() => { setShowVerificationModal(false); setSelectedOrder(null); }}
-          onVerify={async () => {
-            showNotice('Quality verified! Order is now In Transit.', 'success');
-            setShowVerificationModal(false);
-            setSelectedOrder(null);
-            await fetchOrders(user.uid);
-          }}
-        />
+      {editing && (
+        <div className="fixed inset-0 z-[210] flex items-center justify-center bg-slate-900/60 p-4">
+          <form onSubmit={saveEdit} className="bg-white rounded-2xl w-full max-w-sm p-5 space-y-4">
+            <h3 className="text-lg font-black text-slate-900">{tx(lang, editing.kind === 'price' ? 'changePrice' : 'restock')}: {editing.listing.name}</h3>
+            <label className="block text-sm font-bold text-slate-700">{editing.kind === 'price' ? t('price') : t('qty')}<input autoFocus type="number" min="0.5" step="0.5" required value={editing.value} onChange={(e) => setEditing({ ...editing, value: e.target.value })} className="mt-1 w-full rounded-xl border px-4 py-3 text-2xl font-black" /></label>
+            <div className="flex gap-2.5"><button type="button" onClick={() => setEditing(null)} className="flex-1 py-3 rounded-xl bg-slate-100 font-bold">{t('cancel')}</button><button className="flex-1 py-3 rounded-xl bg-emerald-600 text-white font-extrabold">OK</button></div>
+          </form>
+        </div>
       )}
+
+      <OrderBell orders={orders} lang={lang} notify={showNotice} />
 
       {showTrackingList && (
         <TrackingListModal
@@ -2432,7 +1956,7 @@ function Dashboard() {
 
       {/* Top Sticky Corporate Navbar */}
       <div className="sticky top-0 z-40 bg-white border-b border-slate-200/90 shadow-xs print:hidden">
-        <MandiTicker />
+        <MandiTicker mandi={mandi} />
         <div className="max-w-7xl mx-auto px-2.5 md:px-6 lg:px-8">
           <div className="flex flex-col md:flex-row justify-between items-center py-1.5 md:py-0 md:h-16 gap-1.5 md:gap-4">
             
@@ -2450,6 +1974,7 @@ function Dashboard() {
               </div>
 
               <div className="flex md:hidden items-center gap-1.5 shrink-0">
+                <SoundButton lang={lang} compact />
                 <LanguageSelector />
                 <button onClick={handleLogout} className="p-1.5 bg-slate-100 rounded-lg text-slate-500 hover:text-rose-600">
                   <LogOut className="w-3.5 h-3.5" />
@@ -2465,8 +1990,8 @@ function Dashboard() {
                 </button>
                 <button onClick={() => setView('orders')} className={`flex items-center gap-1.5 px-2.5 py-1.5 md:px-3 lg:px-3.5 rounded-lg text-[11px] lg:text-xs font-extrabold transition-all whitespace-nowrap relative ${view === 'orders' ? 'bg-white text-blue-600 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}>
                   <ShoppingBag className="w-3.5 h-3.5" /> {t('orders')}
-                  {orders.filter(o => o.status === 'pending' && !o.readyForPickup).length > 0 && (
-                    <span className="ml-1 px-1.5 bg-rose-500 text-white text-[9px] rounded-full">{orders.filter(o => o.status === 'pending' && !o.readyForPickup).length}</span>
+                  {orders.filter(o => ['placed', 'confirmed'].includes(o.status)).length > 0 && (
+                    <span className="ml-1 px-1.5 bg-rose-600 text-white text-[10px] rounded-full">{orders.filter(o => ['placed', 'confirmed'].includes(o.status)).length}</span>
                   )}
                 </button>
                 <button onClick={() => setView('transactions')} className={`flex items-center gap-1.5 px-2.5 py-1.5 md:px-3 lg:px-3.5 rounded-lg text-[11px] lg:text-xs font-extrabold transition-all whitespace-nowrap ${view === 'transactions' ? 'bg-white text-amber-600 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}>
@@ -2481,10 +2006,14 @@ function Dashboard() {
                 <button onClick={() => setView('transport')} className={`flex items-center gap-1.5 px-2.5 py-1.5 md:px-3 lg:px-3.5 rounded-lg text-[11px] lg:text-xs font-extrabold transition-all whitespace-nowrap ${view === 'transport' ? 'bg-white text-orange-600 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}>
                   <Truck className="w-3.5 h-3.5" /> {t('transport')}
                 </button>
+                <button onClick={() => setView('support')} className={`flex items-center gap-1.5 px-2.5 py-1.5 md:px-3 lg:px-3.5 rounded-lg text-[11px] lg:text-xs font-extrabold transition-all whitespace-nowrap ${view === 'support' ? 'bg-white text-rose-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}>
+                  <HelpCircle className="w-3.5 h-3.5" /> {tx(lang, 'support')}
+                </button>
               </div>
             </div>
 
             <div className="hidden md:flex items-center gap-2 shrink-0">
+              <SoundButton lang={lang} compact />
               <LanguageSelector />
               <button onClick={handleLogout} className="p-2 bg-slate-100 rounded-xl text-slate-500 hover:bg-rose-50 hover:text-rose-600 transition-all" title="Logout">
                 <LogOut className="w-4 h-4" />
@@ -2508,11 +2037,9 @@ function Dashboard() {
               <div>
                 <div className="flex items-center gap-2">
                   <h2 className="text-lg md:text-2xl font-black text-slate-900">{t('mandiRates')}</h2>
-                  <span className="bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1">
-                    <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse"></span>Live Agmarknet
-                  </span>
+                  <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${mandiBadge(mandi).live ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800'}`}>{mandiBadge(mandi).label}</span>
                 </div>
-                <p className="text-slate-500 font-medium text-xs md:text-sm mt-0.5">Compare Grade A wholesale mandi rates with <span className="hl-green">Grade B/C B2B rates</span>.</p>
+                <p className="text-slate-500 font-medium text-xs md:text-sm mt-0.5">{mandiBadge(mandi).detail}. Grade B and C prices are KhetFlow suggestions.</p>
               </div>
               <div className="relative w-full md:w-64">
                 <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
@@ -2525,25 +2052,21 @@ function Dashboard() {
                 <table className="w-full text-left min-w-[480px]">
                   <thead className="bg-slate-50 border-b border-slate-200/70 text-slate-500 text-[11px] uppercase font-extrabold">
                     <tr>
-                      <th className="px-4 py-3.5 md:px-6">Crop (Live)</th>
-                      <th className="px-4 py-3.5 md:px-6">Agmarknet (Gr A)</th>
+                      <th className="px-4 py-3.5 md:px-6">Crop</th>
+                      <th className="px-4 py-3.5 md:px-6">Mandi (best quality)</th>
                       <th className="px-4 py-3.5 md:px-6 text-emerald-700">Grade B (Est.)</th>
                       <th className="px-4 py-3.5 md:px-6 text-amber-700">Grade C (Est.)</th>
-                      <th className="px-4 py-3.5 md:px-6">Trend</th>
+                      <th className="px-4 py-3.5 md:px-6">Source</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-xs md:text-sm">
-                    {mandiRates.filter(r => r.crop.toLowerCase().includes(searchTerm)).map((rate, i) => (
+                    {(mandi?.rates || []).filter(r => r.crop.toLowerCase().includes(searchTerm)).sort((a, b) => Number(b.official) - Number(a.official)).map((rate, i) => (
                       <tr key={i} className="hover:bg-slate-50/70 transition-colors">
                         <td className="px-4 py-3.5 md:px-6 font-extrabold text-slate-900">{rate.crop}</td>
                         <td className="px-4 py-3.5 md:px-6 font-bold text-slate-500">₹{rate.gradeA}/kg</td>
                         <td className="px-4 py-3.5 md:px-6 font-extrabold text-emerald-700"><span className="hl-green">₹{rate.gradeB}/kg</span></td>
                         <td className="px-4 py-3.5 md:px-6 font-extrabold text-amber-700"><span className="hl-yellow">₹{rate.gradeC}/kg</span></td>
-                        <td className="px-4 py-3.5 md:px-6">
-                          {rate.trend === 'up' && <span className="text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md flex items-center gap-1 text-[11px] font-bold w-fit"><TrendingUp className="w-3 h-3" /> Up</span>}
-                          {rate.trend === 'down' && <span className="text-rose-600 bg-rose-50 px-2 py-0.5 rounded-md flex items-center gap-1 text-[11px] font-bold w-fit"><TrendingDown className="w-3 h-3" /> Down</span>}
-                          {rate.trend === 'stable' && <span className="text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md flex items-center gap-1 text-[11px] font-bold w-fit"><ArrowRight className="w-3 h-3" /> Stable</span>}
-                        </td>
+                        <td className="px-4 py-3.5 md:px-6 text-xs font-medium text-slate-500">{rate.official ? `Agmarknet, ${rate.market}, ${rate.date}` : 'KhetFlow reference'}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -2560,7 +2083,7 @@ function Dashboard() {
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-white border border-slate-200/80 p-4 md:p-6 rounded-2xl shadow-xs print:hidden gap-3">
               <div>
                 <h2 className="text-lg md:text-2xl font-black text-slate-900">KhetScore Profile ⭐️</h2>
-                <p className="text-slate-500 font-medium mt-0.5 text-xs md:text-sm">Your bank-grade agricultural credit certificate & explainable score breakdown.</p>
+                <p className="text-slate-500 font-medium mt-0.5 text-xs md:text-sm">A score from your completed KhetFlow sales. It is not a bank credit score.</p>
               </div>
               <button onClick={() => window.print()} className="bg-slate-900 text-white px-4 py-2.5 rounded-xl font-bold shadow-xs flex items-center gap-2 hover:bg-black transition-all text-xs md:text-sm">
                 <Download className="w-4 h-4" /> Download PDF
@@ -2575,7 +2098,7 @@ function Dashboard() {
               <div className="flex justify-between items-start border-b-2 border-slate-900 pb-4 mb-6 md:mb-8 relative z-10">
                 <div>
                   <h1 className="text-xl md:text-3xl font-black text-slate-900 tracking-tight uppercase">KHETFLOW</h1>
-                  <p className="text-[10px] md:text-xs font-extrabold text-slate-500 tracking-widest uppercase mt-0.5">Verified Financial Trust Report</p>
+                  <p className="text-[10px] md:text-xs font-extrabold text-slate-500 tracking-widest uppercase mt-0.5">Sales Record</p>
                 </div>
                 <div className="text-right">
                   <p className="text-[9px] md:text-[10px] font-bold text-slate-400 uppercase">Report Date</p>
@@ -2600,13 +2123,13 @@ function Dashboard() {
                   </div>
                   
                   <div className="p-3.5 md:p-4 rounded-2xl border border-emerald-200 bg-emerald-50/50">
-                    <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider mb-1">Risk Assessment</p>
+                    <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider mb-1">Sales record</p>
                     {khetScore >= INSURANCE_SCORE ? (
-                      <p className="text-sm md:text-base font-black text-emerald-700 uppercase flex items-center gap-1.5"><Check className="w-4 h-4"/> <span className="hl-green">Low Risk (Prime Micro-Loan Eligible)</span></p>
+                      <p className="text-sm md:text-base font-black text-emerald-700 uppercase flex items-center gap-1.5"><Check className="w-4 h-4"/> <span className="hl-green">Strong</span></p>
                     ) : khetScore >= 600 ? (
-                      <p className="text-sm md:text-base font-black text-amber-600 uppercase flex items-center gap-1.5"><AlertCircle className="w-4 h-4"/> Moderate Risk</p>
+                      <p className="text-sm md:text-base font-black text-amber-600 uppercase flex items-center gap-1.5"><AlertCircle className="w-4 h-4"/> Growing</p>
                     ) : (
-                      <p className="text-sm md:text-base font-black text-rose-600 uppercase flex items-center gap-1.5"><X className="w-4 h-4"/> High Risk</p>
+                      <p className="text-sm md:text-base font-black text-slate-600 uppercase flex items-center gap-1.5"><Sprout className="w-4 h-4"/> Just started</p>
                     )}
                   </div>
                 </div>
@@ -2640,19 +2163,19 @@ function Dashboard() {
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                   <div className="p-3.5 md:p-4 border border-slate-200/80 rounded-xl bg-white">
                     <p className="text-[9px] md:text-[10px] font-extrabold text-slate-400 uppercase mb-1">Total Deliveries</p>
-                    <p className="text-lg md:text-xl font-black text-slate-900">{orders.filter(o => o.status === 'delivered').length}</p>
+                    <p className="text-lg md:text-xl font-black text-slate-900">{completedOrders.length}</p>
                   </div>
                   <div className="p-3.5 md:p-4 border border-slate-200/80 rounded-xl bg-white">
                     <p className="text-[9px] md:text-[10px] font-extrabold text-slate-400 uppercase mb-1">Platform Revenue</p>
                     <p className="text-lg md:text-xl font-black text-emerald-700 truncate">₹{totalEarnings.toFixed(0)}</p>
                   </div>
                   <div className="p-3.5 md:p-4 border border-slate-200/80 rounded-xl bg-white">
-                    <p className="text-[9px] md:text-[10px] font-extrabold text-slate-400 uppercase mb-1">Reject / Defect Rate</p>
-                    <p className="text-lg md:text-xl font-black text-emerald-600">0.0%</p>
+                    <p className="text-[9px] md:text-[10px] font-extrabold text-slate-400 uppercase mb-1">Kitchen rating</p>
+                    <p className="text-lg md:text-xl font-black text-emerald-700">{ratings.length ? `${(ratings.reduce((s, o) => s + o.rating, 0) / ratings.length).toFixed(1)} of 5` : 'None yet'}</p>
                   </div>
                   <div className="p-3.5 md:p-4 border border-slate-200/80 rounded-xl bg-white">
-                    <p className="text-[9px] md:text-[10px] font-extrabold text-slate-400 uppercase mb-1">Loan Eligibility</p>
-                    <p className="text-lg md:text-xl font-black text-slate-900"><span className="hl-green">{khetScore >= LOAN_SCORE ? 'Eligible' : 'Building'}</span></p>
+                    <p className="text-[9px] md:text-[10px] font-extrabold text-slate-400 uppercase mb-1">Loan target ({LOAN_SCORE})</p>
+                    <p className="text-lg md:text-xl font-black text-slate-900"><span className="hl-green">{khetScore >= LOAN_SCORE ? 'Target reached' : 'Building'}</span></p>
                   </div>
                 </div>
               </div>
@@ -2668,7 +2191,7 @@ function Dashboard() {
                 </div>
                 <div className="text-right flex flex-col items-end">
                   <div className="w-14 h-14 md:w-16 md:h-16 border-2 border-emerald-600 rounded-full flex items-center justify-center rotate-[-10deg] mb-1.5 bg-emerald-50/50">
-                    <span className="text-[8px] md:text-[9px] font-black text-emerald-700 uppercase text-center leading-tight">Verified<br/>Asset</span>
+                    <span className="text-[8px] md:text-[9px] font-black text-emerald-700 uppercase text-center leading-tight">KhetFlow<br/>Record</span>
                   </div>
                   <p className="text-[9px] md:text-[10px] font-extrabold text-slate-400 uppercase">Authorized by KhetFlow</p>
                 </div>
@@ -2679,10 +2202,10 @@ function Dashboard() {
               <div className="bg-white border border-slate-200/80 p-5 md:p-6 rounded-2xl shadow-xs">
                 <h3 className="text-base md:text-lg font-black mb-3 flex items-center gap-2 text-slate-900">
                   <Zap className="w-4 h-4 text-amber-500" />
-                  Unlock Financial Power
+                  What your score can open later
                 </h3>
                 <p className="text-slate-600 font-medium text-xs leading-relaxed mb-4">
-                  Your main income comes from Grade A produce. KhetFlow turns your Grade B & C surplus into <span className="hl-green">verified digital cash flow</span>, building a credit history (KhetScore) that partner banks trust for micro-loans.
+                  Every completed sale raises your KhetScore. We plan to offer the services below with partner banks and insurers. <b>No partner is connected yet</b>, so nothing here is a loan or insurance offer.
                 </p>
                 <div className="space-y-2.5">
                   <div className={`p-3.5 rounded-xl border transition-colors ${khetScore >= LOAN_SCORE ? 'bg-emerald-50/40 border-emerald-200' : 'bg-slate-50 border-slate-200 opacity-70'}`}>
@@ -2691,8 +2214,8 @@ function Dashboard() {
                         <Check className="w-3 h-3 text-white" />
                       </div>
                       <div>
-                        <h4 className="font-extrabold text-xs md:text-sm text-slate-900">Instant Micro-Loans (Up to ₹50,000)</h4>
-                        <p className="text-[11px] font-medium text-slate-500 mt-0.5">Buy seeds & fertilizer now, repay seamlessly after harvest.</p>
+                        <h4 className="font-extrabold text-xs md:text-sm text-slate-900">Small loans (planned)</h4>
+                        <p className="text-[11px] font-medium text-slate-500 mt-0.5">Planned for scores of 650 and above.</p>
                       </div>
                     </div>
                   </div>
@@ -2702,8 +2225,8 @@ function Dashboard() {
                         <Check className="w-3 h-3 text-white" />
                       </div>
                       <div>
-                        <h4 className="font-extrabold text-xs md:text-sm text-slate-900">Zero-Deductible Crop Insurance</h4>
-                        <p className="text-[11px] font-medium text-slate-500 mt-0.5">Priority weather & flood protection unlocked at 750+ KhetScore.</p>
+                        <h4 className="font-extrabold text-xs md:text-sm text-slate-900">Crop insurance (planned)</h4>
+                        <p className="text-[11px] font-medium text-slate-500 mt-0.5">Planned for scores of 750 and above.</p>
                       </div>
                     </div>
                   </div>
@@ -2779,8 +2302,8 @@ function Dashboard() {
                   <Package className="w-3.5 h-3.5 md:w-4 md:h-4" />
                 </div>
                 <div className="mt-1">
-                  <div className="text-base md:text-2xl font-black text-slate-900 leading-none">{listings.length}</div>
-                  <div className="text-slate-500 font-bold text-[9px] md:text-xs mt-0.5">Active</div>
+                  <div className="text-base md:text-2xl font-black text-slate-900 leading-none">{liveListings.length}</div>
+                  <div className="text-slate-500 font-bold text-[9px] md:text-xs mt-0.5">{t('active')}</div>
                 </div>
               </div>
 
@@ -2892,7 +2415,7 @@ function Dashboard() {
                       </div>
                       <div>
                         <label className="text-xs font-bold text-slate-700 block mb-1">{t('price')}</label>
-                        <input type="number" className="w-full rounded-xl px-3.5 py-2.5 font-bold text-slate-900 text-xs md:text-sm" placeholder="Auto AI Price" value={newListing.price} onChange={(e) => setNewListing({...newListing, price: e.target.value})} />
+                        <input type="number" className="w-full rounded-xl px-3.5 py-2.5 font-bold text-slate-900 text-xs md:text-sm" placeholder="Suggested price" value={newListing.price} onChange={(e) => setNewListing({...newListing, price: e.target.value})} />
                       </div>
                     </div>
 
@@ -2907,11 +2430,11 @@ function Dashboard() {
 
                     <div>
                       <label className="text-xs font-bold text-slate-700 block mb-1">{t('desc')}</label>
-                      <textarea className="w-full rounded-xl px-3.5 py-2 h-16 resize-none font-medium text-slate-800 text-xs md:text-sm" placeholder="Describe the imperfections..." value={newListing.description} onChange={(e) => setNewListing({...newListing, description: e.target.value})} required />
+                      <textarea className="w-full rounded-xl px-3.5 py-2 h-16 resize-none font-medium text-slate-800 text-xs md:text-sm" placeholder="Describe the imperfections..." value={newListing.description} onChange={(e) => setNewListing({...newListing, description: e.target.value})} maxLength={600} />
                     </div>
 
                     <button type="submit" disabled={uploading} className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl shadow-xs transition-all text-xs md:text-sm">
-                      {uploading ? 'Processing...' : 'Review Live Price & List'}
+                      {uploading ? 'Processing...' : 'Check price and list'}
                     </button>
                   </div>
                 </form>
@@ -2937,6 +2460,7 @@ function Dashboard() {
                         }`}>
                           Grade {listing.grade}
                         </div>
+                        {!isListingLive(listing) && <div className="absolute inset-0 z-[5] bg-white/70 grid place-items-center"><span className="px-3 py-1 rounded-full bg-slate-900 text-white text-xs font-extrabold">{listing.hiddenByAdmin ? 'Hidden by KhetFlow' : tx(lang, { 'Sold out': 'soldOut', Paused: 'paused' }[listingBadge(listing).label] || 'paused')}</span></div>}
                         {listing.image && (listing.image.startsWith('data:') || listing.image.startsWith('http') || listing.image.startsWith('/')) ? (
                           <img src={listing.image} alt={listing.name} className="w-full h-full object-cover" />
                         ) : (
@@ -2957,13 +2481,19 @@ function Dashboard() {
                         <div className="h-1.5 flex-1 bg-slate-200 rounded-full overflow-hidden">
                           <div
                             className="h-full bg-emerald-500 rounded-full transition-all"
-                            style={{ width: `${Math.min(100, Math.max(8, Math.round((Number(listing.quantity || 0) / Math.max(1, Number(listing.initialQuantity || listing.quantity || 1))) * 100)))}%` }}
+                            style={{ width: `${Math.min(100, Math.max(0, Math.round((Number(listing.quantity || 0) / Math.max(1, Number(listing.initialQuantity || listing.quantity || 1))) * 100)))}%` }}
                           ></div>
                         </div>
                         <span className="text-[9px] md:text-[11px] font-extrabold text-slate-700 whitespace-nowrap">{listing.quantity} kg left</span>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-1.5 md:gap-2 mt-auto">
+                      <div className="grid grid-cols-2 gap-1.5 md:gap-2 mt-auto mb-1.5">
+                        <button onClick={() => setEditing({ kind: 'price', listing, value: listing.price })} className="py-2 rounded-lg border border-slate-200 text-slate-700 font-bold text-[11px] md:text-xs hover:bg-slate-50">{tx(lang, 'changePrice')}</button>
+                        {listing.quantity > 0 && ['active', 'paused'].includes(listing.status) && !listing.hiddenByAdmin
+                          ? <button onClick={() => changeListing(listing, { status: listing.status === 'active' ? 'paused' : 'active' }).catch(() => {})} className="py-2 rounded-lg border border-slate-200 text-slate-700 font-bold text-[11px] md:text-xs hover:bg-slate-50">{tx(lang, listing.status === 'active' ? 'pause' : 'resume')}</button>
+                          : <button disabled={listing.hiddenByAdmin} onClick={() => setEditing({ kind: 'stock', listing, value: 50 })} className="py-2 rounded-lg bg-emerald-600 text-white font-bold text-[11px] md:text-xs disabled:opacity-40">{tx(lang, 'restock')}</button>}
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5 md:gap-2">
                         <button onClick={() => { setSelectedListing(listing); setSelectedOrderForQR(null); setShowQRModal(true); }} className="flex items-center justify-center gap-1 py-1.5 md:py-2 rounded-lg border border-slate-200 text-slate-700 font-bold text-[10px] md:text-xs hover:bg-slate-50">
                           <QrCode className="w-3 h-3 md:w-3.5 md:h-3.5" /> Code
                         </button>
@@ -2981,86 +2511,9 @@ function Dashboard() {
 
         {/* --- ORDERS TAB --- */}
         {view === 'orders' && (
-          <div className="animate-in fade-in duration-300">
-            <div className="flex items-center gap-2.5 mb-4 bg-white border border-slate-200/80 px-4 py-3 rounded-2xl shadow-xs w-fit">
-              <h2 className="text-sm md:text-xl font-black text-slate-900">{t('receivedOrders')}</h2>
-              <span className="bg-blue-50 text-blue-700 border border-blue-200 text-xs px-2.5 py-0.5 rounded-full font-extrabold">{orders.length}</span>
-            </div>
-            {orders.length === 0 ? (
-              <div className="bg-white rounded-2xl border border-slate-200/80 p-10 text-center shadow-xs">
-                <ShoppingBag className="w-12 h-12 text-blue-300 mx-auto mb-2.5" />
-                <h3 className="text-base md:text-lg font-black text-slate-900 mb-1">No orders yet</h3>
-                <p className="text-slate-500 font-medium text-xs">Wait for businesses to discover your quality produce.</p>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 md:gap-5">
-                {orders.map((order) => {
-                  const farmerItems = order.items?.filter(item => item.farmerId === user.uid) || [];
-                  const orderTotal = farmerItems.reduce((sum, item) => sum + (item.price * item.cartQuantity), 0);
-                  const farmerEarning = (orderTotal * 0.9).toFixed(2);
-                  return (
-                    <div key={order.id} className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 md:p-5 flex flex-col">
-                      <div className="flex justify-between items-start mb-3 pb-3 border-b border-slate-100">
-                        <div>
-                          <p className="text-[10px] text-slate-400 font-mono font-bold">#{order.id.substring(0, 8)}</p>
-                          <h3 className="font-black text-slate-900 text-sm md:text-base">{order.businessName || 'Business Buyer'}</h3>
-                        </div>
-                        <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black border uppercase ${
-                          order.status === 'delivered'
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                            : order.status === 'picked'
-                              ? 'bg-blue-50 text-blue-700 border-blue-200'
-                              : order.status === 'accepted'
-                                ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
-                                : 'bg-amber-50 text-amber-700 border-amber-200'
-                        }`}>
-                          {order.status === 'accepted'
-                            ? 'Rider Assigned'
-                            : order.status === 'picked'
-                              ? 'In Transit'
-                              : order.status === 'delivered'
-                                ? 'Delivered'
-                                : order.readyForPickup
-                                  ? 'Ready for Pickup'
-                                  : 'Pending Prep'}
-                        </span>
-                      </div>
-                      <div className="space-y-1.5 mb-3 bg-slate-50 rounded-xl p-2.5">
-                        {farmerItems.map((item, i) => (
-                          <div key={i} className="flex justify-between text-xs font-bold text-slate-700">
-                            <span>{item.name} × {item.cartQuantity}kg</span>
-                            <span className="font-black">₹{item.price * item.cartQuantity}</span>
-                          </div>
-                        ))}
-                      </div>
-                      <div className="flex justify-between items-center mb-3 bg-emerald-50/50 p-3 rounded-xl border border-emerald-100">
-                        <span className="font-bold text-slate-700 text-xs">Net Earnings</span>
-                        <span className="text-base md:text-lg font-black text-emerald-700 hl-green">₹{farmerEarning}</span>
-                      </div>
-                      <div className="grid grid-cols-2 gap-2 mb-2">
-                        <button onClick={() => setTrackingOrder(order)} className="bg-white border border-slate-200 text-slate-700 font-bold py-2 rounded-xl hover:bg-slate-50 text-xs flex items-center justify-center gap-1">
-                          <Map className="w-3.5 h-3.5 text-emerald-600" /> Track Map
-                        </button>
-                        <button onClick={() => { setSelectedOrderForQR(order); setSelectedListing(null); setShowQRModal(true); }} className="bg-white border border-slate-200 text-slate-700 font-bold py-2 rounded-xl hover:bg-slate-50 text-xs flex items-center justify-center gap-1">
-                          <QrCode className="w-3.5 h-3.5 text-blue-600" /> Order QR
-                        </button>
-                      </div>
-                      {order.status === 'pending' && !order.readyForPickup && (
-                        <button onClick={() => markReadyForPickup(order.id)} className="w-full bg-slate-900 text-white font-bold py-2.5 rounded-xl text-xs">
-                          {farmerData?.hasTransport ? 'Pack Order' : 'Mark Ready for Pickup'}
-                        </button>
-                      )}
-                      {order.readyForPickup && order.status === 'pending' && farmerData?.hasTransport && (
-                        <button onClick={() => handleStartDelivery(order)} className="w-full bg-blue-600 text-white font-bold py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5">
-                          <ScanLine className="w-3.5 h-3.5" /> Start Delivery (QC)
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+          <OrdersPanel orders={orders} farmer={farmerData} lang={lang} notify={showNotice} onTrack={setTrackingOrder}
+            onQr={(order) => { setSelectedOrderForQR(order); setSelectedListing(null); setShowQRModal(true); }}
+            onReport={(id) => { setReportOrder(id); setView('support'); }} />
         )}
 
         {/* --- TRANSACTIONS TAB --- */}
@@ -3092,7 +2545,7 @@ function Dashboard() {
                       <tr key={i}>
                         <td className="px-4 py-3.5 md:px-6 font-mono font-bold text-slate-600">{txn.id}</td>
                         <td className="px-4 py-3.5 md:px-6 font-bold text-slate-700">{txn.date}</td>
-                        <td className="px-4 py-3.5 md:px-6"><span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold text-[11px]">Settled</span></td>
+                        <td className="px-4 py-3.5 md:px-6"><span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold text-[11px]">Completed</span></td>
                         <td className="px-4 py-3.5 md:px-6 text-right font-black text-emerald-700"><span className="hl-green">+₹{txn.amount}</span></td>
                       </tr>
                     ))}
@@ -3104,66 +2557,8 @@ function Dashboard() {
         )}
 
         {/* --- TRANSPORT POOLING TAB --- */}
-        {view === 'transport' && (
-          <div className="animate-in fade-in duration-300">
-            <div className="flex justify-between items-center bg-white border border-slate-200/80 px-4 py-3 rounded-2xl shadow-xs mb-4">
-              <h2 className="text-sm md:text-xl font-black text-slate-900 flex items-center gap-2">
-                {t('availablePools')}
-                <span className="bg-orange-50 text-orange-700 border border-orange-200 text-[10px] px-2.5 py-0.5 rounded-full font-black uppercase">Live Milk-Run</span>
-              </h2>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {transportPools.length === 0 ? (
-                <div className="col-span-full bg-white border border-slate-200/80 rounded-2xl p-10 text-center shadow-xs">
-                  <Truck className="w-12 h-12 text-slate-300 mx-auto mb-2.5" />
-                  <h3 className="font-black text-base md:text-lg text-slate-900">No trucks available right now</h3>
-                  <p className="text-slate-500 font-medium mt-0.5 text-xs">Check back when a Milk-Run driver creates a route.</p>
-                </div>
-              ) : (
-                transportPools.map((truck) => {
-                  const percent = Math.min(100, (truck.filledCapacity / truck.totalCapacity) * 100);
-                  const isFull = truck.status === 'full';
-                  return (
-                    <div key={truck.id} className="bg-white border border-slate-200/80 rounded-2xl p-4 md:p-5 shadow-xs flex flex-col justify-between">
-                      <div>
-                        <div className="flex justify-between items-start mb-3">
-                          <div>
-                            <h4 className="font-extrabold text-slate-900 text-sm md:text-base">{truck.origin} ➝ {truck.destination}</h4>
-                            <span className="text-xs text-slate-500 font-bold block mt-0.5">Driver: {truck.driverName}</span>
-                          </div>
-                          <span className={`text-[10px] font-black px-2.5 py-0.5 rounded-full uppercase ${isFull ? 'bg-rose-50 text-rose-600' : 'bg-emerald-50 text-emerald-700'}`}>{isFull ? 'Full' : 'Open'}</span>
-                        </div>
-                        <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 mb-3">
-                          <div className="flex justify-between text-xs font-bold text-slate-600 mb-1">
-                            <span>Capacity Filled</span>
-                            <span>{truck.filledCapacity}/{truck.totalCapacity} kg</span>
-                          </div>
-                          <div className="h-2 bg-slate-200 rounded-full overflow-hidden">
-                            <div className="h-full bg-orange-500 rounded-full" style={{ width: `${percent}%` }}></div>
-                          </div>
-                        </div>
-                      </div>
-                      {!isFull && (
-                        joinId === truck.id ? (
-                          <div className="space-y-2">
-                            <input type="text" placeholder="Pickup Location (e.g. NH37 Gate)" value={pickupLocation} onChange={e => setPickupLocation(e.target.value)} className="w-full px-3 py-2 rounded-xl border text-xs font-bold" />
-                            <div className="flex gap-2">
-                              <input type="number" placeholder="kg" value={joinWeight} onChange={e => setJoinWeight(e.target.value)} className="w-20 px-2.5 py-2 rounded-xl border text-xs font-bold text-center" />
-                              <button onClick={() => handleJoinPool(truck)} className="flex-1 bg-orange-600 text-white font-bold rounded-xl text-xs py-2">Confirm</button>
-                              <button onClick={() => setJoinId(null)} className="px-2.5 bg-slate-100 text-slate-500 rounded-xl text-xs font-bold">✕</button>
-                            </div>
-                          </div>
-                        ) : (
-                          <button onClick={() => setJoinId(truck.id)} className="w-full bg-orange-50 border border-orange-200 text-orange-700 font-bold py-2 rounded-xl hover:bg-orange-100 text-xs">{t('joinPool')}</button>
-                        )
-                      )}
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          </div>
-        )}
+        {view === 'transport' && <TrucksPanel place={farmerData?.location} lang={lang} />}
+        {view === 'support' && user && <SupportPanel uid={user.uid} orders={orders} orderId={reportOrder} setOrderId={setReportOrder} lang={lang} notify={showNotice} />}
       </div>
 
       {showCameraModal && (
@@ -3205,13 +2600,12 @@ function Dashboard() {
                   
                   <button 
                     onClick={() => {
-                      const intel = getCropIntel(batch.name);
                       setNewListing(prev => ({
                         ...prev,
                         name: batch.name,
                         grade: batch.grade,
                         quantity: batch.weight.toFixed(2),
-                        price: batch.grade === 'B' ? intel.gradeB : intel.gradeC,
+                        price: suggestedPrice(mandi, batch.name, batch.grade), priceEditedByUser: false,
                         description: batch.grade === 'C'
                           ? `AI-graded Grade C${batch.sampled ? ' (heap sample)' : ''}. Ideal for purees, gravies and processing.`
                           : `AI-graded Grade B${batch.sampled ? ' (heap sample)' : ''}. Firm quality, ideal for kitchen chopping.`,
@@ -3225,7 +2619,7 @@ function Dashboard() {
                     }}
                     className="w-full bg-emerald-600 text-white py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider hover:bg-emerald-700 transition-colors flex items-center justify-center gap-1.5"
                   >
-                    <Plus className="w-4 h-4" /> Check Live Price & List
+                    <Plus className="w-4 h-4" /> Check price and list
                   </button>
                 </div>
               ))}
@@ -3241,20 +2635,7 @@ function Dashboard() {
       )}
 
       <Chatbot />
-      <FarmerVoiceAssistant
-        setView={setView}
-        khetScore={khetScore}
-        totalEarnings={totalEarnings}
-        pendingEarnings={pendingEarnings}
-        transportPools={transportPools}
-        orders={orders}
-        setNewListing={setNewListing}
-        setShowAddForm={setShowAddForm}
-        setIsAutoFilled={setIsAutoFilled}
-        onOpenScan={() => { setScannedItems([]); setShowCameraModal(true); }}
-        lang={lang}
-        setLang={setLang}
-      />
+      <FarmerVoiceAssistant lang={lang} setLang={setLang} actions={voiceActions} info={voiceInfo} />
     </div>
   );
 }

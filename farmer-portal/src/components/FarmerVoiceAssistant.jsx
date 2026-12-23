@@ -1,603 +1,154 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { Mic, MicOff, CheckCircle2, X } from 'lucide-react';
+// Bol Kar Becho: the farmer speaks, the app asks for anything missing, reads it back and does it.
+import { useEffect, useRef, useState } from 'react';
+import { Mic, Square } from 'lucide-react';
+import { callApi } from '../../../shared/api.js';
+import { guessLanguage, understand } from '../../../shared/voiceIntent.js';
+import { auth } from '../firebase/config';
+import { browserSpeech, openMic, recordSentence, speak } from '../lib/listen';
+import { cropIn, tx } from '../lib/text';
 
-// Convert Assamese/Bengali and Devanagari numerals to standard digits (e.g. ৫০ -> 50)
-function normalizeNumerals(text) {
-  if (!text) return '';
-  const indicDigits = {
-    '০': '0', '১': '1', '২': '2', '৩': '3', '৪': '4',
-    '৫': '5', '৬': '6', '৭': '7', '৮': '8', '৯': '9',
-    '०': '0', '१': '1', '२': '2', '३': '3', '४': '4',
-    '५': '5', '६': '6', '७': '7', '८': '8', '९': '9'
-  };
-  return text.replace(/[০-৯०-९]/g, match => indicDigits[match] || match);
-}
+const MAX_TURNS = 10;
+const SERVER_DOWN = ['busy', 'limit', 'setup', 'network', 'ai', 'server'];
 
-// Automatic Language Detector (No manual selection needed!)
-function detectLanguageAutomatically(text) {
-  if (!text) return 'en';
+export default function FarmerVoiceAssistant({ lang, setLang, actions, info }) {
+  const [phase, setPhase] = useState('idle');
+  const [heard, setHeard] = useState('');
+  const [reply, setReply] = useState('');
+  const [level, setLevel] = useState(0);
+  const session = useRef(null);
+  const live = useRef({ actions, info });
+  useEffect(() => { live.current = { actions, info }; });
+  useEffect(() => () => session.current?.abort(), []);
+  useEffect(() => { window.speechSynthesis?.getVoices(); }, []);
 
-  // 1. Script-based detection
-  if (/[\u0980-\u09FF]/.test(text)) return 'as'; // Assamese / Bengali script
-  if (/[\u0900-\u097F]/.test(text)) return 'hi'; // Devanagari / Hindi script
+  const start = async () => {
+    if (session.current) { session.current.abort(); return; }
+    const stop = new AbortController();
+    const { signal } = stop;
+    session.current = stop;
+    let mic = null;
+    let spoken = lang;
+    let useBrowser = false;
+    setHeard('');
+    setReply('');
 
-  // 2. Phonetic / Transliterated vocabulary detection
-  const lower = text.toLowerCase();
-  const assameseKeywords = [
-    'mur', 'bechibo', 'khuju', 'khuzo', 'toka', 'tokat', 'bengena', 'asene', 
-    'kiman', 'poisa', 'uparjan', 'nohoru', 'bilahi', 'kobi', 'ada', 'gajor',
-    'skore', 'khet', 'dhor'
-  ];
-  const hindiKeywords = [
-    'mera', 'bechna', 'hai', 'kilo', 'rupaye', 'rupeye', 'kamai', 'dikhao', 
-    'fasal', 'khet', 'gaadi', 'kitna', 'tamatar', 'pyaaz', 'pyaz', 'aloo', 'adrak'
-  ];
-
-  if (assameseKeywords.some(w => lower.includes(w))) return 'as';
-  if (hindiKeywords.some(w => lower.includes(w))) return 'hi';
-
-  return 'en';
-}
-
-// Comprehensive Crop dictionary
-const CROPS = [
-  {
-    name: 'Onion',
-    as: 'পিয়াজ',
-    hi: 'प्याज',
-    matches: ['পিয়াজ', 'পিয়াঁজ', 'পেঁয়াজ', 'प्याज', 'कांदा', 'pyaz', 'pyaaz', 'kanda', 'onion', 'onions']
-  },
-  {
-    name: 'Tomato',
-    as: 'বিলাহী',
-    hi: 'टमाटर',
-    matches: ['বিলাহী', 'টমেটো', 'টমাটো', 'टमाटर', 'tamatar', 'tomato', 'tomatoes']
-  },
-  {
-    name: 'Potato',
-    as: 'আলু',
-    hi: 'आलू',
-    matches: ['আলু', 'आलू', 'बटाटा', 'aloo', 'alu', 'potato', 'potatoes']
-  },
-  {
-    name: 'Ginger',
-    as: 'আদা',
-    hi: 'अदरक',
-    matches: ['আদা', 'अदरक', 'adrak', 'ada', 'ginger']
-  },
-  {
-    name: 'Garlic',
-    as: 'নহৰু',
-    hi: 'लहसुन',
-    matches: ['নহৰু', 'লহসুন', 'लहसुन', 'lahsun', 'lasun', 'nohoru', 'garlic']
-  },
-  {
-    name: 'Carrot',
-    as: 'গাজৰ',
-    hi: 'गाजर',
-    matches: ['গাজৰ', 'গাजर', 'गाजर', 'gajar', 'carrot', 'carrots']
-  },
-  {
-    name: 'Cauliflower',
-    as: 'ফুলকবি',
-    hi: 'फूलगोभी',
-    matches: ['ফুলকবি', 'ফুলकबी', 'फूलगोभी', 'gobhi', 'fulkobi', 'cauliflower']
-  },
-  {
-    name: 'Cabbage',
-    as: 'বন্ধাকবি',
-    hi: 'पत्तागोभी',
-    matches: ['বন্ধাকবি', 'पत्तागोभी', 'patagobhi', 'bandhakobi', 'cabbage']
-  },
-  {
-    name: 'Spinach',
-    as: 'পালেং',
-    hi: 'पालक',
-    matches: ['পালেং', 'পালক', 'palak', 'paleng', 'spinach']
-  },
-  {
-    name: 'Brinjal',
-    as: 'বেঙেনা',
-    hi: 'बैंगन',
-    matches: ['বেঙেনা', 'बैंगन', 'baingan', 'bengena', 'brinjal', 'eggplant']
-  },
-  {
-    name: 'Okra',
-    as: 'ভেণ্ডি',
-    hi: 'भिंडी',
-    matches: ['ভেণ্ডি', 'भिंडी', 'bhindi', 'vendi', 'okra', 'ladyfinger']
-  },
-  {
-    name: 'Green Chilli',
-    as: 'জলকীয়া',
-    hi: 'हरी मिर्च',
-    matches: ['জলকীয়া', 'मिर्च', 'mirch', 'jolokia', 'chilli', 'green chilli']
-  }
-];
-
-export default function FarmerVoiceAssistant({
-  setView,
-  khetScore = 300,
-  totalEarnings = 0,
-  pendingEarnings = 0,
-  transportPools = [],
-  orders = [],
-  setNewListing,
-  setShowAddForm,
-  setIsAutoFilled,
-  onOpenScan,
-  lang = 'en',
-  setLang
-}) {
-  const [isListening, setIsListening] = useState(false);
-  const [liveSpeech, setLiveSpeech] = useState('');
-  const [statusMessage, setStatusMessage] = useState('');
-  const [actionDone, setActionDone] = useState(false);
-  const [audioWaves, setAudioWaves] = useState([30, 60, 90, 45, 75]);
-
-  const recognitionRef = useRef(null);
-  const waveIntervalRef = useRef(null);
-  const dismissTimeoutRef = useRef(null);
-
-  // Sync TTS voices when browser populates speechSynthesis asynchronously
-  useEffect(() => {
-    if (!window.speechSynthesis) return undefined;
-    const handleVoicesChanged = () => {
-      window.speechSynthesis.getVoices();
+    const say = async (key, vars) => {
+      const line = tx(spoken, key, vars);
+      setReply(line);
+      setPhase('speaking');
+      await speak(line, spoken, signal);
     };
-    window.speechSynthesis.onvoiceschanged = handleVoicesChanged;
-    handleVoicesChanged();
-    return () => {
-      if (window.speechSynthesis) window.speechSynthesis.onvoiceschanged = null;
+
+    const listen = async (expect = null) => {
+      if (signal.aborted) return { intent: 'stop' };
+      setPhase('listening');
+      if (!useBrowser) {
+        try {
+          const audio = await recordSentence(mic, { onLevel: setLevel, signal });
+          if (signal.aborted) return { intent: 'stop' };
+          if (!audio) return { intent: 'nothing' };
+          setPhase('thinking');
+          const r = await callApi(auth, 'voice', { action: 'hear', audio, lang: spoken, expect });
+          if (signal.aborted) return { intent: 'stop' };
+          setHeard(r.said);
+          // Short answers like "20" say nothing about the language, so only full sentences switch it.
+          if (!expect && r.said.split(' ').length > 2 && r.lang !== spoken) { spoken = r.lang; setLang(r.lang); }
+          return r.result;
+        } catch (err) {
+          if (!SERVER_DOWN.includes(err.code)) throw err;
+          useBrowser = true;
+          setPhase('listening');
+        }
+      }
+      const said = await browserSpeech(spoken, signal).catch(() => { throw new Error(tx(spoken, 'notHeard')); });
+      if (signal.aborted) return { intent: 'stop' };
+      setHeard(said);
+      if (!expect && said.split(' ').length > 2) spoken = guessLanguage(said, spoken);
+      return understand(said, expect);
     };
-  }, []);
 
-  // Natural Human-Like Text-To-Speech Engine
-  const speakNaturally = (text, targetLang) => {
-    if (!window.speechSynthesis) return;
-    try {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(text);
-      
-      utterance.rate = 0.90;
-      utterance.pitch = 1.0;
+    const isYes = async () => (await listen('confirm')).intent === 'yes';
 
-      const voices = window.speechSynthesis.getVoices() || [];
-      const isHighQuality = (v) => 
-        v.name.includes('Natural') || 
-        v.name.includes('Google') || 
-        v.name.includes('Neural') || 
-        v.name.includes('Enhanced') || 
-        v.name.includes('Premium') ||
-        v.name.includes('India');
-
-      let langPrefix = targetLang === 'as' ? 'bn' : targetLang === 'hi' ? 'hi' : 'en';
-
-      let matchedVoice = voices.find(v => isHighQuality(v) && v.lang.toLowerCase().startsWith(langPrefix));
-      if (!matchedVoice) matchedVoice = voices.find(v => v.lang.toLowerCase().startsWith(langPrefix));
-      if (!matchedVoice) matchedVoice = voices.find(v => isHighQuality(v) && v.lang.includes('IN'));
-      if (!matchedVoice) matchedVoice = voices.find(v => isHighQuality(v));
-
-      if (matchedVoice) utterance.voice = matchedVoice;
-
-      window.speechSynthesis.speak(utterance);
-    } catch (e) {
-      console.warn("TTS Error:", e);
-    }
-  };
-
-  // Ultra-Smart & Flexible Intent Parser
-  const processVoiceInput = (rawSpeech) => {
-    if (!rawSpeech || !rawSpeech.trim()) return;
-
-    // 1. AUTOMATIC LANGUAGE DETECTION
-    const detectedLang = detectLanguageAutomatically(rawSpeech);
-    if (setLang && detectedLang !== lang) {
-      setLang(detectedLang);
-    }
-
-    const normalized = normalizeNumerals(rawSpeech.toLowerCase().trim());
-    setLiveSpeech(rawSpeech);
-
-    // ----------------------------------------------------
-    // 1. PRODUCE SELLING & AUTO-FILL
-    // e.g.: "মই ৫০ কেজি পিয়াজ ১২ টকাত বেচিব খোজোঁ",
-    // "50 kilo pyaz 12 rupaye me bechna hai", "sell 50kg onions at 12"
-    // ----------------------------------------------------
-    let matchedCrop = null;
-    for (const crop of CROPS) {
-      if (crop.matches.some(m => normalized.includes(m.toLowerCase()))) {
-        matchedCrop = crop;
-        break;
+    const sell = async (first) => {
+      const draft = { crop: first.crop, kg: first.kg, price: first.price, grade: first.grade || 'B' };
+      let quiet = 0;
+      for (let turn = 0; turn < MAX_TURNS && !signal.aborted; turn++) {
+        const need = !draft.crop ? 'crop' : !(draft.kg > 0) ? 'kg' : !(draft.price > 0) ? 'price' : 'confirm';
+        const name = draft.crop && cropIn(spoken, draft.crop);
+        const advice = draft.crop ? live.current.info.advice(draft.crop, draft.grade) : 0;
+        await say({ crop: 'askCrop', kg: 'askKg', price: 'askPrice', confirm: 'confirm' }[need], { crop: name, kg: draft.kg, price: need === 'price' ? advice : draft.price, grade: draft.grade });
+        const r = await listen(need);
+        if (r.intent === 'stop') return;
+        if (r.intent === 'no') { await say('stopped'); return; }
+        if (r.intent === 'nothing' || r.intent === 'unknown') { quiet += 1; if (quiet >= 3) { await say('stopped'); return; } await say(r.intent === 'nothing' ? 'notHeard' : 'notKnown'); continue; }
+        quiet = 0;
+        if (r.intent === 'yes' && need === 'price') draft.price = advice;
+        else if (r.intent === 'yes' && need === 'confirm') {
+          setPhase('thinking');
+          await live.current.actions.publish(draft);
+          await say('listed', { kg: draft.kg, crop: name });
+          return;
+        }
+        ['crop', 'kg', 'price', 'grade'].forEach((k) => { if (r[k]) draft[k] = r[k]; });
       }
-    }
+    };
 
-    const sellTriggers = [
-      'বেচিব', 'বিক্ৰী', 'বেচিম', 'বেচা', 'খোজোঁ', 'তালিকা',
-      'बेचना', 'बेचूं', 'बेचनी', 'बेचेंगे', 'लिस्ट', 'डालना', 'बिक्री',
-      'sell', 'list', 'selling', 'add', 'produce'
-    ];
-    const hasSellWord = sellTriggers.some(w => normalized.includes(w));
-
-    let qtyMatch = normalized.match(/(\d+(\.\d+)?)\s*(কেজি|কিলো|কিলোগ্ৰাম|কে\.জি|kg|kilo|kgs|किलो|किलोग्राम|केजी)/i);
-    let detectedQty = qtyMatch ? qtyMatch[1] : null;
-
-    let priceMatch = normalized.match(/(\d+(\.\d+)?)\s*(টকা|টকাত|টকাৰ|দৰত|रुपये|रुपए|रु|rs|rupee|rupees|₹|भाव|रेट)/i);
-    let detectedPrice = priceMatch ? priceMatch[1] : null;
-
-    if (!detectedQty || !detectedPrice) {
-      const allNumbers = normalized.match(/\b\d+(\.\d+)?\b/g);
-      if (allNumbers && allNumbers.length >= 2) {
-        if (!detectedQty) detectedQty = allNumbers[0];
-        if (!detectedPrice) detectedPrice = allNumbers[1];
-      } else if (allNumbers && allNumbers.length === 1 && !detectedQty) {
-        detectedQty = allNumbers[0];
+    const obey = async (r) => {
+      const { actions: a, info: i } = live.current;
+      const name = r.crop && cropIn(spoken, r.crop);
+      switch (r.intent) {
+        case 'list': case 'fill': return sell(r);
+        case 'accept_order': { const o = i.firstOrder('placed'); if (!o) return say('noOrder'); await a.order(o, 'farmer_accept'); return say('accepted'); }
+        case 'reject_order': { const o = i.firstOrder('placed'); if (!o) return say('noOrder'); await say('sureReject', { name: o.businessName }); if (!(await isYes())) return say('stopped'); await a.order(o, 'farmer_reject'); return say('rejected'); }
+        case 'mark_ready': { const o = i.firstOrder('confirmed'); if (!o) return say('noOrder'); await a.order(o, 'mark_ready'); return say('readied'); }
+        case 'remove_listing': { const l = i.listing(r.crop); if (!l) return say('noListing', { crop: name }); await say('sureRemove', { crop: name }); if (!(await isYes())) return say('stopped'); await a.removeListing(l); return say('removed', { crop: name }); }
+        case 'change_price': { const l = i.listing(r.crop); if (!l) return say('noListing', { crop: name }); await a.setPrice(l, r.price); return say('priceSet', { crop: name, price: r.price }); }
+        case 'orders': a.go('orders'); return say('sayOrders', { n: i.activeOrders });
+        case 'earnings': a.go('transactions'); return say('sayEarn', { earned: Math.round(i.earned), pending: Math.round(i.pending) });
+        case 'score': a.go('khetscore'); return say('sayScore', { score: i.score });
+        case 'mandi': a.go('mandi'); return r.crop ? say('sayMandi', { crop: name, price: i.mandi(r.crop) }) : say('sayRates');
+        case 'transport': a.go('transport'); return say('sayTrucks');
+        case 'complaint': a.go('support'); return say('saySupport');
+        case 'scan': a.scan(); return say('sayScan');
+        case 'no': return say('stopped');
+        case 'nothing': return say('notHeard');
+        case 'stop': return undefined;
+        default: return say('notKnown');
       }
-    }
-
-    if (matchedCrop && (hasSellWord || detectedQty || detectedPrice)) {
-      const finalQty = detectedQty || '50';
-      const finalPrice = detectedPrice || '12';
-      const cropLabel = matchedCrop[detectedLang] || matchedCrop.name;
-
-      setView('listings');
-      if (setIsAutoFilled) setIsAutoFilled(false);
-      if (setShowAddForm) setShowAddForm(true);
-
-      if (setNewListing) {
-        setNewListing(prev => ({
-          ...prev,
-          name: matchedCrop.name,
-          quantity: finalQty,
-          price: finalPrice,
-          grade: 'B'
-        }));
-      }
-
-      const naturalReplies = {
-        as: `আপোনাৰ ${finalQty} কেজি ${cropLabel}, ${finalPrice} টকা দৰত ফৰ্মত ভৰোৱা হৈছে।`,
-        hi: `जी, आपका ${finalQty} किलो ${cropLabel}, ${finalPrice} रुपये प्रति किलो के भाव से फॉर्म में भर दिया गया है।`,
-        en: `Done! Auto-filled ${finalQty} kg of ${matchedCrop.name}, at ${finalPrice} rupees per kilo.`
-      };
-
-      speakNaturally(naturalReplies[detectedLang] || naturalReplies.en, detectedLang);
-      setStatusMessage(`${finalQty} kg ${matchedCrop.name} @ ₹${finalPrice}/kg Auto-Filled ✅`);
-      setActionDone(true);
-      autoCloseAfterDelay();
-      return;
-    }
-
-    // ----------------------------------------------------
-    // 2. KHETSCORE / CREDIT / LOANS
-    // ----------------------------------------------------
-    const scoreWords = [
-      'score', 'khet', 'credit', 'loan', 'bank', 'eligibility', 'points', 'trust', 'karz',
-      'स्कोर', 'खेत', 'क्रेडिट', 'लोन', 'कर्ज', 'बैंक', 'पात्रता',
-      'স্কোৰ', 'খেত', 'ক্ৰেডিট', 'ঋণ', 'বেংক', 'যোগ্য'
-    ];
-    if (scoreWords.some(w => normalized.includes(w))) {
-      setView('khetscore');
-      const liveScore = Number.isFinite(Number(khetScore)) ? Number(khetScore) : 300;
-      const messages = {
-        en: `Your verified KhetScore is ${liveScore}. ${liveScore >= 650 ? 'You are eligible for bank micro-loans.' : 'Sell more produce to reach 650.'}`,
-        hi: `आपका खेत स्कोर ${liveScore} है। ${liveScore >= 650 ? 'आप बैंक माइक्रो-लोन के लिए पात्र हैं।' : 'लोन के लिए और फसल बेचें।'}`,
-        as: `আপোনাৰ খেত স্কোৰ হৈছে ${liveScore}। ${liveScore >= 650 ? 'আপুনি বেংক ঋণৰ বাবে যোগ্য।' : 'ঋণ পাবলৈ আৰু কিছু ফচল বিক্ৰী কৰক।'}`
-      };
-      speakNaturally(messages[detectedLang] || messages.en, detectedLang);
-      setStatusMessage(`KhetScore: ${liveScore} ⭐`);
-      setActionDone(true);
-      autoCloseAfterDelay();
-      return;
-    }
-
-    // ----------------------------------------------------
-    // 3. TRUCKS / TRANSPORT / MILK-RUN
-    // ----------------------------------------------------
-    const truckWords = [
-      'truck', 'trucks', 'transport', 'tempo', 'vehicle', 'pickup', 'pool', 'pooling', 'milk', 'gadi', 'gaadi',
-      'ट्रक', 'गाड़ी', 'ट्रांसपोर्ट', 'टेंपो', 'पूलिंग', 'पिकअप',
-      'ট্ৰাক', 'গাড়ী', 'পৰিবহন', 'পিকআপ', 'টেম্পো', 'মিল্ক'
-    ];
-    if (truckWords.some(w => normalized.includes(w))) {
-      setView('transport');
-      const count = Array.isArray(transportPools) ? transportPools.length : 0;
-      const messages = {
-        en: count > 0 ? `Showing transport pooling. ${count} Milk-Run tempos are available on your route.` : 'Showing transport pooling. No active Milk-Run trucks on your route right now.',
-        hi: count > 0 ? `ट्रांसपोर्ट पूलिंग दिखाया जा रहा है। आपके रूट पर ${count} ट्रक और टेंपो उपलब्ध हैं।` : 'ट्रांसपोर्ट पूलिंग दिखाया जा रहा है। अभी कोई सक्रिय ट्रक उपलब्ध नहीं है।',
-        as: count > 0 ? `পৰিবহন পূলিং দেখুওৱা হৈছে। আপোনাৰ পথত ${count} খন ট্ৰাক আৰু টেম্পো উপলব্ধ আছে।` : 'পৰিবহন পূলিং দেখুওৱা হৈছে। এতিয়া কোনো ট্ৰাক উপলব্ধ নাই।'
-      };
-      speakNaturally(messages[detectedLang] || messages.en, detectedLang);
-      setStatusMessage(`${count} Milk-Run Trucks 🚚`);
-      setActionDone(true);
-      autoCloseAfterDelay();
-      return;
-    }
-
-    // ----------------------------------------------------
-    // 4. EARNINGS / MONEY / MONTHLY INCOME
-    // ----------------------------------------------------
-    const earningWords = [
-      'earning', 'earnings', 'money', 'payment', 'income', 'paid', 'profit', 'balance', 'month', 'kamai', 'paisa',
-      'कमाई', 'पैसे', 'पेमेंट', 'इनकम', 'महीने', 'रुपये',
-      'উপাৰ্জন', 'পইচা', 'টকা', 'ধন', 'লাভ', 'মাহ', 'পেমেন্ট'
-    ];
-    if (earningWords.some(w => normalized.includes(w))) {
-      setView('transactions');
-      const earned = Math.round(Number(totalEarnings) || 0);
-      const pending = Math.round(Number(pendingEarnings) || 0);
-      const messages = {
-        en: `Your verified earnings are ${earned} rupees, with ${pending} rupees pending clearance.`,
-        hi: `आपकी कुल कमाई ${earned} रुपये है, और ${pending} रुपये पेंडिंग है।`,
-        as: `আপোনাৰ মুঠ উপাৰ্জন হৈছে ${earned} টকা, আৰু ${pending} টকা জমা হ'বলৈ বাকী আছে।`
-      };
-      speakNaturally(messages[detectedLang] || messages.en, detectedLang);
-      setStatusMessage(`Earned: ₹${earned} | Pending: ₹${pending} 💰`);
-      setActionDone(true);
-      autoCloseAfterDelay();
-      return;
-    }
-
-    // ----------------------------------------------------
-    // 5. AI SCAN / CAMERA
-    // ----------------------------------------------------
-    const scanWords = [
-      'scan', 'camera', 'photo', 'picture', 'image', 'grade',
-      'स्कैन', 'कैमरा', 'फोटो', 'तस्वीर', 'जांच',
-      'স্কেন', 'কেমেৰা', 'ফটো', 'ছবি', 'পৰীক্ষা'
-    ];
-    if (scanWords.some(w => normalized.includes(w))) {
-      if (onOpenScan) onOpenScan();
-      const messages = {
-        en: 'Opening AI Magic Scan camera.',
-        hi: 'एआई मैजिक स्कैन कैमरा खोला जा रहा है।',
-        as: 'AI মেজিক স্কেন কেমেৰা খোলা হৈছে।'
-      };
-      speakNaturally(messages[detectedLang] || messages.en, detectedLang);
-      setStatusMessage('AI Magic Scanner Ready 📸');
-      setActionDone(true);
-      autoCloseAfterDelay();
-      return;
-    }
-
-    // ----------------------------------------------------
-    // 6. MANDI RATES
-    // ----------------------------------------------------
-    const mandiWords = [
-      'mandi', 'rate', 'rates', 'market', 'price', 'bhav',
-      'मंडी', 'भाव', 'दाम', 'रेट', 'बाजार',
-      'মন্ডি', 'দৰ', 'দাম', 'বজাৰ', 'ৰেট'
-    ];
-    if (mandiWords.some(w => normalized.includes(w))) {
-      setView('mandi');
-      const messages = {
-        en: 'Showing live Agmarknet mandi rates.',
-        hi: 'लाइव मंडी भाव दिखाए जा रहे हैं।',
-        as: 'বজাৰৰ লাইভ দৰ দেখুওৱা হৈছে।'
-      };
-      speakNaturally(messages[detectedLang] || messages.en, detectedLang);
-      setStatusMessage('Live Mandi Rates 📊');
-      setActionDone(true);
-      autoCloseAfterDelay();
-      return;
-    }
-
-    // ----------------------------------------------------
-    // 7. ORDERS
-    // ----------------------------------------------------
-    const orderWords = [
-      'order', 'orders', 'customer', 'buyers', 'status',
-      'ऑर्डर', 'ग्राहक', 'खरीदार',
-      'অৰ্ডাৰ', 'গ্ৰাহক', 'ক্ৰেতা'
-    ];
-    if (orderWords.some(w => normalized.includes(w))) {
-      setView('orders');
-      const count = orders?.length || 0;
-      const messages = {
-        en: `You have ${count} received orders from HORECA buyers.`,
-        hi: `आपको कुल ${count} ऑर्डर मिले हैं।`,
-        as: `আপুনি মুঠ ${count} টা অৰ্ডাৰ লাভ কৰিছে।`
-      };
-      speakNaturally(messages[detectedLang] || messages.en, detectedLang);
-      setStatusMessage(`${count} Active Orders 📦`);
-      setActionDone(true);
-      autoCloseAfterDelay();
-      return;
-    }
-
-    // Fallback if not matched
-    setStatusMessage(`Heard: "${rawSpeech}"`);
-    setActionDone(true);
-    autoCloseAfterDelay();
-  };
-
-  const autoCloseAfterDelay = () => {
-    if (dismissTimeoutRef.current) clearTimeout(dismissTimeoutRef.current);
-    dismissTimeoutRef.current = setTimeout(() => {
-      setIsListening(false);
-      setStatusMessage('');
-      setActionDone(false);
-    }, 4500);
-  };
-
-  // Toggle Speech Recognition
-  const toggleListening = () => {
-    if (isListening) {
-      if (recognitionRef.current) recognitionRef.current.stop();
-      setIsListening(false);
-      clearInterval(waveIntervalRef.current);
-      return;
-    }
-
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      setStatusMessage('Speech API not supported in browser');
-      setActionDone(true);
-      autoCloseAfterDelay();
-      return;
-    }
+    };
 
     try {
-      if (recognitionRef.current) recognitionRef.current.abort();
-
-      const recognition = new SpeechRecognition();
-      recognition.lang = lang === 'hi' ? 'hi-IN' : lang === 'as' ? 'bn-IN' : 'en-IN';
-      recognition.continuous = false;
-      recognition.interimResults = true;
-      recognition.maxAlternatives = 1;
-
-      recognition.onstart = () => {
-        setIsListening(true);
-        setLiveSpeech('');
-        setStatusMessage('Listening naturally...');
-        setActionDone(false);
-        waveIntervalRef.current = setInterval(() => {
-          setAudioWaves([
-            Math.floor(Math.random() * 80) + 20,
-            Math.floor(Math.random() * 95) + 30,
-            Math.floor(Math.random() * 75) + 25,
-            Math.floor(Math.random() * 100) + 40,
-            Math.floor(Math.random() * 60) + 20
-          ]);
-        }, 120);
-      };
-
-      recognition.onresult = (event) => {
-        let currentInterim = '';
-        let finalTranscript = '';
-
-        for (let i = event.resultIndex; i < event.results.length; ++i) {
-          if (event.results[i].isFinal) {
-            finalTranscript += event.results[i][0].transcript;
-          } else {
-            currentInterim += event.results[i][0].transcript;
-          }
-        }
-
-        if (currentInterim) setLiveSpeech(currentInterim);
-        if (finalTranscript) {
-          setLiveSpeech(finalTranscript);
-          processVoiceInput(finalTranscript);
-        }
-      };
-
-      recognition.onerror = (event) => {
-        console.warn("Speech error:", event.error);
-        setIsListening(false);
-        clearInterval(waveIntervalRef.current);
-      };
-
-      recognition.onend = () => {
-        setIsListening(false);
-        clearInterval(waveIntervalRef.current);
-      };
-
-      recognitionRef.current = recognition;
-      recognition.start();
-    } catch (e) {
-      console.error("Speech init error:", e);
-      setIsListening(false);
-      clearInterval(waveIntervalRef.current);
+      if (navigator.mediaDevices?.getUserMedia && window.MediaRecorder) mic = await openMic();
+      else useBrowser = true;
+      await obey(await listen());
+    } catch (err) {
+      if (!signal.aborted) {
+        const denied = err.name === 'NotAllowedError' || err.name === 'NotFoundError';
+        await say(denied ? 'noMic' : 'failed', { why: err.message });
+      }
+    } finally {
+      mic?.close();
+      session.current = null;
+      setLevel(0);
+      setPhase('idle');
+      if (signal.aborted) setReply('');
+      else setTimeout(() => { if (!session.current) setReply(''); }, 5000);
     }
   };
 
+  const active = phase !== 'idle';
   return (
-    <>
-      {/* 
-        ========================================================================
-        1. SLEEK MOBILE-FIRST CIRCULAR FLOATING VOICE BUTTON (Bottom-Left)
-        Ergonomic on smartphones: perfectly aligned with safe margins
-        ========================================================================
-      */}
-      <div className="fixed bottom-5 left-4 md:bottom-6 md:left-6 z-40">
-        <button
-          onClick={toggleListening}
-          className={`pointer-events-auto p-3.5 md:p-4 rounded-full shadow-[0_8px_25px_0_rgba(16,185,129,0.2)] transition-all hover:scale-105 active:scale-95 touch-manipulation relative ${
-            isListening 
-              ? 'bg-rose-500 text-white border-2 border-rose-300 ring-4 ring-rose-200/70 animate-pulse' 
-              : 'bg-white/90 backdrop-blur-xl border border-white text-emerald-600 hover:text-emerald-700 active:bg-slate-50'
-          }`}
-          title="Speak to KhetFlow"
-          aria-label="Voice Command Assistant"
-        >
-          <div className="relative flex items-center justify-center">
-            {isListening ? (
-              <MicOff className="w-6 h-6 md:w-7 md:h-7 text-white" />
-            ) : (
-              <Mic className="w-6 h-6 md:w-7 md:h-7" />
-            )}
-            {!isListening && (
-              <span className="absolute -top-0.5 -right-0.5 w-3 h-3 md:w-3.5 md:h-3.5 bg-emerald-500 rounded-full border-2 border-white animate-pulse"></span>
-            )}
-          </div>
-        </button>
-      </div>
-
-      {/* 
-        ========================================================================
-        2. MOBILE-FRIENDLY FLOATING VOICE BAR
-        - On mobile: floats above the bottom buttons (bottom-20 md:bottom-8)
-          so it NEVER collides with or hides the Mic and Chatbot buttons!
-        - Text wraps cleanly on mobile (no awkward clipping/truncate)
-        ========================================================================
-      */}
-      {(isListening || statusMessage) && (
-        <div className="fixed bottom-20 md:bottom-8 left-1/2 -translate-x-1/2 z-50 w-[92vw] max-w-md animate-in slide-in-from-bottom-3 duration-300 pointer-events-auto px-1">
-          <div className="bg-slate-900/95 text-white backdrop-blur-2xl border border-white/15 rounded-2xl md:rounded-full px-3.5 py-2.5 md:px-5 md:py-3 shadow-2xl flex items-center justify-between gap-2.5">
-            
-            {/* Left: Indicator & Responsive Soundwave */}
-            <div className="flex items-center gap-2.5 min-w-0 flex-1">
-              <div className={`w-7 h-7 md:w-8 md:h-8 rounded-full flex items-center justify-center shrink-0 ${actionDone ? 'bg-emerald-500 text-white' : 'bg-emerald-500/20 text-emerald-400'}`}>
-                {actionDone ? (
-                  <CheckCircle2 className="w-4 h-4 md:w-4.5 md:h-4.5 text-white" />
-                ) : (
-                  <Mic className="w-3.5 h-3.5 md:w-4 md:h-4 text-emerald-400 animate-pulse" />
-                )}
-              </div>
-
-              {/* Live soundwave animation */}
-              {isListening && (
-                <div className="flex items-center gap-0.5 md:gap-1 h-3.5 shrink-0">
-                  {audioWaves.map((h, i) => (
-                    <span 
-                      key={i} 
-                      className="w-0.5 bg-emerald-400 rounded-full transition-all duration-100"
-                      style={{ height: `${h}%` }}
-                    ></span>
-                  ))}
-                </div>
-              )}
-
-              {/* Dynamic Multiline Text (Prevents truncation on narrow screens) */}
-              <div className="min-w-0 flex-1">
-                <p className="text-[11px] sm:text-xs md:text-sm font-semibold text-slate-100 leading-snug line-clamp-2 break-words">
-                  {liveSpeech ? `"${liveSpeech}"` : (isListening ? 'Listening naturally in your language...' : statusMessage)}
-                </p>
-                {liveSpeech && statusMessage && (
-                  <p className="text-[10px] md:text-xs text-emerald-400 font-bold truncate mt-0.5">
-                    {statusMessage}
-                  </p>
-                )}
-              </div>
-            </div>
-
-            {/* Right: Quick Close Tap Target */}
-            <button
-              onClick={() => {
-                if (recognitionRef.current) recognitionRef.current.stop();
-                setIsListening(false);
-                setStatusMessage('');
-                setActionDone(false);
-              }}
-              className="p-1.5 md:p-2 rounded-full text-slate-400 hover:text-white active:bg-white/10 transition-colors shrink-0 touch-manipulation"
-              title="Dismiss"
-              aria-label="Close"
-            >
-              <X className="w-4 h-4" />
-            </button>
-
-          </div>
+    <div className="fixed bottom-4 left-4 right-20 z-50 flex items-end gap-3 pointer-events-none">
+      <button type="button" onClick={start} aria-label={tx(lang, active ? 'silence' : 'tapSpeak')} className={`pointer-events-auto shrink-0 h-16 rounded-full shadow-xl flex items-center justify-center gap-2 font-extrabold text-white transition-colors ${active ? 'w-16 bg-rose-600' : 'px-5 bg-emerald-700'}`}>
+        {active ? <Square className="w-6 h-6 fill-current" /> : <><Mic className="w-6 h-6" /><span className="text-sm">{tx(lang, 'tapSpeak')}</span></>}
+      </button>
+      {(active || reply) && (
+        <div role="status" aria-live="polite" className="pointer-events-auto bg-slate-900 text-white rounded-2xl px-4 py-3 shadow-xl max-w-lg min-w-0">
+          {heard && <p className="text-sm font-medium text-slate-300">“{heard}”</p>}
+          <p className="text-base font-bold leading-snug">{phase === 'listening' ? tx(lang, 'listening') : phase === 'thinking' ? tx(lang, 'thinking') : reply}</p>
+          {phase === 'listening' && <div className="flex items-end gap-1 h-5 mt-1.5" aria-hidden="true">{[0.5, 0.8, 1, 0.7, 0.9, 0.6].map((k, i) => <span key={i} className="w-1.5 rounded-full bg-emerald-400 transition-all duration-75" style={{ height: `${Math.max(14, level * k * 100)}%` }} />)}</div>}
         </div>
       )}
-    </>
+    </div>
   );
 }

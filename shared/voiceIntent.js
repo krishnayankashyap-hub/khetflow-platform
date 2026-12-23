@@ -163,7 +163,7 @@ export function understand(speech, expect = null) {
   const slots = { crop, kg, price, grade: readGrade(s) };
   const hasNumber = kg !== null || price !== null || loose.length > 0;
 
-  if (expect === 'confirm' && !hasNumber) {
+  if (['confirm', 'price'].includes(expect) && !hasNumber) {
     if (WORDS.no.test(s)) return { intent: 'no' };
     if (WORDS.yes.test(s) || WORDS.accept.test(s)) return { intent: 'yes' };
   }
