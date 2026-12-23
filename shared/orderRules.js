@@ -238,3 +238,11 @@ export function normalizeOrder(order) {
 export const farmerEarning = (order) => Math.round((Number(order.produceValue) || 0) * (1 - PLATFORM_FEE_RATE) * 100) / 100;
 export const riderEarning = (order) => Math.floor((Number(order.deliveryFee) || 0) * (1 - PLATFORM_FEE_RATE));
 export const orderCode = (id = '') => id.slice(0, 8).toUpperCase();
+
+// Orders that have waited too long in one step, so an admin should look.
+const LATE_HOURS = { [S.READY]: 1, [S.ASSIGNED]: 3, [S.PICKED_UP]: 4, [S.DELIVERED]: 24 };
+export function isStuck(order, now = Date.now()) {
+  const t = order.updatedAt;
+  const since = t?.toMillis ? t.toMillis() : (t?.seconds || 0) * 1000;
+  return Boolean(LATE_HOURS[order.status] && since && now - since > LATE_HOURS[order.status] * 3600_000);
+}

@@ -68,21 +68,57 @@ export function normalizeSpeech(input = '') {
   return out.replace(/(\d),(?=\d{2,3}\b)/g, '$1').replace(/(\d)([^\d\s.])/gu, '$1 $2').replace(/₹/g, ' ₹ ').replace(/[।,!?;:"()|]/g, ' ').replace(/\.(?!\d)/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
+const unitOf = (word) => UNIT_KG.find(([re]) => re.test(word)) || ([soundOf('क्विंटल'), soundOf('kuintal')].includes(soundOf(word)) ? UNIT_KG[1] : null);
+
+// One wrong, missing or extra letter.
+function nearlySame(a, b) {
+  if (a[0] !== b[0] || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && a[i] === b[i]) i++;
+  const [x, y] = [a.slice(i), b.slice(i)];
+  return x.slice(1) === y.slice(1) || x.slice(1) === y || x === y.slice(1);
+}
+
+// "do" also means "give" in Hindi: "daal do" is not the number two.
+const GIVE = new Set(['do', 'दो', 'ਦੋ', 'دو']);
+
 // Turns "pachas", "do sau", "twenty five" into numbers, keeping the other words in place.
 function toTokens(textIn) {
   const words = textIn.split(' ').filter(Boolean);
   const out = [];
-  words.forEach((w) => {
+  words.forEach((w, i) => {
     const prev = out[out.length - 1];
     const joined = typeof prev === 'number';
     if (/^\d+(\.\d+)?$/.test(w)) return out.push(Number(w));
     if (HUNDRED.has(w)) return joined && prev < 100 ? (out[out.length - 1] = prev * 100) : out.push(100);
     if (THOUSAND.has(w)) return joined ? (out[out.length - 1] = prev * 1000) : out.push(1000);
-    const v = WORD_VALUE.get(w);
+    if (GIVE.has(w) && i > 0 && i === words.length - 1) return out.push(w);
+    let v = WORD_VALUE.get(w);
+    const next = words[i + 1];
+    // A misheard number is accepted only right before "kilo" or "rupees".
+    if (v === undefined && w.length >= 4 && next && (unitOf(next) || MONEY.test(next))) {
+      const close = [...new Set([...WORD_VALUE].filter(([k]) => k.length >= 4 && nearlySame(w, k)).map(([, n]) => n))];
+      if (close.length === 1) [v] = close;
+    }
     if (v === undefined) return out.push(w);
     if (joined && ((TENS.has(prev) && v < 10 && /^[a-z]/.test(w)) || (prev >= 100 && prev % 100 === 0 && v < 100))) return (out[out.length - 1] = prev + v);
     return out.push(v);
   });
+  return out;
+}
+
+// Speech is often spelled slightly wrong ("तमातर" for "टमाटर"), so words are also compared by sound:
+// only consonants, with similar ones treated as the same. Indian scripts share one layout in Unicode.
+const SOUNDS = 'kkggnccjjnttddnttddnnppbbmyrrlllbsssh';
+const LATIN = { kh: 'k', gh: 'g', ch: 'c', jh: 'j', th: 't', dh: 'd', ph: 'p', bh: 'b', sh: 's', z: 'j', f: 'p', v: 'b', w: 'b', q: 'k', x: 'k' };
+export function soundOf(word) {
+  let out = '';
+  for (const ch of word.normalize('NFD').replace(/kh|gh|ch|jh|th|dh|ph|bh|sh|[zfvwqx]/g, (m) => LATIN[m])) {
+    const code = ch.codePointAt(0);
+    const at = code >= 0x900 && code < 0xA80 ? (code % 0x80) - 0x15 : -1;
+    const sound = at >= 0 && at < SOUNDS.length ? SOUNDS[at] : /[b-df-hj-np-tv-z]/.test(ch) ? ch : ch === 'ৰ' ? 'r' : ch === 'ৱ' ? 'b' : '';
+    if (sound && sound !== out.at(-1)) out += sound;
+  }
   return out;
 }
 
@@ -94,7 +130,9 @@ export function findCrop(speech) {
   for (const [name, list] of Object.entries(CROPS)) {
     if (list.split(' ').some((c) => words.some((w) => (/^[a-z]+$/.test(c) || c.length < 3 ? w === c : w.startsWith(c.normalize('NFC')))))) return name;
   }
-  return null;
+  const heard = words.map((w) => (/^\d/.test(w) || WORD_VALUE.has(w) ? '' : soundOf(w))).filter((w) => w.length >= 3);
+  const byCrop = Object.entries(CROPS).find(([, list]) => list.split(' ').some((c) => heard.includes(soundOf(c)) && soundOf(c).length >= 3));
+  return byCrop ? byCrop[0] : null;
 }
 
 function readAmounts(tokens) {
@@ -105,7 +143,7 @@ function readAmounts(tokens) {
     if (typeof t !== 'number') return;
     const next = tokens[i + 1];
     const prev = tokens[i - 1];
-    const unit = typeof next === 'string' && UNIT_KG.find(([re]) => re.test(next));
+    const unit = typeof next === 'string' && unitOf(next);
     if (unit && kg === null) kg = t * unit[1];
     else if ((typeof next === 'string' && MONEY.test(next)) || (typeof prev === 'string' && (MONEY.test(prev) || prev === 'at' || prev === '@'))) price ??= t;
     else loose.push(t);

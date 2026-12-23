@@ -1,0 +1,8 @@
+@import '../../shared/portal.css';
+.side { background: #161d2b; color: #c9d1df; } .side .brand i { background: #4669b8; } .side .brand small { color: #8f9bb1; } .side .nav:hover { background: #222c3f; } .side .nav[aria-current='page'] { background: #31405e; }
+.main { max-width: 1440px; }
+.split { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 16px; align-items: start; }
+.todo { display: flex; width: 100%; align-items: center; gap: 12px; padding: 13px 16px; border: 0; border-bottom: 1px solid var(--line-2); background: none; text-align: left; } .todo:last-child { border-bottom: 0; } .todo:hover { background: #f6f8f5; } .todo b { min-width: 34px; font-size: 19px; font-variant-numeric: tabular-nums; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; font-size: 14px; } .kv dt { color: var(--ink-3); } .kv dd { font-weight: 550; overflow-wrap: anywhere; }
+.photos { display: flex; gap: 8px; flex-wrap: wrap; } .photos img { height: 120px; border-radius: 8px; }
+@media (max-width: 860px) { .tabbar { grid-auto-columns: minmax(74px, 1fr); overflow-x: auto; } }

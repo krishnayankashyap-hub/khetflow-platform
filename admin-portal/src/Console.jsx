@@ -1,0 +1,64 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { signOut } from 'firebase/auth';
+import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
+import { Activity, Banknote, ClipboardList, Home, LifeBuoy, LogOut, Package, ShieldCheck, Sprout, Truck, Users } from 'lucide-react';
+import { callApi } from '../../shared/api.js';
+import { isStuck, normalizeOrder } from '../../shared/orderRules.js';
+import { Loading, toast } from '../../shared/ui/kit.jsx';
+import { auth, db } from './firebase/config';
+import Complaints from './Complaints.jsx';
+import Listings from './Listings.jsx';
+import Log from './Log.jsx';
+import Money from './Money.jsx';
+import Orders from './Orders.jsx';
+import Overview from './Overview.jsx';
+import People from './People.jsx';
+import Runs from './Runs.jsx';
+import System from './System.jsx';
+
+const NAV = [['home', 'Overview', Home], ['orders', 'Orders', Package], ['complaints', 'Complaints', LifeBuoy], ['money', 'Money', Banknote], ['people', 'People', Users], ['listings', 'Listings', Sprout], ['runs', 'Milk Runs', Truck], ['system', 'System', Activity], ['log', 'Activity log', ClipboardList]];
+// The newest 300 of each kind are watched live, which keeps the free database plan within its limits.
+function useRows(name, order = 'createdAt', max = 300) {
+  const [rows, setRows] = useState(null);
+  useEffect(() => onSnapshot(order ? query(collection(db, name), orderBy(order, 'desc'), limit(max)) : query(collection(db, name), limit(max)),
+    (s) => setRows(s.docs.map((d) => ({ id: d.id, ...d.data() }))),
+    (err) => { console.error(name, err); setRows([]); toast(`${name} could not be loaded.`, 'bad'); }), [name, order, max]);
+  return rows;
+}
+
+export default function Console({ admin }) {
+  const [page, setPage] = useState('home');
+  const [focus, setFocus] = useState('');
+  const [health, setHealth] = useState(null);
+  const rawOrders = useRows('orders');
+  const complaints = useRows('complaints');
+  const payouts = useRows('payouts');
+  const farmers = useRows('farmers', null);
+  const businesses = useRows('businesses', null);
+  const riders = useRows('riders', null);
+  const listings = useRows('listings', null);
+  const runs = useRows('runs', 'createdAt', 100);
+  const orders = useMemo(() => rawOrders?.map(normalizeOrder), [rawOrders]);
+
+  const checkHealth = useCallback(() => callApi(auth, 'admin', { action: 'health' }).then((h) => setHealth(h.services)).catch((err) => setHealth({ error: err.message })), []);
+  useEffect(() => { checkHealth(); const id = setInterval(checkHealth, 5 * 60_000); return () => clearInterval(id); }, [checkHealth]);
+
+  if (![orders, complaints, payouts, farmers, businesses, riders, listings, runs].every(Boolean)) return <Loading />;
+  const act = async (action, data) => callApi(auth, 'admin', { action, ...data });
+  const open = (where, id = '') => { setPage(where); setFocus(id); window.scrollTo(0, 0); };
+  const count = { complaints: complaints.filter((c) => c.status !== 'resolved').length, orders: orders.filter(isStuck).length, money: orders.filter((o) => o.payment?.state === 'REFUND_DUE').length + payouts.filter((p) => p.farmerState === 'due' || p.riderState === 'due').length };
+  const shared = { orders, complaints, payouts, farmers, businesses, riders, listings, runs, health, checkHealth, act, open, focus, setFocus };
+  const Page = { home: Overview, orders: Orders, complaints: Complaints, money: Money, people: People, listings: Listings, runs: Runs, system: System, log: Log }[page];
+
+  return (
+    <div className="shell">
+      <nav className="side" aria-label="Main">
+        <div className="brand"><i><ShieldCheck size={18} /></i><span>KhetFlow<small>Admin</small></span></div>
+        {NAV.map(([id, label, Icon]) => <button key={id} className="nav" aria-current={page === id ? 'page' : undefined} onClick={() => open(id)}><Icon size={18} />{label}{count[id] > 0 && <span className="count num">{count[id]}</span>}</button>)}
+        <div style={{ marginTop: 'auto' }}><p className="small cut" style={{ padding: '0 12px 6px' }}>{admin.name || 'Admin'}</p><button className="nav" onClick={() => signOut(auth)}><LogOut size={18} />Log out</button></div>
+      </nav>
+      <main className="main"><Page key={page} {...shared} /></main>
+      <nav className="tabbar" aria-label="Main">{NAV.map(([id, label, Icon]) => <button key={id} aria-current={page === id ? 'page' : undefined} onClick={() => open(id)}><Icon size={20} />{label}{count[id] > 0 && <span className="count num">{count[id]}</span>}</button>)}</nav>
+    </div>
+  );
+}

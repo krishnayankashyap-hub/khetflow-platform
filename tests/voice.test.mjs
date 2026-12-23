@@ -30,6 +30,12 @@ const cases = [
   ['gaadi chahiye', { intent: 'transport' }],
   ['remove tomato', { intent: 'remove_listing', crop: 'Tomato' }],
   ['open camera', { intent: 'scan' }],
+  ['तमातर का भाव क्या है?', { intent: 'mandi', crop: 'Tomato' }],
+  ['मुझे पचास किलो प्याज बारेह रुपये किलो में बेचना है।', list('Onion', 50, 12)],
+  ['मेरे पास दो क्विंतल आलू है।', list('Potato', 200, null)],
+  ['do kilo pyaz bechna hai', list('Onion', 2, null)],
+  ['50 kilo tamater 20 rupaye', list('Tomato', 50, 20)],
+  ['मेरी गाड़ी में सामान है', { intent: 'transport' }],
   ['hello good morning', { intent: 'unknown' }],
   ['', { intent: 'nothing' }]
 ];
@@ -44,10 +50,13 @@ test('voice: answers to follow-up questions', () => {
   assert.equal(understand('बीस रुपये', 'price').price, 20);
   assert.equal(understand('20', 'price').price, 20);
   assert.equal(understand('हाँ', 'confirm').intent, 'yes');
+  assert.equal(understand('हाँ, डाल दो।', 'confirm').intent, 'yes');
+  assert.equal(understand('दो', 'kg').kg, 2);
   assert.equal(understand('haan ji', 'confirm').intent, 'yes');
   assert.equal(understand('নহয়', 'confirm').intent, 'no');
   assert.equal(understand('nahi', 'confirm').intent, 'no');
   assert.equal(understand('no make it 30 rupees', 'confirm').price, 30);
   assert.equal(findCrop('canada value'), null);
+  for (const other of ['mera maal taiyar hai', 'मेरी कमाई कितनी है', 'order dikhao', 'thank you very much', 'mujhe loan chahiye', 'गाड़ी भेजो']) assert.equal(findCrop(other), null, other);
   assert.equal(guessLanguage('মই আলু বেচিম'), 'as');
 });

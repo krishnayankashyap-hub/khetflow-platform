@@ -33,3 +33,7 @@ dist-ssr
 .env.local
 !.env.example
 
+# Firebase emulator logs
+firebase-debug.log
+firestore-debug.log
+firepit-log.txt

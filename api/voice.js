@@ -11,13 +11,20 @@ const TEXT_MODEL = 'openai/gpt-oss-20b';
 const MAX_AUDIO_CHARS = 1_600_000;
 const DAILY_LIMIT = 30;
 const LANG_CODE = { en: 'en', hi: 'hi', hr: 'hi', as: 'as', pa: 'pa', ur: 'ur' };
-const HINT = 'KhetFlow: onion pyaz প্যাজ, tomato tamatar বিলাহী, potato aloo আলু, 50 kilo, 20 rupaye, bechna hai, বেচিব খোজোঁ, order, mandi bhav.';
+// Correctly spelled words the farmer is likely to say. This steers spelling, one language at a time.
+const HINT = {
+  en: 'I want to sell 50 kilos of onion at 20 rupees per kilo. Potato, tomato, brinjal, okra, cabbage, ginger. My order is ready. Mandi rate.',
+  hi: 'मुझे पचास किलो प्याज बीस रुपये किलो में बेचना है। टमाटर, आलू, बैंगन, भिंडी, गोभी, अदरक, लहसुन। माल तैयार है। मंडी का भाव क्या है।',
+  as: 'মই পঞ্চাশ কেজি পিয়াজ বিশ টকাত বেচিব খোজোঁ। বিলাহী, আলু, বেঙেনা, ভেণ্ডি, বন্ধাকবি, আদা, নহৰু। মাল সাজু আছে। বজাৰৰ দৰ কিমান।',
+  pa: 'ਮੈਂ ਪੰਜਾਹ ਕਿਲੋ ਪਿਆਜ਼ ਵੀਹ ਰੁਪਏ ਵਿੱਚ ਵੇਚਣੇ ਹਨ। ਟਮਾਟਰ, ਆਲੂ, ਬੈਂਗਣ, ਗੋਭੀ, ਅਦਰਕ। ਮਾਲ ਤਿਆਰ ਹੈ। ਮੰਡੀ ਦਾ ਭਾਅ।',
+  ur: 'مجھے پچاس کلو پیاز بیس روپے کلو میں بیچنا ہے۔ ٹماٹر، آلو، بینگن، گوبھی، ادرک۔ مال تیار ہے۔ منڈی کا بھاؤ۔'
+};
 // What Whisper writes when it hears only noise.
 const NOISE = /^(thank you\.?|thanks for watching.*|you|bye\.?|\.+|subtitles?.*|সাবস্ক্রাইব.*|धन्यवाद।?)$/i;
 
 const auth = () => ({ Authorization: `Bearer ${process.env.GROQ_API_KEY}` });
 
-async function transcribe(file, name, lang) {
+async function transcribe(file, name, lang, hint) {
   let status = 0;
   for (const model of SPEECH_MODELS) {
     const form = new FormData();
@@ -25,7 +32,7 @@ async function transcribe(file, name, lang) {
     form.append('file', file, name);
     form.append('response_format', 'verbose_json');
     form.append('temperature', '0');
-    form.append('prompt', HINT);
+    form.append('prompt', hint);
     if (lang) form.append('language', lang);
     const res = await fetch(`${GROQ}/audio/transcriptions`, { method: 'POST', headers: auth(), body: form, signal: AbortSignal.timeout(20_000) });
     if (res.ok) {
@@ -74,7 +81,7 @@ export default endpoint({
     const expect = ['crop', 'kg', 'price', 'confirm'].includes(body.expect) ? body.expect : null;
     const kind = audio[2] === 'x-wav' ? 'wav' : audio[2];
     // Assamese is often mistaken for Bengali, so it is named when the farmer uses the app in Assamese.
-    const said = await transcribe(new Blob([Buffer.from(audio[3], 'base64')], { type: `audio/${kind}` }), `voice.${kind}`, body.lang === 'as' || expect ? LANG_CODE[body.lang] : null);
+    const said = await transcribe(new Blob([Buffer.from(audio[3], 'base64')], { type: `audio/${kind}` }), `voice.${kind}`, body.lang === 'as' || expect ? LANG_CODE[body.lang] : null, HINT[LANG_CODE[body.lang]] || HINT.en);
     if (!said) return { said: '', result: { intent: 'nothing' }, lang: body.lang || 'en' };
     let result = understand(said, expect);
     if (result.intent === 'unknown') result = (await askModel(said, expect).catch(() => null)) || result;
