@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertCircle, Aperture, Camera, Check, CheckCircle2, Info, Layers, Plus, ScanLine, UploadCloud, X } from 'lucide-react';
+import { AlertCircle, Aperture, Camera, Check, CheckCircle2, Info, Layers, Plus, Ruler, ScanLine, UploadCloud, X } from 'lucide-react';
 import { gradePhoto } from '../lib/gradeApi';
 import { captureVisibleFrame, compressImageFile, shrinkDataUrl } from '../../../shared/imageTools.js';
-import { countGrades, estimateHeapKg, splitHeap } from '../../../shared/heapMath.js';
+import { countGrades, splitHeap } from '../../../shared/heapMath.js';
+import { nextSample, ZONE_PLAN, ZONES } from '../../../shared/heapScan.js';
+import HeapMeasure from './HeapMeasure.jsx';
 
-const MAX_HEAP_PHOTOS = 5;
-const GOOD_HEAP_PHOTOS = 3;
+const MAX_HEAP_PHOTOS = ZONE_PLAN.length;
 const SCAN_PHOTO = { maxSide: 1024, quality: 0.85, maxChars: 2_000_000 };
 const LISTING_PHOTO = { maxSide: 800, quality: 0.75, maxChars: 130_000 };
 
@@ -22,13 +23,11 @@ const SCAN_MODES = [
 // X marks a box the farmer removed because it is not a piece of produce.
 const NEXT_GRADE = { B: 'C', C: 'R', R: 'X', X: 'B' };
 
-const HEAP_TIPS = [
-  'Photo 1: go close to the top of the heap. Fill the whole square with about 20 pieces, no ground showing.',
-  'Photo 2: go close to one side, near the bottom.',
-  'Photo 3: dig or turn the heap, then photograph the inside.',
-  'Photo 4: another side of the heap.',
-  'Photo 5: a second spot from inside the heap.'
-];
+const ZONE_TIPS = {
+  top: 'Go close to the top of the heap. Fill the whole square with about 20 pieces, no ground showing.',
+  side: 'Go close to a side you have not photographed yet, near the bottom.',
+  inside: 'Dig a hole or turn the heap, then photograph the pieces from inside. Hidden rot is usually here.'
+};
 
 function PhotoWithGrades({ photo, onToggle }) {
   return (
@@ -81,7 +80,8 @@ export default function ProduceScanner({ onClose, onComplete, onManual, getUnitW
   const [countEdits, setCountEdits] = useState({});
   const [skippedCrops, setSkippedCrops] = useState({});
   const [heapKg, setHeapKg] = useState('');
-  const [heapSize, setHeapSize] = useState({ length: '', width: '', height: '' });
+  const [measured, setMeasured] = useState(null);
+  const [measuring, setMeasuring] = useState(false);
 
   const stopCamera = useCallback(() => {
     streamRef.current?.getTracks().forEach((track) => track.stop());
@@ -114,7 +114,8 @@ export default function ProduceScanner({ onClose, onComplete, onManual, getUnitW
     };
   }, [reviewing, stopCamera]);
 
-  const allItems = photos.flatMap((p) => p.items).filter((it) => it.grade !== 'X');
+  const kept = photos.map((p) => ({ zone: p.zone, items: p.items.filter((it) => it.grade !== 'X') }));
+  const allItems = kept.flatMap((p) => p.items.map((it) => ({ ...it, zone: p.zone })));
   const counted = countGrades(allItems);
   const crops = Object.keys(counted);
   const countOf = (crop, grade) => Math.max(0, counted[crop][grade] + (countEdits[crop]?.[grade] || 0));
@@ -123,8 +124,10 @@ export default function ProduceScanner({ onClose, onComplete, onManual, getUnitW
     const total = (c) => counted[c].B + counted[c].C + counted[c].R;
     return !best || total(crop) > total(best) ? crop : best;
   }, '');
-  const estimatedKg = estimateHeapKg(mainCrop, heapSize.length, heapSize.width, heapSize.height);
-  const totalHeapKg = Number(heapKg) > 0 ? Number(heapKg) : estimatedKg;
+  // Without a scale, the lower measured weight is listed, so the farmer never sells more than there is.
+  const totalHeapKg = Number(heapKg) > 0 ? Number(heapKg) : measured?.low || 0;
+  const sample = nextSample(kept);
+  const zone = ZONE_PLAN[photos.length] && photos.length < 3 ? ZONE_PLAN[photos.length] : sample.zone;
   const heapRows = mode === 'heap' ? splitHeap(allItems, totalHeapKg) : [];
 
   const scan = async (image) => {
@@ -138,7 +141,7 @@ export default function ProduceScanner({ onClose, onComplete, onManual, getUnitW
         setError('No fruit or vegetable found. Move closer, use good light and try again.');
         return;
       }
-      setPhotos((prev) => (mode === 'heap' ? [...prev, { image, items }] : [{ image, items, cutOff }]));
+      setPhotos((prev) => (mode === 'heap' ? [...prev, { image, items, zone }] : [{ image, items, cutOff }]));
       setCountEdits({});
       setSkippedCrops({});
       setReviewing(true);
@@ -181,6 +184,7 @@ export default function ProduceScanner({ onClose, onComplete, onManual, getUnitW
 
   const restart = () => {
     setPhotos([]);
+    setMeasured(null);
     setCountEdits({});
     setSkippedCrops({});
     setError('');
@@ -204,7 +208,7 @@ export default function ProduceScanner({ onClose, onComplete, onManual, getUnitW
     let lots;
     if (mode === 'heap') {
       if (!(totalHeapKg > 0)) {
-        setError('Enter the total weight of the heap, or its size, to continue.');
+        setError('Enter the total weight of the heap, or measure it with 2 photos, to continue.');
         return;
       }
       lots = heapRows
@@ -235,6 +239,10 @@ export default function ProduceScanner({ onClose, onComplete, onManual, getUnitW
       <AlertCircle className="w-4 h-4 shrink-0" /> <span>{error}</span>
     </div>
   );
+
+  if (measuring) {
+    return <HeapMeasure cropName={mainCrop} onClose={() => setMeasuring(false)} onDone={(weight) => { setMeasured(weight); setMeasuring(false); setError(''); }} />;
+  }
 
   if (reviewing) {
     const rejected = allItems.filter((it) => it.grade === 'R').length;
@@ -280,31 +288,28 @@ export default function ProduceScanner({ onClose, onComplete, onManual, getUnitW
 
             {mode === 'heap' && (
               <>
-                {photos.length < GOOD_HEAP_PHOTOS && (
-                  <div className="bg-amber-50 border border-amber-200 text-amber-800 px-3 py-2 rounded-xl text-xs font-bold flex items-start gap-2">
-                    <Info className="w-4 h-4 shrink-0" /> Add {GOOD_HEAP_PHOTOS - photos.length} more photo(s) for a fair result. {HEAP_TIPS[photos.length]}
-                  </div>
-                )}
+                <div className={`border px-3 py-2 rounded-xl text-xs font-bold flex items-start gap-2 ${sample.enough ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-amber-50 border-amber-200 text-amber-800'}`}>
+                  {sample.enough ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <Info className="w-4 h-4 shrink-0" />}
+                  <span>{sample.enough ? 'Enough photos for a fair result.' : photos.length < MAX_HEAP_PHOTOS ? `One more photo makes this fairer. ${ZONES[zone].label}: ${ZONE_TIPS[zone]}` : 'This heap is very mixed. Sort it before selling if you can.'}</span>
+                </div>
                 <label className="block text-xs font-bold text-slate-700">
                   Total weight of the heap (kg)
                   <input type="number" inputMode="decimal" min="0" value={heapKg} onChange={(e) => setHeapKg(e.target.value)} placeholder="Best: use a weighing scale" className="mt-1 w-full border border-slate-300 rounded-xl px-3 py-2 text-base font-black text-slate-900" />
                 </label>
                 {!(Number(heapKg) > 0) && (
-                  <div>
-                    <p className="text-xs font-bold text-slate-700 mb-1">No scale? Enter the heap size in metres</p>
-                    <div className="grid grid-cols-3 gap-2">
-                      {['length', 'width', 'height'].map((dim) => (
-                        <input key={dim} type="number" inputMode="decimal" min="0" step="0.1" aria-label={`Heap ${dim} in metres`} placeholder={dim} value={heapSize[dim]} onChange={(e) => setHeapSize({ ...heapSize, [dim]: e.target.value })} className="border border-slate-300 rounded-xl px-3 py-2 text-sm font-bold text-slate-900 min-w-0" />
-                      ))}
-                    </div>
-                    {estimatedKg > 0 && <p className="text-xs font-bold text-amber-700 mt-1">About {estimatedKg} kg. This is a rough guess (can be 30% off). Weigh before sale.</p>}
-                  </div>
+                  <button type="button" onClick={() => setMeasuring(true)} className="w-full flex items-center gap-3 p-3 rounded-2xl border border-emerald-300 bg-emerald-50 text-left">
+                    <Ruler className="w-6 h-6 text-emerald-700 shrink-0" />
+                    <span>
+                      <span className="block text-sm font-black text-slate-900">{measured ? `Measured: about ${measured.kg.toLocaleString('en-IN')} kg` : 'No scale? Measure the heap with 2 photos'}</span>
+                      <span className="block text-xs font-medium text-slate-600">{measured ? `Likely ${measured.low.toLocaleString('en-IN')} to ${measured.high.toLocaleString('en-IN')} kg. Listing ${measured.low.toLocaleString('en-IN')} kg to be safe. Weigh before delivery.` : 'You need a stick of known length.'}</span>
+                    </span>
+                  </button>
                 )}
                 {heapRows.map((row) => (
                   <div key={`${row.crop}-${row.grade}`} className="flex justify-between items-center p-3 rounded-2xl border border-slate-200 bg-slate-50">
                     <div>
                       <span className={`font-black text-sm ${GRADE_STYLE[row.grade].text}`}>{row.crop} · {GRADE_STYLE[row.grade].label}</span>
-                      <p className="text-[11px] text-slate-600 font-medium">{row.percent}% of sample (likely {row.low}–{row.high}%) · {GRADE_STYLE[row.grade].use}</p>
+                      <p className="text-[11px] text-slate-600 font-medium">{row.percent}% of the heap (likely {row.low}–{row.high}%) · {GRADE_STYLE[row.grade].use}</p>
                     </div>
                     <span className="font-black text-slate-900">{totalHeapKg > 0 ? `${row.kg} kg` : '—'}</span>
                   </div>
@@ -393,9 +398,9 @@ export default function ProduceScanner({ onClose, onComplete, onManual, getUnitW
             <button type="button" onClick={onManual} className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-black">Add by hand</button>
           </div>
         )}
-        <h3 className="text-slate-900 font-black text-base">{mode === 'heap' ? `Heap photo ${photos.length + 1}` : 'Scan your produce'}</h3>
+        <h3 className="text-slate-900 font-black text-base">{mode === 'heap' ? `Heap photo ${photos.length + 1}: ${ZONES[zone].label}` : 'Scan your produce'}</h3>
         <p className="text-slate-500 font-medium text-xs max-w-sm mx-auto">
-          {mode === 'heap' ? HEAP_TIPS[photos.length] : 'Spread pieces apart on a plain surface, in good light. For a pile, choose Big heap.'}
+          {mode === 'heap' ? ZONE_TIPS[zone] : 'Spread pieces apart on a plain surface, in good light. For a pile, choose Big heap.'}
         </p>
       </div>
     </div>
