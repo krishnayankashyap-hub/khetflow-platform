@@ -16,7 +16,7 @@ import { fitsRun, unpackRoute } from '../../shared/milkRun.js';
 import JobBell, { SoundButton } from './components/JobBell.jsx';
 import { DeliverForm, PickupForm, TransferForm } from './components/HandoverForms.jsx';
 import MilkRun from './components/MilkRun.jsx';
-import { loadLeafletAssets, OSM_ATTRIBUTION, OSM_TILE_URL } from './lib/leaflet';
+import { loadLeafletAssets, OSM_ATTRIBUTION, OSM_TILE_URL } from '../../shared/leaflet.js';
 import { fitsVehicle, riderPay } from './lib/riderPay';
 import { tx } from './lib/text';
 import ProfileDialog from '../../shared/ui/ProfileDialog.jsx';

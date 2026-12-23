@@ -13,7 +13,7 @@ const GROUPS = [
 const NEEDS = { listings: ['orders'], people: ['orders', 'listings', 'complaints'] };
 const BACKUP = ['orders', 'payouts', 'checkouts', 'runs', 'listings', 'complaints', 'farmers', 'businesses', 'riders', 'transport_pools', 'transfers', 'verifications', 'issues', 'audit_log'];
 
-export default function CleanData({ act }) {
+export default function CleanData({ act, open: goTo }) {
   const [pick, setPick] = useState({});
   const [open, setOpen] = useState(false);
   const [word, setWord] = useState('');
@@ -47,8 +47,11 @@ export default function CleanData({ act }) {
   };
 
   return (
+    <>
+    <div className="page-head"><div><h1>Clean data</h1><p>Delete one thing, or everything of one kind.</p></div></div>
+    <section className="card pad stack"><div><h2>Delete one item</h2><p className="muted">Open a page and press the red <b>Delete</b> button next to the item. For orders, it is on every finished order.</p></div><div className="row wrap">{[['orders', 'Orders'], ['listings', 'Listings'], ['people', 'People'], ['complaints', 'Complaints'], ['runs', 'Milk Runs']].map(([id, label]) => <button key={id} type="button" className="btn line" onClick={() => goTo(id)}>{label}</button>)}</div></section>
     <section className="card pad stack" style={{ borderColor: '#e6bdb9' }}>
-      <div><h2>Clean data</h2><p className="muted">Deletes everything of the kinds you choose. This cannot be undone. Admin accounts, the activity log and mandi prices are kept.</p></div>
+      <div><h2>Delete everything of one kind</h2><p className="muted">Deletes everything of the kinds you choose. This cannot be undone. Admin accounts, the activity log and mandi prices are kept.</p></div>
       <div className="stack tight">{GROUPS.map(([id, label, hint]) => <label key={id} className="choice"><input type="checkbox" checked={Boolean(pick[id])} onChange={(e) => toggle(id, e.target.checked)} /><span><b>{label}</b><br /><span className="small muted">{hint}</span></span></label>)}</div>
       <div className="row wrap">
         <button type="button" className="btn line" disabled={busy} onClick={backup}>Download a backup</button>
@@ -64,5 +67,6 @@ export default function CleanData({ act }) {
         </form>
       </Dialog>}
     </section>
+    </>
   );
 }

@@ -13,13 +13,13 @@ export default function DeleteButton({ act, kind, id, role, name, note, onDone }
   return (
     <>
       <button type="button" className="btn small line bad" onClick={(e) => { e.stopPropagation(); setReason(''); setOpen(true); }}>Delete</button>
-      {open && <Dialog title={`Delete ${name}?`} onClose={() => setOpen(false)}>
+      {open && <span onClick={(e) => e.stopPropagation()}><Dialog title={`Delete ${name}?`} onClose={() => setOpen(false)}>
         <form className="stack" onSubmit={submit}>
           <p>This cannot be undone. {note}</p>
           <Field label="Reason (saved in the log)"><input className="input" required minLength={5} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
           <div className="row"><button type="button" className="btn line" onClick={() => setOpen(false)}>Keep it</button><button className="btn bad" disabled={busy}>{busy ? 'Deleting…' : 'Delete forever'}</button></div>
         </form>
-      </Dialog>}
+      </Dialog></span>}
     </>
   );
 }

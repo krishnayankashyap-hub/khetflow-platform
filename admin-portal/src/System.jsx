@@ -1,6 +1,5 @@
 import { agoText } from '../../shared/mandiBadge.js';
 import { Loading, toast, useAction } from '../../shared/ui/kit.jsx';
-import CleanData from './CleanData.jsx';
 
 export default function System({ health, checkHealth, act }) {
   const [busy, run] = useAction();
@@ -17,7 +16,6 @@ export default function System({ health, checkHealth, act }) {
       {health.error && <div className="note bad">{health.error}</div>}
       {rows.length > 0 && <div className="card table-wrap"><table><thead><tr><th>Service</th><th>State</th><th>Vercel setting</th></tr></thead><tbody>{rows.map(([name, [label, tone], key]) => <tr key={name}><td className="strong">{name}</td><td><span className={`badge ${tone}`}>{label}</span></td><td className="small muted">{key}</td></tr>)}</tbody></table></div>}
       <section className="card pad stack"><h2>Old data</h2><p>Orders and listings made in the old app need one upgrade before the new apps can use them. It is safe to press this more than once.</p><button className="btn line" style={{ justifySelf: 'start' }} disabled={busy} onClick={() => run(async () => { const r = await act('upgrade_old_data'); toast(`Upgraded ${r.orders} orders and ${r.listings} listings.`); })}>Upgrade old data</button></section>
-      <CleanData act={act} />
     </>
   );
 }

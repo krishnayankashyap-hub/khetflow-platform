@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { loadLeafletAssets, OSM_ATTRIBUTION, OSM_TILE_URL } from '../lib/leaflet';
+import { loadLeafletAssets, OSM_ATTRIBUTION, OSM_TILE_URL } from '../../../shared/leaflet.js';
 
 export default function RouteMap({ route = [], stops = [] }) {
   const box = useRef(null);

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { signOut } from 'firebase/auth';
 import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
-import { Activity, Banknote, BarChart3, ClipboardList, Home, LifeBuoy, LogOut, Package, ShieldCheck, Sprout, Truck, Users } from 'lucide-react';
+import { Activity, Banknote, BarChart3, ClipboardList, Home, LifeBuoy, LogOut, Package, ShieldCheck, Sprout, Trash2, Truck, Users } from 'lucide-react';
 import { callApi } from '../../shared/api.js';
 import { isStuck, normalizeOrder } from '../../shared/orderRules.js';
 import { Loading, toast } from '../../shared/ui/kit.jsx';
 import { auth, db } from './firebase/config';
+import CleanData from './CleanData.jsx';
 import Complaints from './Complaints.jsx';
 import Insights from './Insights.jsx';
 import Listings from './Listings.jsx';
@@ -17,7 +18,7 @@ import People from './People.jsx';
 import Runs from './Runs.jsx';
 import System from './System.jsx';
 
-const NAV = [['home', 'Overview', Home], ['insights', 'Insights', BarChart3], ['orders', 'Orders', Package], ['complaints', 'Complaints', LifeBuoy], ['money', 'Money', Banknote], ['people', 'People', Users], ['listings', 'Listings', Sprout], ['runs', 'Milk Runs', Truck], ['system', 'System', Activity], ['log', 'Activity log', ClipboardList]];
+const NAV = [['home', 'Overview', Home], ['insights', 'Insights', BarChart3], ['orders', 'Orders', Package], ['complaints', 'Complaints', LifeBuoy], ['money', 'Money', Banknote], ['people', 'People', Users], ['listings', 'Listings', Sprout], ['runs', 'Milk Runs', Truck], ['system', 'System', Activity], ['clean', 'Clean data', Trash2], ['log', 'Activity log', ClipboardList]];
 // The newest 300 of each kind are watched live, which keeps the free database plan within its limits.
 function useRows(name, order = 'createdAt', max = 300) {
   const [rows, setRows] = useState(null);
@@ -49,7 +50,7 @@ export default function Console({ admin }) {
   const open = (where, id = '') => { setPage(where); setFocus(id); window.scrollTo(0, 0); };
   const count = { complaints: complaints.filter((c) => c.status !== 'resolved').length, orders: orders.filter(isStuck).length, money: orders.filter((o) => o.payment?.state === 'REFUND_DUE').length + payouts.filter((p) => p.farmerState === 'due' || p.riderState === 'due').length };
   const shared = { orders, complaints, payouts, farmers, businesses, riders, listings, runs, health, checkHealth, act, open, focus, setFocus };
-  const Page = { home: Overview, insights: Insights, orders: Orders, complaints: Complaints, money: Money, people: People, listings: Listings, runs: Runs, system: System, log: Log }[page];
+  const Page = { home: Overview, insights: Insights, orders: Orders, complaints: Complaints, money: Money, people: People, listings: Listings, runs: Runs, system: System, clean: CleanData, log: Log }[page];
 
   return (
     <div className="shell">
