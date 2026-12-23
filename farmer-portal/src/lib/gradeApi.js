@@ -25,5 +25,5 @@ export async function gradePhoto(photo, mode) {
       : `The AI scanner is busy. Try again in ${data.retryAfter || 30} seconds.`);
   }
   if (!res.ok || !Array.isArray(data.items)) throw new Error(data.error || 'The AI scanner could not read this photo.');
-  return { items: cleanItems(data.items, width, height), cutOff: Boolean(data.cutOff) };
+  return { items: cleanItems(data.items, width, height, { heap: mode === 'heap' }), cutOff: Boolean(data.cutOff) };
 }

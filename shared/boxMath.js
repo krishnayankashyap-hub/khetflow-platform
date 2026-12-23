@@ -18,8 +18,16 @@ export function toPhotoBox(box, width, height) {
   return [(inside[0] / limitX) * 1000, (inside[1] / limitY) * 1000, (inside[2] / limitX) * 1000, (inside[3] / limitY) * 1000];
 }
 
-export function cleanItems(items, width, height) {
-  const real = items.flatMap((item) => {
+// When unsure, the model "tiles" a photo: rows of boxes with the same top and bottom edge, often over
+// empty ground. Real heaps never line up like that, so such rows are dropped from heap samples.
+function dropTiledRows(items) {
+  const sameRow = (a, b) => Math.abs(a.box[1] - b.box[1]) <= 3 && Math.abs(a.box[3] - b.box[3]) <= 3;
+  return items.filter((item) => items.filter((other) => sameRow(item, other)).length < 3);
+}
+
+export function cleanItems(items, width, height, { heap = false } = {}) {
+  const candidates = heap ? dropTiledRows(items) : items;
+  const real = candidates.flatMap((item) => {
     const box = toPhotoBox(item.box, width, height);
     return box && box[2] - box[0] >= 10 && box[3] - box[1] >= 10 ? [{ ...item, box }] : [];
   });

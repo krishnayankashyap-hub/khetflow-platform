@@ -23,8 +23,8 @@ const SCAN_MODES = [
 const NEXT_GRADE = { B: 'C', C: 'R', R: 'X', X: 'B' };
 
 const HEAP_TIPS = [
-  'Photo 1: the top of the heap, from about 1 metre away. Fill the square with produce.',
-  'Photo 2: one side of the heap, near the bottom.',
+  'Photo 1: go close to the top of the heap. Fill the whole square with about 20 pieces, no ground showing.',
+  'Photo 2: go close to one side, near the bottom.',
   'Photo 3: dig or turn the heap, then photograph the inside.',
   'Photo 4: another side of the heap.',
   'Photo 5: a second spot from inside the heap.'
