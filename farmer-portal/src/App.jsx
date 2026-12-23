@@ -13,6 +13,8 @@ import {
   Truck, Users, ArrowRight, Timer, Search, BarChart3, Map, Navigation, CheckCircle2, Mail, PackageCheck, ArrowLeft, Mic
 } from 'lucide-react';
 import FarmerVoiceAssistant from './components/FarmerVoiceAssistant.jsx';
+import ProduceScanner from './components/ProduceScanner.jsx';
+import { KHETSCORE_START, LOAN_SCORE, INSURANCE_SCORE, calculateKhetScore } from './lib/khetScore';
 import { estimateOrderLogistics, geocodeLocation } from '../../shared/geoRouting.js';
 
 // ==================== 0. LANGUAGE SYSTEM ====================
@@ -37,7 +39,7 @@ const TRANSLATIONS = {
     brandDesc: 'Sell Grade B & C produce directly to commercial kitchens. Zero waste, transparent pricing, instant digital credit.',
     statIncome: 'FARMER INCOME',
     statZeroWaste: 'ZERO WASTE',
-    statBuyers: 'HORECA BUYERS',
+    statLanguages: 'LANGUAGES',
     welcomeBack: 'Welcome Back',
     joinKhetFlow: 'Create Account',
     loginDesc: 'Enter your details to access the marketplace',
@@ -124,7 +126,7 @@ const TRANSLATIONS = {
     brandDesc: 'ग्रेड B और C उपज सीधे कमर्शियल किचन को बेचें। शून्य बर्बादी, पारदर्शी भाव, और तुरंत डिजिटल क्रेडिट।',
     statIncome: 'किसान आय',
     statZeroWaste: 'शून्य बर्बादी',
-    statBuyers: 'होटल खरीदार',
+    statLanguages: 'भाषाएं',
     welcomeBack: 'वापसी पर स्वागत है',
     joinKhetFlow: 'किसान खाता बनाएं',
     loginDesc: 'मार्केटप्लेस खोलने के लिए विवरण दर्ज करें',
@@ -211,7 +213,7 @@ const TRANSLATIONS = {
     brandDesc: 'গ্ৰেড B আৰু C শস্য পোনপটীয়াকৈ হোটেল-ৰেস্তোৰাঁত বিক্ৰী কৰক। শূন্য অপচয়, ন্যায্য মূল্য, তাৎক্ষণিক ডিজিটেল ক্ৰেডিট।',
     statIncome: 'কৃষকৰ আয়',
     statZeroWaste: 'শূন্য অপচয়',
-    statBuyers: 'গ্ৰাহক',
+    statLanguages: 'ভাষা',
     welcomeBack: 'স্বাগতম',
     joinKhetFlow: 'একাউণ্ট সৃষ্টি কৰক',
     loginDesc: 'বজাৰত প্ৰৱেশ কৰিবলৈ আপোনাৰ তথ্য দিয়ক',
@@ -298,7 +300,7 @@ const TRANSLATIONS = {
     brandDesc: 'ਗ੍ਰੇਡ B ਅਤੇ C ਉਪਜ ਸਿੱਧੇ ਵਪਾਰਕ ਰਸੋਈਆਂ ਨੂੰ ਵੇਚੋ। ਜ਼ੀਰੋ ਵੇਸਟ, ਪਾਰਦਰਸ਼ੀ ਕੀਮਤ, ਤੁਰੰਤ ਡਿਜੀਟਲ ਕ੍ਰੈਡਿਟ।',
     statIncome: 'ਕਿਸਾਨ ਆਮਦਨ',
     statZeroWaste: 'ਜ਼ੀਰੋ ਵੇਸਟ',
-    statBuyers: 'ਖਰੀਦਦਾਰ',
+    statLanguages: 'ਭਾਸ਼ਾਵਾਂ',
     welcomeBack: 'ਜੀ ਆਇਆਂ ਨੂੰ',
     joinKhetFlow: 'ਖਾਤਾ ਬਣਾਓ',
     loginDesc: 'ਮਾਰਕੀਟਪਲੇਸ ਖੋਲ੍ਹਣ ਲਈ ਆਪਣੇ ਵੇਰਵੇ ਭਰੋ',
@@ -385,7 +387,7 @@ const TRANSLATIONS = {
     brandDesc: 'گریڈ B اور C پیداوار براہ راست کمرشل کچن کو بیچیں۔ صفر فضلہ، شفاف قیمت، فوری ڈیجیٹل کریڈٹ۔',
     statIncome: 'کسان کی آمدنی',
     statZeroWaste: 'صفر فضلہ',
-    statBuyers: 'تجارتی خریدار',
+    statLanguages: 'زبانیں',
     welcomeBack: 'خوش آمدید',
     joinKhetFlow: 'اکاؤنٹ بنائیں',
     loginDesc: 'مارکیٹ پلیس تک رسائی کے لیے تفصیلات درج کریں',
@@ -472,7 +474,7 @@ const TRANSLATIONS = {
     brandDesc: 'B अर C ग्रेड फसल सीधी बड़े होटलां नै बेचो। ना कोई बर्बादी, पक्का मोल अर डिजिटल हिसाब।',
     statIncome: 'जमींदार कमाई',
     statZeroWaste: 'जीरो बर्बादी',
-    statBuyers: 'बड़े गाहक',
+    statLanguages: 'भाषा',
     welcomeBack: 'राम राम जी',
     joinKhetFlow: 'नया खाता बणाओ',
     loginDesc: 'मंडी में जाण खातिर अपनी डिटेल भरो',
@@ -566,11 +568,11 @@ const BOT_TRANSLATIONS = {
     ],
     answers: {
       sell: "To sell: Go to 'My Produce', click + 'Add', upload a photo or use AI Scan to set your Grade B/C price and publish.",
-      score: "KhetScore is your digital credit profile starting at a 760 baseline. Each QR-verified delivery adds +25 pts, ₹1,000 earned adds +5 pts, and each unique crop adds +10 pts (up to 900).",
+      score: "KhetScore is your digital credit profile starting at 300. Each completed delivery adds +25 pts, ₹1,000 earned adds +5 pts, and each unique crop adds +10 pts (up to 900).",
       loan: "Once your KhetScore reaches 650+, you unlock Loan Eligibility inside the Khet Score tab for partner bank micro-loans.",
       payment: "Payouts (90% net after 10% platform logistics fee) settle to Earned balance as soon as delivery is confirmed in the Earnings tab.",
       support: "For urgent issues, reach our farmer helpline at 1800-KHET-FLOW (1800-543-8356) between 8 AM and 8 PM.",
-      scan: "Click 'AI Scan' on the dashboard and capture or upload a crop photo to segregate Grade B and Grade C weights automatically.",
+      scan: "Click 'AI Scan' on the dashboard and take or upload a photo. It marks each piece Grade B, Grade C or Reject. For a large pile, choose 'Big heap' and take 3 to 5 photos.",
       default: "Please pick one of the quick options below or contact our farmer helpline."
     }
   },
@@ -588,7 +590,7 @@ const BOT_TRANSLATIONS = {
     ],
     answers: {
       sell: "'मेरी उपज' टैब में '+ Add' दबाएं या AI स्कैन से ग्रेड B/C फसल की कीमत तय करके लिस्टिंग डालें।",
-      score: "खेत स्कोर आपकी डिजिटल क्रेडिट साख है (बेसलाइन 760)। हर सफल QR डिलीवरी पर +25, हर ₹1,000 कमाई पर +5 और हर नई फसल पर +10 अंक जुड़ते हैं।",
+      score: "खेत स्कोर आपकी डिजिटल क्रेडिट साख है (शुरुआत 300 से)। हर सफल QR डिलीवरी पर +25, हर ₹1,000 कमाई पर +5 और हर नई फसल पर +10 अंक जुड़ते हैं।",
       loan: "650+ खेत स्कोर होने पर 'खेत स्कोर' टैब में माइक्रो-लोन पात्रता खुल जाती है।",
       payment: "डिलीवरी की पुष्टि होते ही 90% राशि आपके 'कमाई' खाते में जुड़ जाती है।",
       support: "सुबह 8 से रात 8 बजे तक किसान हेल्पलाइन 1800-543-8356 पर कॉल करें।",
@@ -610,7 +612,7 @@ const BOT_TRANSLATIONS = {
     ],
     answers: {
       sell: "'মোৰ শস্য' টেবত '+ Add' বা AI স্কেন ব্যৱহাৰ কৰি গ্ৰেড B/C সামগ্ৰী প্ৰকাশ কৰক।",
-      score: "খেত স্কোৰ ৭৬০ৰ পৰা আৰম্ভ হয়। প্ৰতিটো সফল ডেলিভাৰীত +২৫ পইণ্ট, ₹১,০০০ উপাৰ্জনত +৫ পইণ্ট যোগ হয়।",
+      score: "খেত স্কোৰ ৩০০ৰ পৰা আৰম্ভ হয়। প্ৰতিটো সফল ডেলিভাৰীত +২৫ পইণ্ট, ₹১,০০০ উপাৰ্জনত +৫ পইণ্ট যোগ হয়।",
       loan: "৬৫০+ স্কোৰ হ’লেই খেত স্কোৰ টেবত ঋণৰ সুবিধা মুকলি হয়।",
       payment: "ডেলিভাৰী নিশ্চিত হ’লেই 'উপাৰ্জন' টেবত ধন জমা দেখা পাব।",
       support: "সহায়ৰ বাবে পুৱা ৮-ৰ পৰা নিশা ৮ বজালৈ 1800-543-8356 নম্বৰত ফোন কৰক।",
@@ -632,7 +634,7 @@ const BOT_TRANSLATIONS = {
     ],
     answers: {
       sell: "'ਮੇਰੀ ਉਪਜ' ਵਿੱਚ '+ Add' ਦਬਾਓ ਜਾਂ AI ਸਕੈਨ ਨਾਲ ਗ੍ਰੇਡ B/C ਫਸਲ ਲਿਸਟ ਕਰੋ।",
-      score: "ਖੇਤ ਸਕੋਰ 760 ਤੋਂ ਸ਼ੁਰੂ ਹੁੰਦਾ ਹੈ। ਹਰ ਸਫਲ ਡਿਲੀਵਰੀ +25 ਅੰਕ ਅਤੇ ਹਰ ₹1,000 ਕਮਾਈ +5 ਅੰਕ ਜੋੜਦੀ ਹੈ।",
+      score: "ਖੇਤ ਸਕੋਰ 300 ਤੋਂ ਸ਼ੁਰੂ ਹੁੰਦਾ ਹੈ। ਹਰ ਸਫਲ ਡਿਲੀਵਰੀ +25 ਅੰਕ ਅਤੇ ਹਰ ₹1,000 ਕਮਾਈ +5 ਅੰਕ ਜੋੜਦੀ ਹੈ।",
       loan: "650+ ਸਕੋਰ ਤੇ ਖੇਤ ਸਕੋਰ ਟੈਬ ਵਿੱਚ ਮਾਈਕ੍ਰੋ-ਲੋਨ ਯੋਗਤਾ ਖੁੱਲ੍ਹਦੀ ਹੈ।",
       payment: "ਡਿਲੀਵਰੀ ਪੂਰੀ ਹੁੰਦੇ ਹੀ 'ਕਮਾਈ' ਟੈਬ ਵਿੱਚ ਰਕਮ ਜੁੜ ਜਾਂਦੀ ਹੈ।",
       support: "ਮਦਦ ਲਈ 1800-543-8356 ਤੇ ਸਵੇਰੇ 8 ਤੋਂ ਰਾਤ 8 ਵਜੇ ਤੱਕ ਕਾਲ ਕਰੋ।",
@@ -654,7 +656,7 @@ const BOT_TRANSLATIONS = {
     ],
     answers: {
       sell: "'میری پیداوار' میں جا کر '+ Add' دبائیں یا AI اسکین سے گریڈ B/C فصل شائع کریں۔",
-      score: "کھیت اسکور 760 بیس لائن سے شروع ہوتا ہے۔ ہر کامیاب ڈلیوری پر +25 پوائنٹس ملتے ہیں۔",
+      score: "کھیت اسکور 300 سے شروع ہوتا ہے۔ ہر کامیاب ڈلیوری پر +25 پوائنٹس ملتے ہیں۔",
       loan: "650+ اسکور مکمل ہونے پر کھیت اسکور ٹیب میں مائیکرو لون کھل جاتا ہے۔",
       payment: "ڈلیوری کی تصدیق کے بعد رقم 'آمدنی' ٹیب میں نظر آتی ہے۔",
       support: "مدد کے لیے 1800-543-8356 پر صبح 8 سے رات 8 بجے تک کال کریں۔",
@@ -676,7 +678,7 @@ const BOT_TRANSLATIONS = {
     ],
     answers: {
       sell: "'मेरी फसल' में '+ Add' दबाओ या AI स्कैन तै फोटो खींच के भाव तय करो।",
-      score: "खेत स्कोर 760 तै शुरू होवै सै। हर पक्की डिलीवरी पै +25 नंबर जुड़ै सैं।",
+      score: "खेत स्कोर 300 तै शुरू होवै सै। हर पक्की डिलीवरी पै +25 नंबर जुड़ै सैं।",
       loan: "650+ स्कोर होते ए 'खेत स्कोर' टैब में लोन खुल ज्या सै।",
       payment: "डिलीवरी पक्की होते ए रुपये 'कमाई' टैब में दिख ज्यांगे।",
       support: "जरूरी मदद खातिर 1800-543-8356 पै सवेरे 8 तै रात 8 बजे तक फोन करो।",
@@ -809,206 +811,6 @@ async function generateSHA256Seal(payloadObj) {
   } catch {
     return '8f4b2e91c7d34a109e6b5c821d4f7a30c9e1b2d4f6a8c0e219384756a1b2c3d4';
   }
-}
-
-// ==================== 2. SURFACE TEXTURE, WRINKLE & PIT GRADE VERIFIER ====================
-// Inspects the actual pixel patch around each item's (x, y) to accurately grade wrinkled/pitted/peeling items as Grade C
-
-function analyzePatchTextureAndGrade(canvas, xPct, yPct, cropName = '', llmSuggestedGrade = 'B') {
-  try {
-    const ctx = canvas.getContext('2d');
-    const W = canvas.width;
-    const H = canvas.height;
-    const cx = Math.floor((xPct / 100) * W);
-    const cy = Math.floor((yPct / 100) * H);
-    const radius = Math.max(14, Math.floor(Math.min(W, H) * 0.045));
-
-    const x0 = Math.max(0, cx - radius);
-    const y0 = Math.max(0, cy - radius);
-    const pw = Math.min(W - x0, radius * 2);
-    const ph = Math.min(H - y0, radius * 2);
-    if (pw < 6 || ph < 6) return { grade: llmSuggestedGrade, defect_tag: 'Cosmetic variance' };
-
-    const data = ctx.getImageData(x0, y0, pw, ph).data;
-    let lumValues = [];
-    let satValues = [];
-    let darkPitPixels = 0;
-    let edgeRoughnessSum = 0;
-    let totalPixels = 0;
-
-    for (let y = 1; y < ph - 1; y++) {
-      for (let x = 1; x < pw - 1; x++) {
-        const idx = (y * pw + x) * 4;
-        const r = data[idx], g = data[idx + 1], b = data[idx + 2];
-        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-        const maxC = Math.max(r, g, b);
-        const minC = Math.min(r, g, b);
-        const sat = maxC === 0 ? 0 : (maxC - minC) / maxC;
-
-        lumValues.push(lum);
-        satValues.push(sat);
-        totalPixels++;
-
-        // Compare with right and bottom neighbor to measure wrinkle/crevice micro-contrast
-        const idxR = (y * pw + (x + 1)) * 4;
-        const idxB = ((y + 1) * pw + x) * 4;
-        const lumR = 0.299 * data[idxR] + 0.587 * data[idxR + 1] + 0.114 * data[idxR + 2];
-        const lumB = 0.299 * data[idxB] + 0.587 * data[idxB + 1] + 0.114 * data[idxB + 2];
-        const localGrad = Math.abs(lum - lumR) + Math.abs(lum - lumB);
-        edgeRoughnessSum += localGrad;
-
-        // Detect deep dark pits/eye cavities/blemishes inside the vegetable surface
-        if (lum < 58 && localGrad > 14) {
-          darkPitPixels++;
-        }
-      }
-    }
-
-    const meanLum = lumValues.reduce((a, b) => a + b, 0) / Math.max(1, totalPixels);
-    const lumVariance = lumValues.reduce((acc, v) => acc + Math.pow(v - meanLum, 2), 0) / Math.max(1, totalPixels);
-    const lumStdDev = Math.sqrt(lumVariance);
-    const meanSat = satValues.reduce((a, b) => a + b, 0) / Math.max(1, totalPixels);
-    const avgRoughness = edgeRoughnessSum / Math.max(1, totalPixels);
-    const darkPitRatio = darkPitPixels / Math.max(1, totalPixels);
-
-    const lowerCrop = (cropName || '').toLowerCase();
-
-    // Potatoes: shriveled/wrinkled/pitted potatoes have high roughness (> 13.5), dark pits (> 0.04), or high shadow variance (stdDev > 32)
-    if (lowerCrop.includes('potato')) {
-      if (llmSuggestedGrade === 'C' || avgRoughness > 12.5 || darkPitRatio > 0.035 || lumStdDev > 30) {
-        return {
-          grade: 'C',
-          defect_tag: 'Shriveled skin & surface pit (Grade C — Processing/Mash)'
-        };
-      }
-      return {
-        grade: 'B',
-        defect_tag: 'Minor shape asymmetry (Grade B — Chopping/Fries)'
-      };
-    }
-
-    // Onions: peeling/flaking dark outer skin or dull/pale blotches have high lumStdDev (> 38) or low saturation (< 0.34) or high roughness
-    if (lowerCrop.includes('onion')) {
-      if (llmSuggestedGrade === 'C' || lumStdDev > 38 || avgRoughness > 15.5 || meanSat < 0.33 || darkPitRatio > 0.06) {
-        return {
-          grade: 'C',
-          defect_tag: 'Peeling outer skin & surface blemish (Grade C — Paste/Gravy)'
-        };
-      }
-      return {
-        grade: 'B',
-        defect_tag: 'Firm bulb, minor size variance (Grade B — Dicing)'
-      };
-    }
-
-    // General produce fallback
-    if (llmSuggestedGrade === 'C' || avgRoughness > 15 || lumStdDev > 36 || darkPitRatio > 0.05) {
-      return {
-        grade: 'C',
-        defect_tag: 'Heavy surface blemish / wrinkle (Grade C — Puree/Sauce)'
-      };
-    }
-
-    return {
-      grade: 'B',
-      defect_tag: 'Cosmetic shape variance (Grade B — Kitchen Chopping)'
-    };
-  } catch {
-    return { grade: llmSuggestedGrade, defect_tag: 'Cosmetic variance' };
-  }
-}
-
-// Local Pixel-Cluster Detector (Backup if offline)
-function detectProduceBlobsOnCanvas(canvas) {
-  const ctx = canvas.getContext('2d');
-  const W = canvas.width;
-  const H = canvas.height;
-  const imgData = ctx.getImageData(0, 0, W, H).data;
-
-  const GRID_X = 48;
-  const GRID_Y = 36;
-  const cellW = W / GRID_X;
-  const cellH = H / GRID_Y;
-  const mask = Array.from({ length: GRID_Y }, () => Array(GRID_X).fill(null));
-
-  for (let gy = 3; gy < GRID_Y - 3; gy++) {
-    for (let gx = 3; gx < GRID_X - 3; gx++) {
-      const px = Math.floor((gx + 0.5) * cellW);
-      const py = Math.floor((gy + 0.5) * cellH);
-      const idx = (py * W + px) * 4;
-      const r = imgData[idx], g = imgData[idx + 1], b = imgData[idx + 2];
-      const maxC = Math.max(r, g, b), minC = Math.min(r, g, b);
-      const sat = maxC === 0 ? 0 : (maxC - minC) / maxC;
-      const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-
-      if (lum < 28 || (lum > 205 && sat < 0.22) || sat < 0.20) continue;
-      if (b > r + 8 || (b > 110 && g > r)) continue;
-
-      let cropType = null;
-      if (r > 95 && r > g * 1.28 && b >= g * 0.72 && b < r * 0.88 && (r - g) > 22) cropType = 'Onion';
-      else if (r > 135 && r > g * 1.45 && b < 85 && sat > 0.42) cropType = 'Tomato';
-      else if (r > 120 && g > 90 && b < 90 && r > g && g > b && sat >= 0.22 && sat < 0.55) cropType = 'Potato';
-      else if (g > 90 && g > r * 1.15 && g > b * 1.18 && sat > 0.25) cropType = 'Cabbage';
-
-      if (cropType) mask[gy][gx] = { cropType };
-    }
-  }
-
-  const visited = Array.from({ length: GRID_Y }, () => Array(GRID_X).fill(false));
-  const rawBlobs = [];
-
-  for (let gy = 0; gy < GRID_Y; gy++) {
-    for (let gx = 0; gx < GRID_X; gx++) {
-      if (!mask[gy][gx] || visited[gy][gx]) continue;
-      const queue = [[gx, gy]];
-      visited[gy][gx] = true;
-      const cells = [];
-      const cropCounts = {};
-
-      while (queue.length > 0) {
-        const [cx, cy] = queue.shift();
-        const cell = mask[cy][cx];
-        cells.push({ x: cx, y: cy });
-        cropCounts[cell.cropType] = (cropCounts[cell.cropType] || 0) + 1;
-
-        for (let dy = -1; dy <= 1; dy++) {
-          for (let dx = -1; dx <= 1; dx++) {
-            const nx = cx + dx, ny = cy + dy;
-            if (nx >= 0 && nx < GRID_X && ny >= 0 && ny < GRID_Y && !visited[ny][nx] && mask[ny][nx]) {
-              visited[ny][nx] = true;
-              queue.push([nx, ny]);
-            }
-          }
-        }
-      }
-
-      if (cells.length >= 2) {
-        const sumX = cells.reduce((s, c) => s + c.x, 0);
-        const sumY = cells.reduce((s, c) => s + c.y, 0);
-        const topCrop = Object.entries(cropCounts).sort((a, b) => b[1] - a[1])[0][0];
-        const xPct = Math.round(((sumX / cells.length + 0.5) / GRID_X) * 100);
-        const yPct = Math.round(((sumY / cells.length + 0.5) / GRID_Y) * 100);
-        const patchAudit = analyzePatchTextureAndGrade(canvas, xPct, yPct, topCrop, 'B');
-
-        rawBlobs.push({
-          x: xPct,
-          y: yPct,
-          cellCount: cells.length,
-          crop_name: topCrop,
-          grade: patchAudit.grade,
-          defect_tag: patchAudit.defect_tag
-        });
-      }
-    }
-  }
-
-  rawBlobs.sort((a, b) => b.cellCount - a.cellCount);
-  if (rawBlobs.length === 0) {
-    return [];
-  }
-
-  const largest = rawBlobs[0];
-  return rawBlobs.filter(b => b.cellCount >= Math.max(2, largest.cellCount * 0.22)).slice(0, 24);
 }
 
 const LanguageContext = createContext();
@@ -1695,493 +1497,6 @@ function PriceDiscoveryModal({ listing, onClose, onConfirm, setListing, farmerLo
   );
 }
 
-// ==================== 4. QWEN 3.8-27B AI BATCH CAMERA MODAL (ACCURATE B vs C GRADING) ====================
-
-function AICameraModal({ onClose, onComplete }) {
-  const videoRef = useRef(null);
-  const canvasRef = useRef(null);
-  const fileInputRef = useRef(null);
-  const streamRef = useRef(null);
-  const [isAnalyzing, setIsAnalyzing] = useState(false);
-  const [reviewData, setReviewData] = useState(null);
-  const [scanError, setScanError] = useState('');
-
-  const stopCamera = useCallback(() => {
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach(track => track.stop());
-      streamRef.current = null;
-    }
-    if (videoRef.current) {
-      videoRef.current.srcObject = null;
-    }
-  }, []);
-
-  const startCamera = useCallback(async () => {
-    try {
-      stopCamera();
-      const mediaStream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment' }
-      });
-      streamRef.current = mediaStream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = mediaStream;
-      }
-    } catch (err) {
-      console.warn("Camera access issue:", err);
-    }
-  }, [stopCamera]);
-
-  useEffect(() => {
-    startCamera();
-    return () => stopCamera();
-  }, [startCamera, stopCamera]);
-
-  // Recomputes batch Grade B and Grade C counts directly from the verified item dots so they NEVER mismatch
-  const buildSyncedBatchesFromItems = (itemsList) => {
-    const map = {};
-    itemsList.forEach(item => {
-      const crop = item.crop_name || 'Onion';
-      if (!map[crop]) {
-        map[crop] = {
-          crop_name: crop,
-          grade_b_count: 0,
-          grade_c_count: 0,
-          defect_notes: '',
-          isSelected: true
-        };
-      }
-      if (item.grade === 'C') map[crop].grade_c_count += 1;
-      else map[crop].grade_b_count += 1;
-    });
-
-    return Object.values(map).map(b => {
-      if (b.grade_b_count > 0 && b.grade_c_count > 0) {
-        b.defect_notes = `${b.grade_b_count} firm Grade B (chopping) + ${b.grade_c_count} blemished/wrinkled Grade C (puree/gravy)`;
-      } else if (b.grade_c_count > 0) {
-        b.defect_notes = `Surface wrinkling, pits, or peeling skin detected — Grade C (processing/mash fit)`;
-      } else {
-        b.defect_notes = `Firm texture with minor shape/size variance — Grade B (HORECA kitchen fit)`;
-      }
-      return b;
-    });
-  };
-
-  const runVisionAuditOnCanvas = async (canvas) => {
-    const base64Image = canvas.toDataURL('image/jpeg', 0.84);
-    const localItems = detectProduceBlobsOnCanvas(canvas);
-
-    try {
-      const groqKey = import.meta.env.VITE_GROQ_API_KEY || '';
-      if (!groqKey) throw new Error('No API key configured');
-
-      const promptText = `You are an expert Indian mandi agricultural quality auditor. Analyze the produce in this image and classify every single item into Grade B or Grade C.
-STRICT GRADING RUBRIC:
-- Grade "B": Firm surface, intact skin, only minor shape/size asymmetry (good for restaurant chopping).
-- Grade "C": Shriveled or wrinkled skin, deep surface pits/indentations/cracks, peeling/flaking outer layers, dark blemishes, or heavy deformation (good for mash/puree/paste).
-CRITICAL RULES:
-1. Inspect EACH visible item individually! If a potato is wrinkled, shriveled, or has a pit/crack, you MUST grade it "C" (NOT "B"). If an onion has peeling/frayed dark skin or flat deformation, grade it "C".
-2. Count ONLY the actual vegetables visible. Never place coordinates on keyboards, desks, or background objects.
-3. Return ONLY valid JSON with no markdown in this exact format:
-{"items": [{"x": 48, "y": 33, "grade": "B", "crop_name": "Onion", "defect_tag": "Firm bulb, minor size variance"}, {"x": 58, "y": 42, "grade": "C", "crop_name": "Onion", "defect_tag": "Peeling outer skin"}, {"x": 50, "y": 54, "grade": "C", "crop_name": "Potato", "defect_tag": "Shriveled skin & surface pit"}]}`;
-
-      let response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${groqKey}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          model: "qwen/qwen3.8-27b",
-          messages: [
-            {
-              role: "user",
-              content: [
-                { type: "text", text: promptText },
-                { type: "image_url", image_url: { url: base64Image } }
-              ]
-            }
-          ],
-          temperature: 0.1,
-          max_tokens: 1200
-        })
-      });
-
-      let data = await response.json();
-
-      if (data.error) {
-        response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-          method: 'POST',
-          headers: {
-            'Authorization': `Bearer ${groqKey}`,
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({
-            model: "meta-llama/llama-4-scout-17b-16e-instruct",
-            messages: [
-              {
-                role: "user",
-                content: [
-                  { type: "text", text: promptText },
-                  { type: "image_url", image_url: { url: base64Image } }
-                ]
-              }
-            ],
-            temperature: 0.1,
-            max_tokens: 1200
-          })
-        });
-        data = await response.json();
-      }
-
-      if (data.error) throw new Error(data.error.message);
-
-      let rawContent = data.choices[0].message.content;
-      rawContent = rawContent.replace(/```json/g, '').replace(/```/g, '').trim();
-      const firstBrace = rawContent.indexOf('{');
-      const lastBrace = rawContent.lastIndexOf('}');
-      if (firstBrace !== -1 && lastBrace !== -1) {
-        rawContent = rawContent.slice(firstBrace, lastBrace + 1);
-      }
-
-      const resultObj = JSON.parse(rawContent);
-      const rawItems = Array.isArray(resultObj.items) && resultObj.items.length > 0 ? resultObj.items : localItems;
-
-      // Cross-verify every item's (x, y) patch on the canvas for wrinkles, pits, and skin peeling!
-      const verifiedItems = rawItems.map(item => {
-        const audit = analyzePatchTextureAndGrade(canvas, item.x, item.y, item.crop_name, item.grade || 'B');
-        return {
-          x: item.x,
-          y: item.y,
-          crop_name: item.crop_name || 'Onion',
-          grade: audit.grade,
-          defect_tag: item.defect_tag || audit.defect_tag
-        };
-      });
-
-      const syncedBatches = buildSyncedBatchesFromItems(verifiedItems);
-
-      setReviewData({
-        image: base64Image,
-        modelLabel: 'Qwen 3.8-27B Vision (Cloud)',
-        batches: syncedBatches,
-        items: verifiedItems,
-        noAutoDetect: verifiedItems.length === 0
-      });
-      stopCamera();
-    } catch (error) {
-      console.warn("Using local pixel-texture vision audit:", error);
-      const fallbackBatches = localItems.length > 0
-        ? buildSyncedBatchesFromItems(localItems)
-        : [{
-            crop_name: 'Tomato',
-            grade_b_count: 1,
-            grade_c_count: 0,
-            defect_notes: 'No produce cluster auto-detected — adjust crop/counts manually below.',
-            isSelected: true
-          }];
-      setReviewData({
-        image: base64Image,
-        modelLabel: 'Local Surface Texture Audit',
-        batches: fallbackBatches,
-        items: localItems,
-        noAutoDetect: localItems.length === 0
-      });
-      stopCamera();
-    }
-  };
-
-  const captureBatchAndAnalyze = async () => {
-    if (!videoRef.current || !canvasRef.current || isAnalyzing) return;
-    setIsAnalyzing(true);
-
-    const video = videoRef.current;
-    const canvas = canvasRef.current;
-    const MAX_WIDTH = 1024;
-    const vw = video.videoWidth || 640;
-    const vh = video.videoHeight || 480;
-    const scale = MAX_WIDTH / vw;
-    canvas.width = MAX_WIDTH;
-    canvas.height = vh * scale;
-
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-
-    await runVisionAuditOnCanvas(canvas);
-    setIsAnalyzing(false);
-  };
-
-  const handlePhotoUpload = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setIsAnalyzing(true);
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      const img = new Image();
-      img.onload = async () => {
-        const canvas = canvasRef.current;
-        const scale = Math.min(1, 1024 / img.width);
-        canvas.width = img.width * scale;
-        canvas.height = img.height * scale;
-        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-        await runVisionAuditOnCanvas(canvas);
-        setIsAnalyzing(false);
-      };
-      img.src = ev.target.result;
-    };
-    reader.readAsDataURL(file);
-  };
-
-  // Interactive Dot Click: Tap any dot on the photo to flip its grade between B and C!
-  const toggleItemDotGrade = (itemIdx) => {
-    const updatedItems = reviewData.items.map((it, i) => {
-      if (i !== itemIdx) return it;
-      const nextGrade = it.grade === 'B' ? 'C' : 'B';
-      return {
-        ...it,
-        grade: nextGrade,
-        defect_tag: nextGrade === 'C' ? 'Surface blemish / wrinkle (Grade C)' : 'Firm cosmetic Grade B'
-      };
-    });
-    const prevSelection = {};
-    reviewData.batches.forEach(b => { prevSelection[b.crop_name] = b.isSelected; });
-    const updatedBatches = buildSyncedBatchesFromItems(updatedItems).map(b => ({
-      ...b,
-      isSelected: prevSelection[b.crop_name] !== undefined ? prevSelection[b.crop_name] : true
-    }));
-    setReviewData({ ...reviewData, items: updatedItems, batches: updatedBatches });
-  };
-
-  const toggleBatchSelection = (index) => {
-    const newBatches = [...reviewData.batches];
-    newBatches[index].isSelected = !newBatches[index].isSelected;
-    setReviewData({ ...reviewData, batches: newBatches });
-  };
-
-  const adjustCount = (idx, field, delta, e) => {
-    e.stopPropagation();
-    const newBatches = [...reviewData.batches];
-    newBatches[idx][field] = Math.max(0, (parseInt(newBatches[idx][field]) || 0) + delta);
-    setReviewData({ ...reviewData, batches: newBatches });
-  };
-
-  const handleConfirmAndList = () => {
-    if (!reviewData) return;
-    setScanError('');
-    const selectedBatches = reviewData.batches.filter(b => b.isSelected);
-    if (selectedBatches.length === 0) {
-      setScanError("Please select at least one produce batch to list.");
-      return;
-    }
-
-    const finalItemsToLog = [];
-    selectedBatches.forEach(batch => {
-      const bCount = parseInt(batch.grade_b_count) || 0;
-      const cCount = parseInt(batch.grade_c_count) || 0;
-      const unitKg = getCropIntel(batch.crop_name).unitWeightKg || 0.12;
-
-      if (bCount > 0) finalItemsToLog.push({ name: batch.crop_name, grade: "B", count: bCount, weight: Number((bCount * unitKg).toFixed(2)), image: reviewData.image });
-      if (cCount > 0) finalItemsToLog.push({ name: batch.crop_name, grade: "C", count: cCount, weight: Number((cCount * unitKg).toFixed(2)), image: reviewData.image });
-    });
-
-    if (finalItemsToLog.length === 0) {
-      setScanError("Please ensure at least 1 Grade B or Grade C item count is set.");
-      return;
-    }
-
-    onComplete(finalItemsToLog);
-  };
-
-  // VIEW 1: AR REVIEW SCREEN
-  if (reviewData) {
-    return (
-      <div className="fixed inset-0 z-[150] bg-slate-950 flex flex-col animate-in fade-in">
-        <div className="px-4 py-3 flex justify-between items-center bg-slate-900 text-white border-b border-white/10 shrink-0">
-          <div className="flex items-center gap-2.5">
-            <Aperture className="w-5 h-5 text-emerald-400" />
-            <div>
-              <span className="font-extrabold tracking-wide text-sm md:text-base block leading-tight">AI Batch Audit</span>
-              <span className="text-[10px] text-emerald-400 font-bold block">{reviewData.modelLabel || 'Qwen 3.8-27B Vision'} • Surface Texture Verified</span>
-            </div>
-          </div>
-          <div className="flex items-center gap-3">
-            <div className="hidden sm:flex items-center gap-3 text-xs font-bold bg-white/10 px-3 py-1 rounded-full">
-              <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block"></span> Grade B (Firm)</span>
-              <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block"></span> Grade C (Wrinkled/Pitted)</span>
-            </div>
-            <button onClick={onClose} className="p-2 bg-white/10 rounded-full hover:bg-white/20 transition-colors">
-              <X className="w-5 h-5" />
-            </button>
-          </div>
-        </div>
-
-        {/* Image Container with Interactive Grade B (Green) & Grade C (Amber) Dots */}
-        <div className="flex-1 relative overflow-hidden bg-slate-950 flex items-center justify-center p-3">
-          <div className="relative inline-block max-w-2xl max-h-[50vh] rounded-2xl overflow-hidden shadow-2xl border border-white/15">
-            <img src={reviewData.image} alt="Batch" className="block max-h-[50vh] w-auto h-auto object-contain" />
-            
-            {reviewData.items.map((item, idx) => (
-              <div 
-                key={idx}
-                onClick={() => toggleItemDotGrade(idx)}
-                title="Tap dot to toggle Grade B / C"
-                className={`absolute w-5 h-5 md:w-6 md:h-6 rounded-full border-2 border-white shadow-[0_0_12px_rgba(0,0,0,0.9)] transform -translate-x-1/2 -translate-y-1/2 flex items-center justify-center group cursor-pointer transition-transform hover:scale-125 ${
-                  item.grade === 'C' ? 'bg-amber-500' : 'bg-emerald-500'
-                }`}
-                style={{ left: `${item.x}%`, top: `${item.y}%` }}
-              >
-                <span className="text-[9px] font-black text-white leading-none">{item.grade}</span>
-                <div className={`absolute -top-8 left-1/2 -translate-x-1/2 text-white text-[10px] font-black px-2 py-0.5 rounded shadow-lg whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-50 ${
-                  item.grade === 'C' ? 'bg-amber-600' : 'bg-emerald-600'
-                }`}>
-                  {item.crop_name} Gr-{item.grade}: {item.defect_tag || 'Tap to switch'}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Bottom Action Panel */}
-        <div className="bg-white rounded-t-3xl p-4 md:p-6 shadow-2xl relative z-20 max-h-[48vh] overflow-y-auto">
-          <div className="flex justify-between items-center mb-3 pb-2 border-b border-slate-100">
-            <h3 className="text-base md:text-lg font-black text-slate-900">Select Produce to List</h3>
-            <span className="text-[11px] font-bold text-slate-500 hl-yellow">Tap any dot on photo or +/- to adjust</span>
-          </div>
-          
-            <div className="space-y-2.5 mb-4">
-            {scanError && (
-              <div className="bg-rose-50 border border-rose-200 text-rose-700 px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0" /> {scanError}
-              </div>
-            )}
-            {reviewData.noAutoDetect && (
-              <div className="bg-amber-50 border border-amber-200 text-amber-800 px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-2">
-                <Info className="w-4 h-4 shrink-0" /> Could not isolate produce contours automatically. Adjust crop name or counts below.
-              </div>
-            )}
-            {reviewData.batches.map((batch, idx) => {
-              const unitKg = getCropIntel(batch.crop_name).unitWeightKg || 0.12;
-              const estKg = ((batch.grade_b_count + batch.grade_c_count) * unitKg).toFixed(2);
-              return (
-                <div 
-                  key={idx} 
-                  onClick={() => toggleBatchSelection(idx)}
-                  className={`flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2.5 p-3 md:p-4 rounded-2xl border cursor-pointer transition-all ${
-                    batch.isSelected ? 'bg-emerald-50/50 border-emerald-300 shadow-xs' : 'bg-slate-50 border-slate-200 opacity-60'
-                  }`}
-                >
-                  <div className="flex items-center gap-3">
-                    <div className={`w-5 h-5 rounded flex items-center justify-center border transition-colors shrink-0 ${
-                      batch.isSelected ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-white border-slate-300'
-                    }`}>
-                      {batch.isSelected && <Check className="w-3.5 h-3.5" />}
-                    </div>
-                    <div>
-                      <span className="font-black text-slate-900 text-sm md:text-base">{batch.crop_name}</span>
-                      <span className="ml-2 text-xs font-bold text-slate-500">(~{estKg} kg est.)</span>
-                      {batch.defect_notes && <p className="text-[11px] text-slate-600 font-medium mt-0.5">{batch.defect_notes}</p>}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2.5 self-end sm:self-center">
-                    <div className="flex items-center gap-1.5 bg-white px-2.5 py-1 rounded-xl border border-emerald-300">
-                      <button type="button" onClick={(e) => adjustCount(idx, 'grade_b_count', -1, e)} className="w-5 h-5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-black text-xs flex items-center justify-center">-</button>
-                      <span className="text-sm font-black text-emerald-700 min-w-[16px] text-center">{batch.grade_b_count}</span>
-                      <button type="button" onClick={(e) => adjustCount(idx, 'grade_b_count', 1, e)} className="w-5 h-5 rounded bg-emerald-100 hover:bg-emerald-200 text-emerald-800 font-black text-xs flex items-center justify-center">+</button>
-                      <span className="text-[10px] font-extrabold text-emerald-700 ml-0.5">Gr B</span>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 bg-white px-2.5 py-1 rounded-xl border border-amber-300">
-                      <button type="button" onClick={(e) => adjustCount(idx, 'grade_c_count', -1, e)} className="w-5 h-5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-black text-xs flex items-center justify-center">-</button>
-                      <span className="text-sm font-black text-amber-600 min-w-[16px] text-center">{batch.grade_c_count}</span>
-                      <button type="button" onClick={(e) => adjustCount(idx, 'grade_c_count', 1, e)} className="w-5 h-5 rounded bg-amber-100 hover:bg-amber-200 text-amber-800 font-black text-xs flex items-center justify-center">+</button>
-                      <span className="text-[10px] font-extrabold text-amber-700 ml-0.5">Gr C</span>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="flex gap-3">
-            <button 
-              onClick={() => { setReviewData(null); startCamera(); }}
-              className="px-5 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-black rounded-xl transition-colors active:scale-95 text-sm"
-            >
-              Retake
-            </button>
-            <button 
-              onClick={handleConfirmAndList}
-              className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-black py-3 rounded-xl shadow-sm transition-all active:scale-95 flex items-center justify-center gap-2 text-sm"
-            >
-              <CheckCircle2 className="w-4 h-4" /> List Selected
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // VIEW 2: CAMERA CAPTURE SCREEN
-  return (
-    <div className="fixed inset-0 z-[100] flex flex-col bg-black/95 backdrop-blur-xs animate-in fade-in">
-      <div className="relative w-full h-[84vh] bg-black flex flex-col justify-center items-center overflow-hidden">
-        
-        <div className="absolute top-0 left-0 right-0 z-30 p-4 flex justify-between items-center bg-gradient-to-b from-black/80 to-transparent">
-          <div className="flex items-center gap-2 bg-black/50 px-3.5 py-1.5 rounded-full border border-white/15">
-            <Aperture className="w-4 h-4 text-emerald-400" />
-            <span className="text-white font-bold tracking-wide text-xs">Qwen 3.8-27B Batch Scanner</span>
-          </div>
-          <button onClick={onClose} className="bg-black/50 p-2 rounded-full text-white border border-white/15">
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        <video ref={videoRef} autoPlay playsInline muted className="absolute inset-0 w-full h-full object-cover opacity-90" />
-        <canvas ref={canvasRef} className="hidden" />
-        <input ref={fileInputRef} type="file" accept="image/*" onChange={handlePhotoUpload} className="hidden" />
-
-        <div className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none p-6">
-          <div className="relative w-full max-w-md aspect-[4/3] border-2 border-dashed border-white/50 rounded-2xl flex items-center justify-center bg-white/5">
-            {isAnalyzing ? (
-              <div className="flex flex-col items-center">
-                <ScanLine className="w-10 h-10 text-emerald-400 mb-2 animate-pulse" />
-                <span className="text-emerald-400 font-black text-xs uppercase tracking-widest text-center px-4">Auditing Surface & Grade...</span>
-              </div>
-            ) : (
-              <span className="text-white/80 font-bold text-xs uppercase tracking-widest text-center px-4">
-                Align produce inside frame
-              </span>
-            )}
-          </div>
-        </div>
-
-        <div className="absolute bottom-8 left-0 right-0 flex items-center justify-center gap-5 z-40">
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={isAnalyzing}
-            className="bg-white/20 hover:bg-white/30 backdrop-blur-xs text-white border border-white/30 px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-1.5"
-          >
-            <UploadCloud className="w-4 h-4 text-emerald-300" /> Upload Photo
-          </button>
-          <button 
-            onClick={captureBatchAndAnalyze}
-            disabled={isAnalyzing}
-            className={`w-18 h-18 rounded-full border-4 flex items-center justify-center transition-all ${isAnalyzing ? 'border-slate-500 bg-slate-600/50' : 'border-white bg-white/20 hover:bg-white/40 active:scale-95'}`}
-          >
-            <div className={`w-12 h-12 rounded-full ${isAnalyzing ? 'bg-slate-400' : 'bg-white'}`}></div>
-          </button>
-        </div>
-      </div>
-
-      <div className="flex-1 bg-white rounded-t-3xl p-4 flex flex-col justify-center items-center z-30 -mt-4">
-        <h3 className="text-slate-900 font-black text-base md:text-lg mb-0.5">AI Mixed Batch Audit</h3>
-        <p className="text-slate-500 font-medium text-xs text-center max-w-sm">Separates firm Grade B produce from wrinkled/pitted Grade C stock automatically.</p>
-      </div>
-    </div>
-  );
-}
-
 // --- Supporting Modals ---
 function TrackingListModal({ orders, onClose, onSelectOrder }) {
   return (
@@ -2574,7 +1889,7 @@ function AuthPage({ isLogin }) {
           vehiclePlate: form.hasTransport ? form.vehiclePlate.trim().toUpperCase() : '',
           totalEarnings: 0,
           pendingEarnings: 0,
-          khetScore: 760,
+          khetScore: KHETSCORE_START,
           createdAt: serverTimestamp()
         });
         navigate('/dashboard');
@@ -2613,7 +1928,7 @@ function AuthPage({ isLogin }) {
               {[
                 { label: t('statIncome'), value: '+30%', icon: <IndianRupee className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> },
                 { label: t('statZeroWaste'), value: '100%', icon: <Leaf className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> },
-                { label: t('statBuyers'), value: '1.2k+', icon: <ShoppingBag className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> }
+                { label: t('statLanguages'), value: String(LANGUAGES.length), icon: <Globe className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> }
               ].map((stat, i) => (
                 <div key={i} className="bg-white rounded-xl sm:rounded-2xl p-2.5 sm:p-4 text-center border border-slate-200/80 flex flex-col items-center">
                   <div className="mb-1 text-slate-400">{stat.icon}</div>
@@ -2741,7 +2056,7 @@ function Dashboard() {
   const [totalEarnings, setTotalEarnings] = useState(0);
   const [pendingEarnings, setPendingEarnings] = useState(0);
   const [activeCategory, setActiveCategory] = useState('Vegetables');
-  const [khetScore, setKhetScore] = useState(760);
+  const [khetScore, setKhetScore] = useState(KHETSCORE_START);
   const [toastMsg, setToastMsg] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
 
@@ -2781,7 +2096,7 @@ function Dashboard() {
     try {
       const allOrders = preloadedOrders || (await getDocs(collection(db, 'orders'))).docs.map(d => ({ id: d.id, ...d.data() }));
       let delivered = 0, pending = 0, deliveredCount = 0;
-      const uniqueCrops = new Set();
+      const deliveredCrops = new Set();
 
       allOrders.forEach(order => {
         if (order.items) {
@@ -2789,11 +2104,11 @@ function Dashboard() {
           if (farmerItems.length === 0) return;
           const orderTotal = farmerItems.reduce((sum, item) => sum + (item.price * item.cartQuantity), 0);
           const farmerEarning = orderTotal * 0.9;
-          farmerItems.forEach(item => uniqueCrops.add(item.name));
 
           if (order.status === 'delivered') {
             delivered += farmerEarning;
             deliveredCount++;
+            farmerItems.forEach(item => deliveredCrops.add(item.name));
           } else if (order.status === 'pending' || order.status === 'accepted' || order.status === 'picked') {
             pending += farmerEarning;
           }
@@ -2803,11 +2118,7 @@ function Dashboard() {
       setTotalEarnings(delivered);
       setPendingEarnings(pending);
 
-      // Matches KhetScore breakdown UI: 760 baseline +25/delivery (cap 80) +5/₹1000 (cap 35) +10/crop (cap 25), max 900
-      const reliability = Math.min(deliveredCount * 25, 80);
-      const volumeBonus = Math.min(Math.floor(delivered / 1000) * 5, 35);
-      const diversity = Math.min(uniqueCrops.size * 10, 25);
-      const finalScore = Math.min(900, Math.floor(760 + reliability + volumeBonus + diversity));
+      const finalScore = calculateKhetScore({ deliveries: deliveredCount, earned: delivered, crops: deliveredCrops.size });
       setKhetScore(finalScore);
 
       await setDoc(doc(db, 'farmers', uid), { totalEarnings: delivered, pendingEarnings: pending, khetScore: finalScore }, { merge: true });
@@ -3290,7 +2601,7 @@ function Dashboard() {
                   
                   <div className="p-3.5 md:p-4 rounded-2xl border border-emerald-200 bg-emerald-50/50">
                     <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider mb-1">Risk Assessment</p>
-                    {khetScore >= 750 ? (
+                    {khetScore >= INSURANCE_SCORE ? (
                       <p className="text-sm md:text-base font-black text-emerald-700 uppercase flex items-center gap-1.5"><Check className="w-4 h-4"/> <span className="hl-green">Low Risk (Prime Micro-Loan Eligible)</span></p>
                     ) : khetScore >= 600 ? (
                       <p className="text-sm md:text-base font-black text-amber-600 uppercase flex items-center gap-1.5"><AlertCircle className="w-4 h-4"/> Moderate Risk</p>
@@ -3307,7 +2618,7 @@ function Dashboard() {
                       <circle cx="60" cy="60" r="50" stroke="#e2e8f0" strokeWidth="12" fill="none" />
                       <circle 
                         cx="60" cy="60" r="50" 
-                        stroke={khetScore >= 750 ? '#059669' : khetScore >= 600 ? '#d97706' : '#e11d48'} 
+                        stroke={khetScore >= INSURANCE_SCORE ? '#059669' : khetScore >= 600 ? '#d97706' : '#e11d48'} 
                         strokeWidth="12" 
                         fill="none" 
                         strokeDasharray="314" 
@@ -3341,7 +2652,7 @@ function Dashboard() {
                   </div>
                   <div className="p-3.5 md:p-4 border border-slate-200/80 rounded-xl bg-white">
                     <p className="text-[9px] md:text-[10px] font-extrabold text-slate-400 uppercase mb-1">Loan Eligibility</p>
-                    <p className="text-lg md:text-xl font-black text-slate-900"><span className="hl-green">{khetScore >= 650 ? 'Eligible' : 'Building'}</span></p>
+                    <p className="text-lg md:text-xl font-black text-slate-900"><span className="hl-green">{khetScore >= LOAN_SCORE ? 'Eligible' : 'Building'}</span></p>
                   </div>
                 </div>
               </div>
@@ -3374,9 +2685,9 @@ function Dashboard() {
                   Your main income comes from Grade A produce. KhetFlow turns your Grade B & C surplus into <span className="hl-green">verified digital cash flow</span>, building a credit history (KhetScore) that partner banks trust for micro-loans.
                 </p>
                 <div className="space-y-2.5">
-                  <div className={`p-3.5 rounded-xl border transition-colors ${khetScore >= 650 ? 'bg-emerald-50/40 border-emerald-200' : 'bg-slate-50 border-slate-200 opacity-70'}`}>
+                  <div className={`p-3.5 rounded-xl border transition-colors ${khetScore >= LOAN_SCORE ? 'bg-emerald-50/40 border-emerald-200' : 'bg-slate-50 border-slate-200 opacity-70'}`}>
                     <div className="flex items-start gap-3">
-                      <div className={`mt-0.5 p-1 rounded-full shrink-0 ${khetScore >= 650 ? 'bg-emerald-600' : 'bg-slate-300'}`}>
+                      <div className={`mt-0.5 p-1 rounded-full shrink-0 ${khetScore >= LOAN_SCORE ? 'bg-emerald-600' : 'bg-slate-300'}`}>
                         <Check className="w-3 h-3 text-white" />
                       </div>
                       <div>
@@ -3385,9 +2696,9 @@ function Dashboard() {
                       </div>
                     </div>
                   </div>
-                  <div className={`p-3.5 rounded-xl border transition-colors ${khetScore >= 750 ? 'bg-emerald-50/40 border-emerald-200' : 'bg-slate-50 border-slate-200 opacity-70'}`}>
+                  <div className={`p-3.5 rounded-xl border transition-colors ${khetScore >= INSURANCE_SCORE ? 'bg-emerald-50/40 border-emerald-200' : 'bg-slate-50 border-slate-200 opacity-70'}`}>
                     <div className="flex items-start gap-3">
-                      <div className={`mt-0.5 p-1 rounded-full shrink-0 ${khetScore >= 750 ? 'bg-emerald-600' : 'bg-slate-300'}`}>
+                      <div className={`mt-0.5 p-1 rounded-full shrink-0 ${khetScore >= INSURANCE_SCORE ? 'bg-emerald-600' : 'bg-slate-300'}`}>
                         <Check className="w-3 h-3 text-white" />
                       </div>
                       <div>
@@ -3406,27 +2717,27 @@ function Dashboard() {
                 </h3>
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between p-3 bg-slate-50 rounded-xl border border-slate-200/60">
-                    <span className="font-bold text-xs text-slate-700">Verified Identity & Farm Baseline</span>
-                    <span className="font-black text-xs text-slate-900">760 pts</span>
+                    <span className="font-bold text-xs text-slate-700">Starting score</span>
+                    <span className="font-black text-xs text-slate-900">{KHETSCORE_START} pts</span>
                   </div>
                   <div className="flex items-center justify-between p-3 bg-emerald-50/60 rounded-xl border border-emerald-200/60">
                     <div>
                       <span className="font-extrabold text-xs text-emerald-950 block">Reliability Bonus</span>
-                      <span className="text-[10px] font-medium text-emerald-700">Per successful QR-verified delivery</span>
+                      <span className="text-[10px] font-medium text-emerald-700">Per completed delivery (up to 300)</span>
                     </div>
                     <span className="font-black text-xs text-emerald-700 hl-green">+25 pts</span>
                   </div>
                   <div className="flex items-center justify-between p-3 bg-blue-50/60 rounded-xl border border-blue-200/60">
                     <div>
                       <span className="font-extrabold text-xs text-blue-950 block">Volume Bonus</span>
-                      <span className="text-[10px] font-medium text-blue-700">For every ₹1,000 earned on platform</span>
+                      <span className="text-[10px] font-medium text-blue-700">For every ₹1,000 earned (up to 200)</span>
                     </div>
                     <span className="font-black text-xs text-blue-700">+5 pts</span>
                   </div>
                   <div className="flex items-center justify-between p-3 bg-purple-50/60 rounded-xl border border-purple-200/60">
                     <div>
                       <span className="font-extrabold text-xs text-purple-950 block">Crop Diversity Bonus</span>
-                      <span className="text-[10px] font-medium text-purple-700">Per unique crop category supplied</span>
+                      <span className="text-[10px] font-medium text-purple-700">Per different crop delivered (up to 100)</span>
                     </div>
                     <span className="font-black text-xs text-purple-700">+10 pts</span>
                   </div>
@@ -3856,7 +3167,12 @@ function Dashboard() {
       </div>
 
       {showCameraModal && (
-        <AICameraModal onClose={() => setShowCameraModal(false)} onComplete={handleCameraComplete} />
+        <ProduceScanner
+          onClose={() => setShowCameraModal(false)}
+          onComplete={handleCameraComplete}
+          onManual={() => { setShowCameraModal(false); setShowAddForm(true); }}
+          getUnitWeightKg={(crop) => getCropIntel(crop).unitWeightKg || 0.12}
+        />
       )}
 
       {/* --- BATCH SUMMARY POPUP --- */}
@@ -3879,7 +3195,7 @@ function Dashboard() {
                       <h4 className="font-black text-base text-slate-900">
                         {batch.name} <span className={batch.grade === 'B' ? 'hl-green' : 'hl-yellow'}>Gr {batch.grade}</span>
                       </h4>
-                      <span className="text-xs font-bold text-slate-400">{batch.count} item(s) verified</span>
+                      <span className="text-xs font-bold text-slate-400">{batch.sampled ? `Based on ${batch.count} sampled piece(s)` : `${batch.count} item(s) graded`}</span>
                     </div>
                     <div className="text-right">
                       <p className="font-black text-lg text-slate-900">{batch.weight.toFixed(2)} kg</p>
@@ -3897,8 +3213,8 @@ function Dashboard() {
                         quantity: batch.weight.toFixed(2),
                         price: batch.grade === 'B' ? intel.gradeB : intel.gradeC,
                         description: batch.grade === 'C'
-                          ? `AI Verified Grade C Batch — Ideal for purees, gravies & commercial processing.`
-                          : `AI Verified Grade B Batch — Firm quality, ideal for commercial kitchen chopping.`,
+                          ? `AI-graded Grade C${batch.sampled ? ' (heap sample)' : ''}. Ideal for purees, gravies and processing.`
+                          : `AI-graded Grade B${batch.sampled ? ' (heap sample)' : ''}. Firm quality, ideal for kitchen chopping.`,
                         imagePreview: batch.image
                       }));
                       setScannedItems(scannedItems.filter((_, i) => i !== index));

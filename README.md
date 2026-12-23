@@ -19,7 +19,7 @@
 [![Live Demo](https://img.shields.io/badge/🌐_Live_Demo-khetflow.com-2ea44f?style=for-the-badge&logo=googlechrome&logoColor=white)](https://khetflow.com)
 [![React](https://img.shields.io/badge/React-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)](#)
 [![Firebase](https://img.shields.io/badge/Firebase-ffca28?style=for-the-badge&logo=firebase&logoColor=black)](#)
-[![Groq AI](https://img.shields.io/badge/Groq_Llama--4_Vision-F58025?style=for-the-badge&logo=meta&logoColor=white)](#)
+[![Groq AI](https://img.shields.io/badge/Groq_Qwen_3.8_Vision-F58025?style=for-the-badge&logo=meta&logoColor=white)](#)
 
 </div>
 
@@ -114,7 +114,7 @@ This rejected produce doesn't just mean lost vegetables. It directly causes:
 ---
 
 ### <img src="https://raw.githubusercontent.com/Tarikul-Islam-Anik/Animated-Fluent-Emojis/master/Emojis/Smilies/Robot.png" alt="Robot" width="28" height="28" /> 2. AI-Powered Produce Grading Engine
-[![Powered by Groq](https://img.shields.io/badge/Powered_by-Groq_+_Llama--4_Vision-F58025?style=for-the-badge&logo=meta&logoColor=white)](#)
+[![Powered by Groq](https://img.shields.io/badge/Powered_by-Groq_+_Qwen_3.8_Vision-F58025?style=for-the-badge&logo=meta&logoColor=white)](#)
 
 KhetFlow uses advanced Computer Vision to instantly analyze and grade imperfect produce, completely eliminating subjective human bias.
 
@@ -131,7 +131,7 @@ Farmers simply capture **one image** of a mixed crate. Our AI instantly:
 // KhetFlow AI Core: Batch Segregation Mapping
 
 const payload = {
-  model: "meta-llama/llama-4-scout-17b-16e-instruct",
+  model: "qwen/qwen3.8-27b",
   messages: [{
     role: "user",
     content: [
@@ -226,8 +226,7 @@ This transforms informal farmers into financially visible participants, unlockin
 | **Backend & Cloud DB** | ![Firebase Auth](https://img.shields.io/badge/Firebase_Auth-FFCA28?style=flat-square&logo=firebase&logoColor=black) ![Cloud Firestore](https://img.shields.io/badge/Cloud_Firestore-FFCA28?style=flat-square&logo=firebase&logoColor=black) | Real-time WebSocket subscriptions, atomic increments, array unions, and email/10-digit phone authentication. |
 | **Cloud Hosting & Deployment** | ![Firebase Hosting](https://img.shields.io/badge/Firebase_Hosting-0288D1?style=flat-square&logo=firebase&logoColor=white) | Global edge CDN deployments with multi-target hosting configurations (`farmer-portal`, `business-portal`, `rider-portal`). |
 | **LPU AI Acceleration** | ![Groq Cloud](https://img.shields.io/badge/Groq_LPU_Inference-F58025?style=flat-square) | Sub-second ultra-low latency multimodal inference for live camera frame inspection. |
-| **Vision & Grading AI** | ![Qwen](https://img.shields.io/badge/Qwen_3.8--27B_Vision-6366F1?style=flat-square) ![Meta Llama](https://img.shields.io/badge/Meta_Llama--4_Scout_17B-0467DF?style=flat-square&logo=meta&logoColor=white) | Mixed-batch produce detection, cosmetic asymmetry tagging, and Grade B vs. C segregation. |
-| **Local Vision & Texture Audit** | ![HTML5 Canvas](https://img.shields.io/badge/HTML5_Canvas_API-E34F26?style=flat-square&logo=html5&logoColor=white) | Connected-component RGB/HSV blob segmentation and surface wrinkle/pit micro-contrast grading algorithm. |
+| **Vision & Grading AI** | ![Qwen](https://img.shields.io/badge/Qwen_3.8--27B_Vision-6366F1?style=flat-square) | Mixed-batch produce detection, cosmetic asymmetry tagging, and Grade B vs. C segregation. |
 | **Multilingual Voice Engine** | ![Web Speech API](https://img.shields.io/badge/Web_Speech_API-4285F4?style=flat-square&logo=google&logoColor=white) | Natural conversational voice assistant in Assamese (অসমীয়া), Hindi (हिंदी), English, Punjabi, Urdu, and Haryanvi. |
 | **Cryptographic Handoffs** | ![Web Crypto](https://img.shields.io/badge/Web_Crypto_API-374151?style=flat-square) ![SHA-256](https://img.shields.io/badge/SHA--256_Seals-059669?style=flat-square) | Tamper-evident lot origin hashing, digital escrow release, and non-repudiation seals. |
 | **QR Code Verification** | ![HTML5-QRCode](https://img.shields.io/badge/HTML5_QRCode_Scanner-10B981?style=flat-square) ![React-QR-Code](https://img.shields.io/badge/React_QR_Generator-0F766E?style=flat-square) | Zero-dependency camera scanning for farm crate seals, milk-run handoffs, and delivery proofs. |

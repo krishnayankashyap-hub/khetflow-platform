@@ -17,6 +17,11 @@ import {
   isValidCoords,
   normalizeCoords
 } from '../../shared/geoRouting.js';
+import { compressImageFile } from '../../shared/imageTools.js';
+
+// Order records are limited to 1 MB in Firestore, so evidence photos are kept small.
+const MAX_CARGO_PHOTOS = 4;
+const EVIDENCE_PHOTO = { maxSide: 900, quality: 0.7, maxChars: 110000 };
 
 const riderToastListeners = new Set();
 const notifyRider = (message, type = 'success') => {
@@ -2101,16 +2106,14 @@ function DeliveryPaymentModal({ order, resolvedLogistics, onClose, onConfirm }) 
   const riderEarnings = logistics.riderPayout;
   const isCOD = order.paymentMethod === 'cod' || order.paymentMethod === 'pay_on_delivery';
 
-  const handlePhotoCapture = (e) => {
+  const handlePhotoCapture = async (e) => {
     const file = e.target.files?.[0];
-    if (file) {
-      if (file.size > 5000000) {
-        notifyRider('Payment proof image must be smaller than 5MB.', 'error');
-        return;
-      }
-      const reader = new FileReader();
-      reader.onloadend = () => setPaymentPhoto(reader.result);
-      reader.readAsDataURL(file);
+    e.target.value = '';
+    if (!file) return;
+    try {
+      setPaymentPhoto(await compressImageFile(file, EVIDENCE_PHOTO));
+    } catch (err) {
+      notifyRider(err.message, 'error');
     }
   };
 
@@ -2278,15 +2281,18 @@ function VerificationModal({ order, onClose, onVerify, riderData }) {
     notifyRider('Crate reference matched.');
   };
 
-  const handlePhotoCapture = (e) => {
+  const handlePhotoCapture = async (e) => {
     const files = Array.from(e.target.files || []);
-    files.forEach(file => {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setPhotos(prev => [...prev, reader.result]);
-      };
-      reader.readAsDataURL(file);
-    });
+    e.target.value = '';
+    if (photos.length + files.length > MAX_CARGO_PHOTOS) {
+      notifyRider(`You can add up to ${MAX_CARGO_PHOTOS} photos.`, 'error');
+    }
+    try {
+      const added = await Promise.all(files.slice(0, MAX_CARGO_PHOTOS - photos.length).map((file) => compressImageFile(file, EVIDENCE_PHOTO)));
+      setPhotos(prev => [...prev, ...added].slice(0, MAX_CARGO_PHOTOS));
+    } catch (err) {
+      notifyRider(err.message, 'error');
+    }
   };
 
   const handleVerify = async () => {

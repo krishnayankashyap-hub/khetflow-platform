@@ -117,7 +117,7 @@ const CROPS = [
 
 export default function FarmerVoiceAssistant({
   setView,
-  khetScore = 760,
+  khetScore = 300,
   totalEarnings = 0,
   pendingEarnings = 0,
   transportPools = [],
@@ -277,7 +277,7 @@ export default function FarmerVoiceAssistant({
     ];
     if (scoreWords.some(w => normalized.includes(w))) {
       setView('khetscore');
-      const liveScore = Number.isFinite(Number(khetScore)) ? Number(khetScore) : 760;
+      const liveScore = Number.isFinite(Number(khetScore)) ? Number(khetScore) : 300;
       const messages = {
         en: `Your verified KhetScore is ${liveScore}. ${liveScore >= 650 ? 'You are eligible for bank micro-loans.' : 'Sell more produce to reach 650.'}`,
         hi: `आपका खेत स्कोर ${liveScore} है। ${liveScore >= 650 ? 'आप बैंक माइक्रो-लोन के लिए पात्र हैं।' : 'लोन के लिए और फसल बेचें।'}`,
