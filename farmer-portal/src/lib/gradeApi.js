@@ -13,7 +13,7 @@ export async function gradePhoto(photo, mode) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token || ''}` },
       body: JSON.stringify({ image, mode }),
-      signal: AbortSignal.timeout(35000)
+      signal: AbortSignal.timeout(60000)
     });
   } catch {
     throw new Error('No connection to the AI scanner. Check your internet and try again.');

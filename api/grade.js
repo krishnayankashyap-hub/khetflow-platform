@@ -1,5 +1,7 @@
 // Vercel serverless function: grades produce photos with Groq vision.
 // The Groq key lives only in the GROQ_API_KEY environment variable and never reaches the browser.
+import { Buffer } from 'node:buffer';
+import process from 'node:process';
 import { createVerify } from 'node:crypto';
 
 const MODEL = 'qwen/qwen3.8-27b';
@@ -7,6 +9,9 @@ const FIREBASE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID || 'khetflow-38a6e';
 const CERTS_URL = 'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
 const MAX_IMAGE_CHARS = 3_000_000;
 const HEAP_SAMPLE_SIZE = 15;
+// The free Groq plan allows 1,000 output tokens a minute, and this reserve counts against it.
+const MAX_OUTPUT_TOKENS = 600;
+const MAX_WAIT_SECONDS = 15;
 
 const ALLOWED_ORIGINS = new Set([
   'https://khetflow.com',
@@ -17,19 +22,19 @@ const ALLOWED_ORIGINS = new Set([
   'http://localhost:4173'
 ]);
 
-const RUBRIC = `For each piece output one tight bounding box "bbox_2d": [x1, y1, x2, y2].
+const RUBRIC = `For each piece output one tight bounding box [x1, y1, x2, y2].
 Rules for detection:
 - One box per physical piece. Never box the same piece twice. Never box a gap, shadow, stem, loose skin, leaf, bag, tool, tube, table or any other object.
 - A long, curved, forked or pinched piece is still one piece.
 - Only box pieces that are at least half visible. Ignore any plain grey border.
 
-Rules for grading. Look at the whole surface of each piece, then list what you see in "defects", then choose the grade:
+Rules for grading. Look at the whole surface of each piece, then name the defect in 1 to 3 words ("none" if sound), then choose the grade:
 - "B": sound and firm. Odd shape, odd size, dirt, roots, dull colour, light surface marks, or torn/loose dry papery skin with healthy flesh beneath.
 - "C": still edible but needs trimming or quick use. Sprouting (green shoot), shrivelled or wrinkled flesh, deep crack or cut, bruise, large scar, dark patches, or spots over much of the surface.
 - "R": unsafe, must not be sold. Mould, rot, black or wet decay, leaking, soft collapse, insect holes with decay, or strongly green potato.
 If no serious defect is visible, the grade is "B". Use "R" only when decay is clearly visible.
 
-Return JSON only: {"items":[{"crop_name":"Onion","bbox_2d":[x1,y1,x2,y2],"defects":"short phrase","grade":"B"}]}
+Return JSON only: {"items":[{"label":"Onion","bbox":[x1,y1,x2,y2],"defect":"torn skin","grade":"B"}]}
 If there is no fruit or vegetable, return {"items":[]}.`;
 
 export const PROMPTS = {
@@ -73,27 +78,30 @@ export async function verifyFirebaseToken(token, loadCerts = getCerts) {
 
 const titleCase = (s) => s.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase());
 
-// Keeps only well-formed answers. Boxes stay on the model's 0-1000 scale; the app maps them to the photo.
-export function readItems(rawItems, limit) {
-  return (Array.isArray(rawItems) ? rawItems : []).flatMap((item) => {
-    const box = Array.isArray(item?.bbox_2d) ? item.bbox_2d.map(Number) : [];
-    const grade = String(item?.grade || '').trim().toUpperCase().charAt(0);
+// Reads each piece on its own, so an unusual wrapper or a cut-off reply still gives usable results.
+// Boxes stay on the model's 0-1000 scale; the app maps them to the photo.
+export function readReply(text, limit) {
+  const reply = String(text || '');
+  const objects = reply.match(/\{[^{}]*\}/g) || [];
+  const items = objects.flatMap((chunk) => {
+    let piece;
+    try {
+      piece = JSON.parse(chunk);
+    } catch {
+      return [];
+    }
+    const box = Array.isArray(piece.bbox) ? piece.bbox.map(Number) : [];
+    const grade = String(piece.grade || '').trim().toUpperCase().charAt(0);
     if (box.length !== 4 || box.some((n) => !Number.isFinite(n)) || !['B', 'C', 'R'].includes(grade)) return [];
     return [{
-      crop_name: titleCase(String(item.crop_name || 'Produce').slice(0, 40)),
+      crop_name: titleCase(String(piece.label || 'Produce').slice(0, 40)),
       box,
       grade,
-      defect_tag: String(item.defects || '').slice(0, 120)
+      defect_tag: String(piece.defect || '').slice(0, 60)
     }];
-  }).slice(0, limit);
-}
-
-export function parseModelJson(text) {
-  const body = String(text || '').replace(/<think>[\s\S]*?<\/think>/g, '');
-  const start = body.indexOf('{');
-  const end = body.lastIndexOf('}');
-  if (start === -1 || end <= start) throw new Error('No JSON in model reply');
-  return JSON.parse(body.slice(start, end + 1));
+  });
+  if (items.length === 0 && !/\[\s*\]/.test(reply)) throw new Error('Unreadable model reply');
+  return items.slice(0, limit);
 }
 
 export default async function handler(req, res) {
@@ -126,7 +134,7 @@ export default async function handler(req, res) {
 
   const scanMode = mode === 'heap' ? 'heap' : 'items';
   try {
-    const groq = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    const askGroq = () => fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST',
       headers: { Authorization: `Bearer ${process.env.GROQ_API_KEY}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -140,11 +148,17 @@ export default async function handler(req, res) {
         }],
         temperature: 0.1,
         reasoning_effort: 'none',
-        max_tokens: 1800
+        max_tokens: MAX_OUTPUT_TOKENS
       }),
-      signal: AbortSignal.timeout(25_000)
+      signal: AbortSignal.timeout(20_000)
     });
 
+    let groq = await askGroq();
+    const wait = Number(groq.headers.get('retry-after'));
+    if (groq.status === 429 && wait > 0 && wait <= MAX_WAIT_SECONDS) {
+      await new Promise((resolve) => setTimeout(resolve, wait * 1000 + 300));
+      groq = await askGroq();
+    }
     if (groq.status === 429) {
       const retryAfter = Math.ceil(Number(groq.headers.get('retry-after')) || 30);
       return res.status(429).json({ code: 'busy', retryAfter, error: 'The AI scanner is busy.' });
@@ -156,7 +170,7 @@ export default async function handler(req, res) {
     }
 
     const choice = data.choices?.[0];
-    const items = readItems(parseModelJson(choice?.message?.content).items, scanMode === 'heap' ? HEAP_SAMPLE_SIZE : 60);
+    const items = readReply(choice?.message?.content, scanMode === 'heap' ? HEAP_SAMPLE_SIZE : 60);
     return res.status(200).json({ mode: scanMode, model: MODEL, items });
   } catch (err) {
     console.error('Grade request failed', err?.message);
