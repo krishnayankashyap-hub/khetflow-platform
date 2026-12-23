@@ -1,27 +1,24 @@
 import { BrowserRouter, Routes, Route, useNavigate, Navigate } from 'react-router-dom';
 import { useState, useEffect, useRef, useMemo, useCallback, createContext, useContext } from 'react';
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged, signOut } from 'firebase/auth';
-import { doc, setDoc, getDoc, collection, getDocs, updateDoc, addDoc, query, where, serverTimestamp, increment, onSnapshot, orderBy, arrayUnion, runTransaction } from 'firebase/firestore';
+import { doc, setDoc, getDoc, collection, updateDoc, query, where, serverTimestamp, onSnapshot } from 'firebase/firestore';
 import { auth, db } from './firebase/config';
-import { Html5QrcodeScanner } from 'html5-qrcode';
 import {
-  geocodeLocation,
-  fetchRoadRoute,
-  calculateDeliveryFee,
-  calculateRiderPayout,
-  calculatePoolExtraPayout,
-  optimizeStopSequence,
   estimateOrderLogistics,
   getQuickCoords,
   haversineKm,
   isValidCoords,
   normalizeCoords
 } from '../../shared/geoRouting.js';
-import { compressImageFile } from '../../shared/imageTools.js';
-
-// Order records are limited to 1 MB in Firestore, so evidence photos are kept small.
-const MAX_CARGO_PHOTOS = 4;
-const EVIDENCE_PHOTO = { maxSide: 900, quality: 0.7, maxChars: 110000 };
+import { callApi, rupees, toMs, whenText } from '../../shared/api.js';
+import { normalizeOrder, orderCode, ORDER_STATUS as S, paymentLabel, statusLabel } from '../../shared/orderRules.js';
+import { fitsRun, unpackRoute } from '../../shared/milkRun.js';
+import JobBell, { SoundButton } from './components/JobBell.jsx';
+import { DeliverForm, PickupForm, TransferForm } from './components/HandoverForms.jsx';
+import MilkRun from './components/MilkRun.jsx';
+import { loadLeafletAssets, OSM_ATTRIBUTION, OSM_TILE_URL } from './lib/leaflet';
+import { fitsVehicle, riderPay } from './lib/riderPay';
+import { tx } from './lib/text';
 
 const riderToastListeners = new Set();
 const notifyRider = (message, type = 'success') => {
@@ -582,56 +579,9 @@ const TRANSLATIONS = {
   }
 };
 
-// Free, reliable, zero-API-key OpenStreetMap tile loader
-const OSM_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-const OSM_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
-
-const loadLeafletAssets = (onReady) => {
-  if (window.L) {
-    onReady();
-    return;
-  }
-  if (!document.getElementById('leaflet-css-cdn')) {
-    const link = document.createElement('link');
-    link.id = 'leaflet-css-cdn';
-    link.rel = 'stylesheet';
-    link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
-    document.head.appendChild(link);
-  }
-  const existingScript = document.getElementById('leaflet-js-cdn');
-  if (existingScript) {
-    existingScript.addEventListener('load', onReady);
-  } else {
-    const script = document.createElement('script');
-    script.id = 'leaflet-js-cdn';
-    script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
-    script.onload = onReady;
-    document.head.appendChild(script);
-  }
-};
-
-// Real coordinate & distance metric helper (falls back to corridor geodesic when pool lacks saved OSRM km)
-const getPoolMetrics = (pool, joinersCount = null) => {
-  const stops = Math.max(2, (joinersCount ?? (pool.farmerCount || 0)) + 2);
-  let distanceKm = Number(pool.distanceKm) || 0;
-  if (distanceKm <= 0) {
-    const origin = isValidCoords(pool.originCoords) ? normalizeCoords(pool.originCoords) : getQuickCoords(pool.origin);
-    const dest = isValidCoords(pool.destCoords) ? normalizeCoords(pool.destCoords) : getQuickCoords(pool.destination);
-    distanceKm = Number(Math.max(1.8, haversineKm(origin, dest) * 1.32).toFixed(1));
-  }
-  const durationMin = Number(pool.durationMin) > 0 ? Number(pool.durationMin) : Math.max(6, Math.round((distanceKm / 26) * 60));
-  const estExtra = Number(pool.estExtra) > 0
-    ? Number(pool.estExtra)
-    : calculatePoolExtraPayout(distanceKm, pool.filledCapacity || 0, joinersCount ?? (pool.farmerCount || 0));
-  return { stops, distanceKm, durationMin, estExtra };
-};
-
 const getQuickOrderLogistics = (order) => {
   const farmAddress = order.farmAddress || order.items?.[0]?.farmLocation || 'Azara, Kamrup, Assam';
   const deliveryAddress = order.deliveryAddress || 'Guwahati Commercial Market, Assam';
-  const weightKg = Number(order.totalItems)
-    || (order.items || []).reduce((sum, item) => sum + (Number(item.cartQuantity) || Number(item.quantity) || 1), 0)
-    || 10;
   const originCoords = isValidCoords(order.farmCoords) ? normalizeCoords(order.farmCoords) : getQuickCoords(farmAddress);
   const destCoords = isValidCoords(order.destCoords) ? normalizeCoords(order.destCoords) : getQuickCoords(deliveryAddress);
   const quickKm = Number(order.distanceKm) > 0
@@ -640,21 +590,13 @@ const getQuickOrderLogistics = (order) => {
   const durationMin = Number(order.estimatedMinutes) > 0
     ? Number(order.estimatedMinutes)
     : Math.max(6, Math.round((quickKm / 26) * 60));
-  const hasDistanceFee = Number(order.distanceKm) > 0 && Number(order.deliveryFee) > 0;
-  const isSettled = order.status === 'delivered' && Number(order.deliveryFee) > 0;
-  const deliveryFee = (hasDistanceFee || isSettled)
-    ? Number(order.deliveryFee)
-    : calculateDeliveryFee(quickKm, weightKg);
-
   return {
     originCoords,
     destCoords,
     geometry: [originCoords, destCoords],
     distanceKm: quickKm,
     durationMin,
-    deliveryFee,
-    riderPayout: calculateRiderPayout(deliveryFee),
-    weightKg
+    riderPayout: riderPay(order)
   };
 };
 
@@ -986,22 +928,7 @@ function RiderHomeMap({ isOnline, activeOrdersCount = 0, dispatches = [], orderL
 
     const boundsPoints = [];
     if (dispatches.length === 0) {
-      const hubs = [
-        { coords: [26.1246, 91.6152], title: 'Azara Farm Cluster' },
-        { coords: [26.1538, 91.6626], title: 'Jalukbari Cross-Dock' },
-        { coords: [26.1610, 91.7730], title: 'GS Road HORECA Zone' }
-      ];
-      hubs.forEach((hub) => {
-        const hubIcon = window.L.divIcon({
-          html: `<div style="background:#0F172A;color:#FFF;width:24px;height:24px;border-radius:8px;border:2px solid #FFF;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;box-shadow:0 3px 8px rgba(15,23,42,0.25);">K</div>`,
-          className: '',
-          iconSize: [24, 24],
-          iconAnchor: [12, 12]
-        });
-        const m = window.L.marker(hub.coords, { icon: hubIcon }).addTo(map).bindPopup(`<b>${hub.title}</b>`);
-        dispatchLayersRef.current.push(m);
-        boundsPoints.push(hub.coords);
-      });
+      map.setView([26.1445, 91.7362], 11);
     } else {
       dispatches.slice(0, 6).forEach((order) => {
         const info = orderLogisticsMap[order.id] || getQuickOrderLogistics(order);
@@ -1010,7 +937,7 @@ function RiderHomeMap({ isOnline, activeOrdersCount = 0, dispatches = [], orderL
           : [info.originCoords, info.destCoords];
 
         const line = window.L.polyline(pathPts, {
-          color: order.status === 'pending' ? '#0F766E' : '#2563EB',
+          color: order.status === S.READY ? '#0F766E' : '#2563EB',
           weight: 3.5,
           opacity: 0.72
         }).addTo(map);
@@ -1091,7 +1018,7 @@ function RiderHomeMap({ isOnline, activeOrdersCount = 0, dispatches = [], orderL
         }}></div>
         <div>
           <div style={{ fontWeight: '700', fontSize: '0.82rem', color: '#0F172A', lineHeight: 1.2 }}>
-            {isOnline ? (activeOrdersCount > 0 ? `${activeOrdersCount} Active Dispatches Nearby` : 'Radar Active • Scanning Zone') : 'Fleet Unit Offline'}
+            {isOnline ? (activeOrdersCount > 0 ? `${activeOrdersCount} job(s) for you` : 'Waiting for jobs') : 'You are offline'}
           </div>
           <div style={{ fontSize: '0.7rem', color: '#64748B', fontWeight: '500' }}>{gpsStatus}</div>
         </div>
@@ -1127,841 +1054,6 @@ function RiderHomeMap({ isOnline, activeOrdersCount = 0, dispatches = [], orderL
   );
 }
 
-// ==========================================
-// 2. POOLING COMPONENT (FULLY WORKABLE)
-// ==========================================
-function TransportPooling({ user, riderData }) {
-  const { t } = useContext(LanguageContext);
-  const [pools, setPools] = useState([]);
-  const [showCreate, setShowCreate] = useState(false);
-  const [joinId, setJoinId] = useState(null);
-  const [poolTab, setPoolTab] = useState('available');
-  const [activeRun, setActiveRun] = useState(null);
-  const [submitting, setSubmitting] = useState(false);
-  const [joinedIdsLocal, setJoinedIdsLocal] = useState([]);
-  const [statusBanner, setStatusBanner] = useState(null);
-
-  const [newPool, setNewPool] = useState({ origin: '', destination: '', capacity: '', departureTime: '' });
-  const [joinWeight, setJoinWeight] = useState('');
-  const [pickupLocation, setPickupLocation] = useState('');
-  const [poolRouteMap, setPoolRouteMap] = useState({});
-
-  useEffect(() => {
-    const q = query(collection(db, 'transport_pools'), orderBy('createdAt', 'desc'));
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const data = snapshot.docs.map(docSnap => ({ id: docSnap.id, ...docSnap.data() }));
-      setPools(data);
-    }, (err) => {
-      console.error('Transport pools listener error:', err);
-    });
-    return () => unsubscribe();
-  }, []);
-
-  useEffect(() => {
-    if (pools.length === 0) return;
-    let cancelled = false;
-    (async () => {
-      const resolved = {};
-      for (const pool of pools.slice(0, 12)) {
-        try {
-          const originCoords = isValidCoords(pool.originCoords)
-            ? normalizeCoords(pool.originCoords)
-            : await geocodeLocation(pool.origin || 'Azara, Kamrup, Assam');
-          const destCoords = isValidCoords(pool.destCoords)
-            ? normalizeCoords(pool.destCoords)
-            : await geocodeLocation(pool.destination || 'GS Road, Guwahati, Assam');
-          const route = Number(pool.distanceKm) > 0
-            ? { distanceKm: Number(pool.distanceKm), durationMin: Number(pool.durationMin) || Math.max(6, Math.round((Number(pool.distanceKm) / 26) * 60)) }
-            : await fetchRoadRoute([originCoords, destCoords]);
-          const estExtra = Number(pool.estExtra) > 0
-            ? Number(pool.estExtra)
-            : calculatePoolExtraPayout(route.distanceKm, pool.filledCapacity || 0, pool.farmerCount || 0);
-          resolved[pool.id] = {
-            distanceKm: route.distanceKm,
-            durationMin: route.durationMin,
-            estExtra,
-            originCoords,
-            destCoords
-          };
-        } catch {
-          // Keep quick geodesic fallback
-        }
-      }
-      if (!cancelled && Object.keys(resolved).length > 0) {
-        setPoolRouteMap((prev) => ({ ...prev, ...resolved }));
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [pools]);
-
-  const showToast = (msg, type = 'success') => {
-    setStatusBanner({ msg, type });
-    setTimeout(() => setStatusBanner(null), 4000);
-  };
-
-  const handleCreatePool = async (e) => {
-    e.preventDefault();
-    if (!newPool.origin || !newPool.destination || !newPool.capacity || !newPool.departureTime) return;
-    setSubmitting(true);
-    try {
-      const originText = newPool.origin.trim();
-      const destText = newPool.destination.trim();
-      const [originCoords, destCoords] = await Promise.all([
-        geocodeLocation(originText),
-        geocodeLocation(destText)
-      ]);
-      const route = await fetchRoadRoute([originCoords, destCoords]);
-      const estExtra = calculatePoolExtraPayout(route.distanceKm, 0, 0);
-
-      await addDoc(collection(db, 'transport_pools'), {
-        origin: originText,
-        destination: destText,
-        originCoords,
-        destCoords,
-        distanceKm: route.distanceKm,
-        durationMin: route.durationMin,
-        estExtra,
-        totalCapacity: parseInt(newPool.capacity, 10),
-        filledCapacity: 0,
-        departureTime: newPool.departureTime,
-        farmerCount: 0,
-        status: 'open',
-        createdBy: user.uid,
-        joinedRiders: [user.uid],
-        driverName: riderData?.riderName || 'Fleet Partner',
-        vehicleType: riderData?.vehicleType || 'tempo',
-        vehicleNumber: riderData?.vehicleNumber || '',
-        createdAt: serverTimestamp()
-      });
-      setShowCreate(false);
-      setNewPool({ origin: '', destination: '', capacity: '', departureTime: '' });
-      setPoolTab('my_pools');
-      showToast(`Milk-Run route published (${route.distanceKm} km verified corridor).`);
-    } catch (err) {
-      showToast(err.message, 'error');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleJoinPool = async (pool) => {
-    if (!joinWeight || !pickupLocation.trim()) {
-      showToast('Please enter both cargo weight (kg) and your pickup point.', 'error');
-      return;
-    }
-    const weight = parseInt(joinWeight, 10);
-    if (isNaN(weight) || weight <= 0) {
-      showToast('Enter a valid positive weight in kg.', 'error');
-      return;
-    }
-    const remaining = (pool.totalCapacity || 0) - (pool.filledCapacity || 0);
-    if (weight > remaining) {
-      showToast(`Exceeds capacity! Only ${remaining} kg remaining on this route.`, 'error');
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      const pickupText = pickupLocation.trim();
-      const pickupCoords = await geocodeLocation(pickupText);
-      const nextFilled = (pool.filledCapacity || 0) + weight;
-      const nextJoiners = (pool.farmerCount || 0) + 1;
-      const isFull = nextFilled >= (pool.totalCapacity || 0);
-      const baseMetrics = poolRouteMap[pool.id] || getPoolMetrics(pool);
-      const nextExtra = calculatePoolExtraPayout(baseMetrics.distanceKm, nextFilled, nextJoiners);
-
-      await updateDoc(doc(db, 'transport_pools', pool.id), {
-        filledCapacity: increment(weight),
-        farmerCount: increment(1),
-        status: isFull ? 'full' : 'open',
-        estExtra: nextExtra,
-        joinedRiders: arrayUnion(user.uid)
-      });
-
-      await addDoc(collection(db, `transport_pools/${pool.id}/joiners`), {
-        riderId: user.uid,
-        riderName: riderData?.riderName || 'Rider',
-        riderPhone: riderData?.phone || '',
-        weightAdded: weight,
-        pickupLocation: pickupText,
-        pickupCoords,
-        timestamp: serverTimestamp()
-      });
-
-      setJoinedIdsLocal(prev => [...new Set([...prev, pool.id])]);
-      setJoinId(null);
-      setJoinWeight('');
-      setPickupLocation('');
-      setPoolTab('my_pools');
-      showToast(`Joined Pool #${pool.id.substring(0, 8).toUpperCase()} (+${weight} kg reserved).`);
-    } catch (err) {
-      showToast(err.message, 'error');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const ActiveRunView = ({ pool, onClose }) => {
-    const mapContainerRef = useRef(null);
-    const mapRef = useRef(null);
-    const routeHaloRef = useRef(null);
-    const routeLayerRef = useRef(null);
-    const markersRef = useRef([]);
-    const [joiners, setJoiners] = useState([]);
-    const [currentStopIdx, setCurrentStopIdx] = useState(() => Number(pool.completedStopsCount) || 0);
-    const [optimizedFlag, setOptimizedFlag] = useState(false);
-
-    const cachedPoolInfo = poolRouteMap[pool.id];
-    const [endpointCoords, setEndpointCoords] = useState(() => ({
-      origin: isValidCoords(pool.originCoords)
-        ? normalizeCoords(pool.originCoords)
-        : (cachedPoolInfo?.originCoords || getQuickCoords(pool.origin || 'Azara')),
-      dest: isValidCoords(pool.destCoords)
-        ? normalizeCoords(pool.destCoords)
-        : (cachedPoolInfo?.destCoords || getQuickCoords(pool.destination || 'GS Road Guwahati'))
-    }));
-    const [joinerCoordsMap, setJoinerCoordsMap] = useState({});
-    const [roadRoute, setRoadRoute] = useState(null);
-
-    const fallbackMetrics = getPoolMetrics(pool, joiners.length);
-
-    useEffect(() => {
-      const q = query(collection(db, `transport_pools/${pool.id}/joiners`), orderBy('timestamp', 'asc'));
-      const unsub = onSnapshot(q, (snap) => {
-        setJoiners(snap.docs.map(d => ({ id: d.id, ...d.data() })));
-      });
-      return () => unsub();
-    }, [pool.id]);
-
-    // Geocode origin, destination, and joiner waypoints via OSM Nominatim
-    useEffect(() => {
-      let cancelled = false;
-      (async () => {
-        const [originCoords, destCoords] = await Promise.all([
-          isValidCoords(pool.originCoords) ? Promise.resolve(normalizeCoords(pool.originCoords)) : geocodeLocation(pool.origin || 'Azara Hub'),
-          isValidCoords(pool.destCoords) ? Promise.resolve(normalizeCoords(pool.destCoords)) : geocodeLocation(pool.destination || 'GS Road Guwahati')
-        ]);
-        const jMap = {};
-        for (const j of joiners) {
-          jMap[j.id] = isValidCoords(j.pickupCoords)
-            ? normalizeCoords(j.pickupCoords)
-            : await geocodeLocation(j.pickupLocation || pool.origin || 'Guwahati');
-        }
-        if (!cancelled) {
-          setEndpointCoords({ origin: originCoords, dest: destCoords });
-          setJoinerCoordsMap(jMap);
-        }
-      })();
-      return () => { cancelled = true; };
-    }, [pool.origin, pool.destination, pool.originCoords, pool.destCoords, joiners]);
-
-    const stops = useMemo(() => {
-      const originPoint = endpointCoords.origin;
-      const destPoint = endpointCoords.dest;
-
-      const intermediate = joiners.map((j, idx) => ({
-        name: j.pickupLocation || `Collection Node #${idx + 2}`,
-        contact: j.riderName || 'Partner Node',
-        address: j.pickupLocation || 'Route Pickup Point',
-        weight: `${j.weightAdded || 0} kg`,
-        coords: joinerCoordsMap[j.id] || getQuickCoords(j.pickupLocation || pool.origin),
-        phone: j.riderPhone || j.farmerPhone || ''
-      }));
-
-      const orderedMiddle = optimizedFlag
-        ? optimizeStopSequence(originPoint, intermediate, destPoint)
-        : intermediate;
-
-      const totalDistanceKm = roadRoute?.distanceKm || fallbackMetrics.distanceKm;
-      const legs = roadRoute?.legs || [];
-      let cumulativeKm = 0;
-
-      const middleWithDistances = orderedMiddle.map((item, idx) => {
-        const legKm = legs[idx]?.distanceKm ?? Number((totalDistanceKm / (orderedMiddle.length + 1)).toFixed(1));
-        cumulativeKm += legKm;
-        return {
-          ...item,
-          distance: `${cumulativeKm.toFixed(1)} km from origin`
-        };
-      });
-
-      return [
-        {
-          name: pool.origin || 'Origin Pickup',
-          contact: pool.driverName || 'Fleet Driver',
-          address: pool.origin || 'Dispatch Origin',
-          weight: `${pool.filledCapacity || 0} kg`,
-          coords: originPoint,
-          distance: 'Corridor Start',
-          phone: pool.driverPhone || riderData?.phone || ''
-        },
-        ...middleWithDistances,
-        {
-          name: pool.destination || 'Destination Hub',
-          contact: 'Receiving Buyer Hub',
-          address: pool.destination || 'Drop-Off Destination',
-          weight: `Total ${pool.filledCapacity || 0} kg`,
-          coords: destPoint,
-          distance: `${totalDistanceKm} km total road route`,
-          phone: pool.driverPhone || riderData?.phone || ''
-        }
-      ];
-    }, [pool.origin, pool.destination, pool.driverName, pool.driverPhone, pool.filledCapacity, joiners, endpointCoords, joinerCoordsMap, roadRoute, fallbackMetrics.distanceKm, optimizedFlag]);
-
-    // Fetch genuine OSRM road-following geometry across all stops
-    useEffect(() => {
-      let cancelled = false;
-      const waypointCoords = stops.map((s) => s.coords);
-      fetchRoadRoute(waypointCoords).then((result) => {
-        if (!cancelled) setRoadRoute(result);
-      });
-      return () => { cancelled = true; };
-    }, [stops]);
-
-    const displayDistanceKm = roadRoute?.distanceKm || fallbackMetrics.distanceKm;
-    const displayDurationMin = roadRoute?.durationMin || fallbackMetrics.durationMin;
-    const displayEstExtra = calculatePoolExtraPayout(displayDistanceKm, pool.filledCapacity || 0, joiners.length);
-    const currentStop = stops[Math.min(currentStopIdx, stops.length - 1)];
-    const isFinished = currentStopIdx >= stops.length;
-
-    const getRouteBounds = useCallback(() => {
-      const pts = (roadRoute?.geometry?.length >= 2) ? roadRoute.geometry : stops.map(s => s.coords);
-      return window.L.latLngBounds([...pts, ...stops.map(s => s.coords)]);
-    }, [roadRoute, stops]);
-
-    const renderMapRoute = useCallback((map) => {
-      if (!map || !window.L) return;
-      if (routeHaloRef.current) map.removeLayer(routeHaloRef.current);
-      if (routeLayerRef.current) map.removeLayer(routeLayerRef.current);
-      markersRef.current.forEach(m => map.removeLayer(m));
-      markersRef.current = [];
-
-      const lineCoords = (roadRoute?.geometry?.length >= 2) ? roadRoute.geometry : stops.map(s => s.coords);
-      routeHaloRef.current = window.L.polyline(lineCoords, {
-        color: '#0F172A',
-        weight: 8,
-        opacity: 0.16,
-        lineCap: 'round',
-        lineJoin: 'round'
-      }).addTo(map);
-
-      routeLayerRef.current = window.L.polyline(lineCoords, {
-        color: '#0F766E',
-        weight: 4.5,
-        opacity: 0.95,
-        lineCap: 'round',
-        lineJoin: 'round',
-        dashArray: roadRoute?.source === 'estimate' ? '8, 6' : null
-      }).addTo(map);
-
-      stops.forEach((stop, i) => {
-        const isDone = i < currentStopIdx;
-        const isNext = i === currentStopIdx;
-        const bg = isDone ? '#94A3B8' : isNext ? '#0F766E' : '#16A34A';
-        const icon = window.L.divIcon({
-          html: `<div style="background:${bg};width:28px;height:28px;border-radius:50%;border:3px solid #FFFFFF;display:flex;align-items:center;justify-content:center;color:#FFFFFF;font-weight:800;font-size:12px;box-shadow:0 3px 10px rgba(15,23,42,0.3);">${isDone ? '✓' : i + 1}</div>`,
-          className: '',
-          iconSize: [28, 28],
-          iconAnchor: [14, 14]
-        });
-        const marker = window.L.marker(stop.coords, { icon })
-          .addTo(map)
-          .bindPopup(`<b>Stop ${i + 1}: ${stop.name}</b><br/>${stop.contact} • ${stop.weight}`);
-        markersRef.current.push(marker);
-      });
-
-      map.fitBounds(getRouteBounds(), {
-        paddingTopLeft: [48, 128],
-        paddingBottomRight: [48, 285],
-        maxZoom: 14
-      });
-    }, [stops, roadRoute, currentStopIdx, getRouteBounds]);
-
-    useEffect(() => {
-      let isMounted = true;
-      const initMap = () => {
-        if (!isMounted || mapRef.current || !mapContainerRef.current || !window.L) return;
-        const map = window.L.map(mapContainerRef.current, { zoomControl: false }).setView([26.1500, 91.7400], 12);
-
-        window.L.tileLayer(OSM_TILE_URL, {
-          attribution: OSM_ATTRIBUTION,
-          maxZoom: 19
-        }).addTo(map);
-
-        mapRef.current = map;
-        setTimeout(() => { if (mapRef.current) mapRef.current.invalidateSize(); }, 250);
-      };
-
-      loadLeafletAssets(initMap);
-
-      return () => {
-        isMounted = false;
-        if (mapRef.current) { mapRef.current.remove(); mapRef.current = null; }
-      };
-    }, []);
-
-    useEffect(() => {
-      if (mapRef.current) renderMapRoute(mapRef.current);
-    }, [renderMapRoute]);
-
-    const handleConfirmStop = async () => {
-      const nextIdx = currentStopIdx + 1;
-      setCurrentStopIdx(nextIdx);
-      try {
-        await updateDoc(doc(db, 'transport_pools', pool.id), {
-          completedStopsCount: nextIdx,
-          runCompleted: nextIdx >= stops.length,
-          ...(nextIdx >= stops.length ? { status: 'completed' } : {})
-        });
-      } catch (err) {
-        console.debug('Stop sync note:', err?.message);
-      }
-    };
-
-    const handleCenterMap = () => {
-      if (mapRef.current && window.L) {
-        mapRef.current.fitBounds(getRouteBounds(), {
-          paddingTopLeft: [48, 128],
-          paddingBottomRight: [48, 285],
-          maxZoom: 14
-        });
-      }
-    };
-
-    const handleNavigateExternal = () => {
-      const dest = currentStop.coords.join(',');
-      window.open(`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(dest)}`, '_blank');
-    };
-
-    return (
-      <div className="corporate-map" style={{ position: 'fixed', inset: 0, background: '#F4F7FA', zIndex: 10000, display: 'flex', flexDirection: 'column' }}>
-        {/* Executive Top Bar */}
-        <div style={{ background: 'linear-gradient(135deg, #0F172A 0%, #0F766E 100%)', padding: '1rem 1.5rem', color: '#FFFFFF', display: 'flex', justifyContent: 'space-between', alignItems: 'center', zIndex: 500, boxShadow: '0 4px 12px rgba(15,23,42,0.18)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-            <button onClick={onClose} style={{ background: 'rgba(255,255,255,0.12)', border: '1px solid rgba(255,255,255,0.2)', color: '#FFFFFF', cursor: 'pointer', padding: '0.45rem', borderRadius: '8px', display: 'flex', alignItems: 'center' }}>
-              <ArrowLeft size={20} />
-            </button>
-            <div>
-              <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: '700' }}>Active Milk-Run Dispatch</h3>
-              <p style={{ margin: '0.15rem 0 0 0', fontSize: '0.78rem', opacity: 0.85 }}>
-                Pool #{pool.id.substring(0, 8).toUpperCase()} • {pool.origin || 'Origin'} → {pool.destination || 'Destination'}
-              </p>
-            </div>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-            <span className="corp-pill" style={{ background: 'rgba(16,185,129,0.2)', color: '#A7F3D0', border: '1px solid rgba(16,185,129,0.35)' }}>
-              Stop {Math.min(currentStopIdx + 1, stops.length)} / {stops.length}
-            </span>
-          </div>
-        </div>
-
-        {/* Map Canvas + Overlays */}
-        <div style={{ position: 'relative', flex: 1, display: 'flex', flexDirection: 'column', minHeight: '420px' }}>
-          <div ref={mapContainerRef} style={{ position: 'absolute', inset: 0, zIndex: 1, minHeight: '100%' }}></div>
-
-          {/* Route Summary Banner */}
-          <div style={{
-            position: 'absolute', top: '1rem', left: '1rem', right: '1rem', maxWidth: '640px', margin: '0 auto',
-            background: 'rgba(255,255,255,0.96)', backdropFilter: 'blur(8px)', borderRadius: '14px',
-            padding: '1rem 1.25rem', boxShadow: '0 8px 24px rgba(15,23,42,0.12)', border: '1px solid #E2E8F0', zIndex: 450
-          }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem' }}>
-              <div>
-                <h4 style={{ margin: 0, fontSize: '0.96rem', color: '#0F172A', fontWeight: '700' }}>
-                  {pool.origin || 'Azara'} → {pool.destination || 'Guwahati Market'}
-                </h4>
-                <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.82rem', color: '#475569', fontWeight: '500' }}>
-                  {stops.length} Stops • {displayDistanceKm} km (~{displayDurationMin} min) • Est. Extra ₹{displayEstExtra}
-                </p>
-              </div>
-              <span className="corp-pill" style={{ background: '#ECFDF5', color: '#059669', border: '1px solid #A7F3D0' }}>
-                {optimizedFlag ? 'Route Optimized' : roadRoute?.source === 'osrm' ? 'Road Route' : 'Active'}
-              </span>
-            </div>
-          </div>
-
-          {/* Unified Bottom Dock: Map Controls + Next Stop Card (zero marker overlap) */}
-          <div style={{
-            position: 'absolute', bottom: '1rem', left: '1rem', right: '1rem', maxWidth: '640px', margin: '0 auto',
-            display: 'flex', flexDirection: 'column', gap: '0.6rem', zIndex: 450, pointerEvents: 'none'
-          }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <button
-                type="button"
-                onClick={() => setOptimizedFlag(prev => !prev)}
-                className="btn-secondary"
-                style={{ pointerEvents: 'auto', padding: '0.52rem 0.95rem', fontSize: '0.82rem', boxShadow: '0 4px 12px rgba(15,23,42,0.12)' }}
-              >
-                <RefreshCw size={14} /> {optimizedFlag ? 'Reset Stop Order' : 'Re-optimize Route'}
-              </button>
-              <button
-                type="button"
-                onClick={handleCenterMap}
-                className="btn-secondary"
-                title="Center Map on Route"
-                style={{ pointerEvents: 'auto', width: '40px', height: '40px', padding: 0, borderRadius: '50%', boxShadow: '0 4px 12px rgba(15,23,42,0.12)' }}
-              >
-                <Crosshair size={18} color="#0F766E" />
-              </button>
-            </div>
-
-            <div style={{
-              pointerEvents: 'auto', background: '#FFFFFF', borderRadius: '16px', padding: '1.2rem',
-              boxShadow: '0 12px 32px rgba(15,23,42,0.16)', border: '1px solid #E2E8F0'
-            }}>
-              {isFinished ? (
-                <div style={{ textAlign: 'center', padding: '0.5rem 0' }}>
-                  <CheckCircle2 size={32} color="#16A34A" style={{ margin: '0 auto 0.5rem' }} />
-                  <h4 style={{ margin: '0 0 0.25rem 0', fontSize: '1.05rem', color: '#0F172A' }}>Milk-Run Completed!</h4>
-                  <p style={{ margin: '0 0 1rem 0', fontSize: '0.85rem', color: '#64748B' }}>All {stops.length} stops verified. Extra payout ₹{displayEstExtra} queued.</p>
-                  <button onClick={onClose} className="btn-primary" style={{ width: '100%' }}>Return to Fleet Console</button>
-                </div>
-              ) : (
-                <>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
-                    <p style={{ margin: 0, fontWeight: '700', fontSize: '0.75rem', color: '#0F766E', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-                      {currentStopIdx === stops.length - 1 ? 'Final Drop-Off Hub' : `Next Pickup Stop (${currentStopIdx + 1} of ${stops.length})`}
-                    </p>
-                    <span style={{ fontSize: '0.78rem', fontWeight: '600', color: '#475569', background: '#F1F5F9', padding: '2px 8px', borderRadius: '6px' }}>
-                      {currentStop.weight}
-                    </span>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.75rem' }}>
-                    <div style={{ display: 'flex', gap: '0.75rem' }}>
-                      <div style={{ width: '28px', height: '28px', background: '#0F766E', borderRadius: '50%', color: 'white', fontSize: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '800', flexShrink: 0 }}>
-                        {currentStopIdx + 1}
-                      </div>
-                      <div>
-                        <h4 style={{ margin: 0, fontSize: '0.98rem', fontWeight: '700', color: '#0F172A' }}>{currentStop.name}</h4>
-                        <p style={{ margin: '0.2rem 0', fontSize: '0.82rem', color: '#64748B' }}>{currentStop.contact} • {currentStop.address}</p>
-                        <p style={{ margin: 0, fontSize: '0.8rem', fontWeight: '600', color: '#0F766E' }}>{currentStop.distance}</p>
-                      </div>
-                    </div>
-                    {currentStop.phone && (
-                      <a
-                        href={`tel:${currentStop.phone}`}
-                        style={{ background: '#F0FDF4', border: '1px solid #BBF7D0', color: '#15803D', padding: '0.55rem', borderRadius: '10px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
-                        title="Call Contact"
-                      >
-                        <Phone size={18} />
-                      </a>
-                    )}
-                  </div>
-                  <div style={{ display: 'flex', gap: '0.75rem', marginTop: '1rem' }}>
-                    <button type="button" onClick={handleNavigateExternal} className="btn-secondary" style={{ flex: 1, padding: '0.65rem 1rem', fontSize: '0.86rem' }}>
-                      <Navigation size={15} /> Google Maps
-                    </button>
-                    <button type="button" onClick={handleConfirmStop} className="btn-primary" style={{ flex: 1.3, padding: '0.65rem 1rem', fontSize: '0.86rem' }}>
-                      <Check size={16} /> {currentStopIdx === stops.length - 1 ? 'Complete Run' : 'Confirm Stop'}
-                    </button>
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  };
-
-  const myPools = pools.filter(p =>
-    p.createdBy === user?.uid ||
-    (Array.isArray(p.joinedRiders) && p.joinedRiders.includes(user?.uid)) ||
-    joinedIdsLocal.includes(p.id)
-  );
-  const availablePools = pools.filter(p => p.status !== 'full');
-  const visiblePools = poolTab === 'available' ? availablePools : myPools;
-
-  return (
-    <div className="dashboard-card" style={{ padding: 0, overflow: 'hidden' }}>
-      {activeRun && <ActiveRunView pool={activeRun} onClose={() => setActiveRun(null)} />}
-
-      {/* Corporate Header */}
-      <div style={{
-        background: 'linear-gradient(135deg, #0F172A 0%, #0F766E 100%)',
-        padding: '1.5rem 1.75rem', color: '#FFFFFF',
-        display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem'
-      }}>
-        <div>
-          <span className="corp-pill" style={{ background: 'rgba(255,255,255,0.12)', color: '#A7F3D0', marginBottom: '0.5rem' }}>
-            <Layers size={12} /> Shared Corridor Logistics
-          </span>
-          <h2 style={{ fontSize: '1.3rem', fontWeight: '800', margin: 0, letterSpacing: '-0.02em' }}>{t('pool_title')}</h2>
-          <p style={{ fontSize: '0.85rem', margin: '0.25rem 0 0 0', opacity: 0.85 }}>Pool multi-farm pickups along one route & maximize per-trip earnings</p>
-        </div>
-        <button
-          type="button"
-          onClick={() => { setPoolTab('available'); setShowCreate(prev => !prev); }}
-          style={{
-            background: '#FFFFFF', color: '#0F766E', border: 'none', borderRadius: '10px',
-            padding: '0.65rem 1.1rem', fontWeight: '700', fontSize: '0.85rem', cursor: 'pointer',
-            display: 'inline-flex', alignItems: 'center', gap: '0.4rem', boxShadow: '0 4px 12px rgba(0,0,0,0.15)'
-          }}
-        >
-          <Plus size={16} /> {showCreate ? 'Close Form' : t('create_pool')}
-        </button>
-      </div>
-
-      {/* Sub-Tabs */}
-      <div style={{ display: 'flex', borderBottom: '1px solid #E2E8F0', background: '#FFFFFF' }}>
-        <div onClick={() => setPoolTab('available')} className={`tab-btn ${poolTab === 'available' ? 'active' : ''}`} style={{ flex: 1, textAlign: 'center' }}>
-          Available Pools ({availablePools.length})
-        </div>
-        <div onClick={() => setPoolTab('my_pools')} className={`tab-btn ${poolTab === 'my_pools' ? 'active' : ''}`} style={{ flex: 1, textAlign: 'center' }}>
-          My Active Runs ({myPools.length})
-        </div>
-      </div>
-
-      <div style={{ padding: '1.5rem' }}>
-        {/* Inline Toast Banner */}
-        {statusBanner && (
-          <div style={{
-            padding: '0.85rem 1rem', borderRadius: '10px', marginBottom: '1.25rem',
-            background: statusBanner.type === 'error' ? '#FEF2F2' : '#ECFDF5',
-            border: `1px solid ${statusBanner.type === 'error' ? '#FECACA' : '#A7F3D0'}`,
-            color: statusBanner.type === 'error' ? '#B91C1C' : '#065F46',
-            fontSize: '0.86rem', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '0.5rem'
-          }}>
-            {statusBanner.type === 'error' ? <AlertCircle size={16} /> : <CheckCircle2 size={16} />}
-            {statusBanner.msg}
-          </div>
-        )}
-
-        {/* Create Route Form */}
-        {showCreate && (
-          <div style={{ background: '#F8FAFC', padding: '1.5rem', borderRadius: '14px', marginBottom: '1.5rem', border: '1px solid #CBD5E1' }}>
-            <h3 style={{ marginTop: 0, marginBottom: '1rem', color: '#0F172A', fontSize: '1rem', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <Truck size={18} color="#0F766E" /> {t('btn_create_route')}
-            </h3>
-            <form onSubmit={handleCreatePool} style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
-              <div className="responsive-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.9rem' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '600', color: '#475569', marginBottom: '0.35rem' }}>ORIGIN HUB</label>
-                  <input className="form-input" placeholder="e.g. Azara / Jorhat Mandi" value={newPool.origin} onChange={e => setNewPool({ ...newPool, origin: e.target.value })} required />
-                </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '600', color: '#475569', marginBottom: '0.35rem' }}>DESTINATION MARKET</label>
-                  <input className="form-input" placeholder="e.g. Guwahati Fancy Bazar" value={newPool.destination} onChange={e => setNewPool({ ...newPool, destination: e.target.value })} required />
-                </div>
-              </div>
-              <div className="responsive-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.9rem' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '600', color: '#475569', marginBottom: '0.35rem' }}>TOTAL CARGO CAPACITY (KG)</label>
-                  <input className="form-input" type="number" min="20" placeholder="e.g. 500" value={newPool.capacity} onChange={e => setNewPool({ ...newPool, capacity: e.target.value })} required />
-                </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '600', color: '#475569', marginBottom: '0.35rem' }}>{t('departure_time').toUpperCase()}</label>
-                  <input className="form-input" type="datetime-local" value={newPool.departureTime} onChange={e => setNewPool({ ...newPool, departureTime: e.target.value })} required />
-                </div>
-              </div>
-              <div className="responsive-btn-container" style={{ display: 'flex', gap: '0.75rem', marginTop: '0.25rem' }}>
-                <button type="button" onClick={() => setShowCreate(false)} className="btn-secondary responsive-btn" style={{ flex: 1 }}>Cancel</button>
-                <button type="submit" disabled={submitting} className="btn-primary responsive-btn" style={{ flex: 2 }}>
-                  {submitting ? 'Publishing...' : 'Publish Milk-Run Route'}
-                </button>
-              </div>
-            </form>
-          </div>
-        )}
-
-        {/* Pool List */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.15rem' }}>
-          {visiblePools.length === 0 ? (
-            <div style={{ textAlign: 'center', padding: '3rem 1.5rem', background: '#F8FAFC', borderRadius: '14px', border: '1px dashed #CBD5E1' }}>
-              <Truck size={40} color="#94A3B8" style={{ margin: '0 auto 0.75rem' }} />
-              <p style={{ margin: '0 0 0.4rem 0', fontWeight: '700', color: '#0F172A', fontSize: '0.98rem' }}>
-                {poolTab === 'my_pools' ? 'You have not joined or created any Milk-Run routes yet.' : 'No open Milk-Run pools right now.'}
-              </p>
-              <p style={{ margin: '0 0 1.25rem 0', color: '#64748B', fontSize: '0.84rem' }}>
-                {poolTab === 'my_pools' ? 'Switch to Available Pools to join an active corridor or create your own route.' : 'Initialize a new route to start pooling nearby farm harvests.'}
-              </p>
-              <button
-                type="button"
-                onClick={() => poolTab === 'my_pools' ? setPoolTab('available') : setShowCreate(true)}
-                className="btn-primary"
-              >
-                {poolTab === 'my_pools' ? 'Browse Available Pools' : '+ Initialize First Route'}
-              </button>
-            </div>
-          ) : (
-            visiblePools.map((pool, index) => {
-              const totalCap = Math.max(1, pool.totalCapacity || 100);
-              const filledCap = Math.min(totalCap, pool.filledCapacity || 0);
-              const fillPct = Math.round((filledCap / totalCap) * 100);
-              const remainingCap = Math.max(0, totalCap - filledCap);
-              const isFull = pool.status === 'full' || remainingCap === 0;
-              const isJoinedByMe =
-                pool.createdBy === user?.uid ||
-                (Array.isArray(pool.joinedRiders) && pool.joinedRiders.includes(user?.uid)) ||
-                joinedIdsLocal.includes(pool.id);
-              const fallbackMetrics = getPoolMetrics(pool);
-              const resolvedPoolInfo = poolRouteMap[pool.id];
-              const metrics = {
-                stops: fallbackMetrics.stops,
-                distanceKm: resolvedPoolInfo?.distanceKm || fallbackMetrics.distanceKm,
-                durationMin: resolvedPoolInfo?.durationMin || fallbackMetrics.durationMin,
-                estExtra: resolvedPoolInfo?.estExtra || fallbackMetrics.estExtra
-              };
-
-              return (
-                <div key={pool.id} style={{
-                  background: '#FFFFFF', borderRadius: '14px', padding: '1.35rem',
-                  border: index === 0 && poolTab === 'available' ? '1.5px solid #0F766E' : '1px solid #E2E8F0',
-                  boxShadow: '0 2px 8px rgba(15, 23, 42, 0.04)', position: 'relative'
-                }}>
-                  {/* Badges Row */}
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.85rem', flexWrap: 'wrap', gap: '0.5rem' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                      {index === 0 && poolTab === 'available' && (
-                        <span className="corp-pill" style={{ background: '#F0FDFA', color: '#0F766E', border: '1px solid #99F6E4' }}>
-                          <Bell size={11} /> Recommended Route
-                        </span>
-                      )}
-                      <span className="corp-pill" style={{ background: '#F1F5F9', color: '#475569' }}>
-                        #{pool.id.substring(0, 8).toUpperCase()}
-                      </span>
-                      <span className="corp-pill" style={{
-                        background: isFull ? '#FEF2F2' : '#ECFDF5',
-                        color: isFull ? '#DC2626' : '#059669'
-                      }}>
-                        {isFull ? t('status_full') : t('status_open')}
-                      </span>
-                    </div>
-                    <div style={{ textAlign: 'right' }}>
-                      <span style={{ fontSize: '0.72rem', color: '#64748B', fontWeight: '600', display: 'block', textTransform: 'uppercase' }}>Est. Extra Payout</span>
-                      <span style={{ fontSize: '1.15rem', fontWeight: '800', color: '#15803D' }}>₹{metrics.estExtra}</span>
-                    </div>
-                  </div>
-
-                  {/* Route Title & Meta */}
-                  <div style={{ marginBottom: '1rem' }}>
-                    <h4 style={{ margin: 0, fontSize: '1.05rem', fontWeight: '700', color: '#0F172A', display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                      <span>{pool.origin || 'Azara Hub'}</span>
-                      <ArrowRight size={16} color="#0F766E" />
-                      <span>{pool.destination || 'Guwahati Market'}</span>
-                    </h4>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', marginTop: '0.4rem', fontSize: '0.8rem', color: '#64748B', fontWeight: '500' }}>
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}><User size={13} /> {pool.driverName || 'Fleet Partner'} ({(pool.vehicleType || 'tempo').toUpperCase()})</span>
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}><MapPin size={13} /> {metrics.stops} Stops • {metrics.distanceKm} km (~{metrics.durationMin} min)</span>
-                      {pool.departureTime && (
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}><Clock size={13} /> {new Date(pool.departureTime).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}</span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Visual Route Nodes */}
-                  <div style={{ position: 'relative', height: '30px', margin: '0.75rem 0 1rem' }}>
-                    <div style={{ position: 'absolute', top: '50%', left: '3%', right: '3%', borderTop: '2px dashed #0F766E', opacity: 0.5, transform: 'translateY(-50%)' }}></div>
-                    {['3%', '35%', '67%', '97%'].map((pos, idx) => (
-                      <div key={pos} style={{
-                        position: 'absolute', top: '50%', left: pos, transform: 'translate(-50%, -50%)',
-                        width: idx === 3 ? '14px' : '11px', height: idx === 3 ? '14px' : '11px',
-                        borderRadius: '50%', background: idx === 3 ? '#16A34A' : '#0F766E',
-                        border: '2px solid #FFFFFF', boxShadow: '0 0 0 1.5px #0F766E', zIndex: 2
-                      }}></div>
-                    ))}
-                  </div>
-
-                  {/* Capacity Bar */}
-                  <div style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '10px', padding: '0.75rem 0.9rem', marginBottom: '1rem' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', fontWeight: '600', marginBottom: '0.4rem' }}>
-                      <span style={{ color: '#334155' }}>Cargo Utilization: {filledCap} / {totalCap} kg ({fillPct}%)</span>
-                      <span style={{ color: remainingCap > 0 ? '#0F766E' : '#DC2626' }}>{remainingCap} kg available</span>
-                    </div>
-                    <div style={{ height: '7px', background: '#E2E8F0', borderRadius: '999px', overflow: 'hidden' }}>
-                      <div style={{
-                        width: `${fillPct}%`, height: '100%',
-                        background: fillPct >= 90 ? '#DC2626' : 'linear-gradient(90deg, #0F766E, #16A34A)',
-                        borderRadius: '999px', transition: 'width 0.4s ease'
-                      }}></div>
-                    </div>
-                  </div>
-
-                  {/* Actions */}
-                  {joinId === pool.id ? (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', background: '#F8FAFC', padding: '1rem', borderRadius: '10px', border: '1px solid #CBD5E1' }}>
-                      <input
-                        className="form-input"
-                        type="text"
-                        placeholder="Pickup Location along corridor (e.g. NH-37 Azara Gate)"
-                        value={pickupLocation}
-                        onChange={e => setPickupLocation(e.target.value)}
-                      />
-                      <div style={{ display: 'flex', gap: '0.5rem' }}>
-                        <input
-                          className="form-input"
-                          type="number"
-                          min="1"
-                          max={remainingCap}
-                          placeholder={`Weight (max ${remainingCap} kg)`}
-                          autoFocus
-                          value={joinWeight}
-                          onChange={e => setJoinWeight(e.target.value)}
-                          style={{ flex: 1 }}
-                        />
-                        <button type="button" disabled={submitting} onClick={() => handleJoinPool(pool)} className="btn-primary" style={{ padding: '0.65rem 1.25rem' }}>
-                          {submitting ? '...' : 'Confirm'}
-                        </button>
-                        <button type="button" onClick={() => { setJoinId(null); setPickupLocation(''); setJoinWeight(''); }} className="btn-secondary" style={{ padding: '0 0.85rem' }}>
-                          <X size={16} />
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="responsive-btn-container" style={{ display: 'flex', gap: '0.75rem' }}>
-                      {poolTab === 'available' && !isFull && (
-                        <button
-                          type="button"
-                          onClick={() => setJoinId(pool.id)}
-                          className="btn-primary responsive-btn"
-                          style={{ flex: 1.4 }}
-                        >
-                          <Plus size={16} /> {isJoinedByMe ? 'Add More Cargo' : 'Join Milk-Run Pool'}
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => setActiveRun(pool)}
-                        className={poolTab === 'my_pools' || isJoinedByMe ? 'btn-primary responsive-btn' : 'btn-secondary responsive-btn'}
-                        style={{ flex: 1 }}
-                      >
-                        <Navigation size={15} /> Open Live Route Map
-                      </button>
-                    </div>
-                  )}
-                </div>
-              );
-            })
-          )}
-        </div>
-
-        {/* How It Works */}
-        {poolTab === 'available' && (
-          <div style={{ marginTop: '1.75rem', padding: '1.15rem 1.25rem', background: '#F8FAFC', borderRadius: '12px', border: '1px solid #E2E8F0' }}>
-            <h4 style={{ margin: '0 0 0.85rem 0', color: '#0F172A', fontSize: '0.88rem', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Milk-Run Protocol</h4>
-            <div className="responsive-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.85rem' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', fontSize: '0.82rem', color: '#334155', fontWeight: '500' }}>
-                <MapPin size={16} color="#0F766E" style={{ flexShrink: 0 }} /> Pool nearby farm stops along one corridor
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', fontSize: '0.82rem', color: '#334155', fontWeight: '500' }}>
-                <Navigation size={16} color="#0F766E" style={{ flexShrink: 0 }} /> Follow the AI-optimized live OpenStreetMap route
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', fontSize: '0.82rem', color: '#334155', fontWeight: '500' }}>
-                <IndianRupee size={16} color="#0F766E" style={{ flexShrink: 0 }} /> Cut empty miles & multiply payout per trip
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
-// ==========================================
-// 3. MODALS
-// ==========================================
 function LanguageToggle({ style }) {
   const { lang, setLang } = useContext(LanguageContext);
   return (
@@ -1986,25 +1078,22 @@ function LanguageToggle({ style }) {
   );
 }
 
-function ReportIssueModal({ user, onClose }) {
+function ReportIssueModal({ user, orders, onClose }) {
   const { t } = useContext(LanguageContext);
   const [type, setType] = useState('breakdown');
   const [desc, setDesc] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [orderId, setOrderId] = useState('');
+  const [mine, setMine] = useState([]);
+  useEffect(() => onSnapshot(query(collection(db, 'complaints'), where('uid', '==', user.uid)), (s) => setMine(s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt)).slice(0, 5)), () => {}), [user.uid]);
 
   const handleSubmit = async () => {
-    if (!desc.trim()) return notifyRider('Please describe the issue before submitting.', 'error');
+    if (desc.trim().length < 10) return notifyRider('Please describe the problem in a few more words.', 'error');
     setSubmitting(true);
     try {
-      await addDoc(collection(db, 'issues'), {
-        riderId: user.uid,
-        type,
-        description: desc.trim(),
-        status: 'open',
-        timestamp: serverTimestamp()
-      });
-      notifyRider('Issue reported. Fleet Operations Support will contact you shortly.');
-      onClose();
+      await callApi(auth, 'support', { action: 'create', category: type, description: desc.trim(), orderId });
+      notifyRider('Sent to KhetFlow. The reply will appear here.');
+      setDesc('');
     } catch (err) {
       notifyRider(err.message, 'error');
     }
@@ -2013,7 +1102,7 @@ function ReportIssueModal({ user, onClose }) {
 
   return (
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(15, 23, 42, 0.6)', backdropFilter: 'blur(4px)', zIndex: 11000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1.5rem' }}>
-      <div className="dashboard-card" style={{ padding: '2rem', width: '100%', maxWidth: '420px' }}>
+      <div className="dashboard-card" style={{ padding: '2rem', width: '100%', maxWidth: '420px', maxHeight: '90vh', overflowY: 'auto' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
           <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#0F172A' }}>
             <AlertCircle size={20} color="#DC2626" /> {t('report_title')}
@@ -2030,6 +1119,13 @@ function ReportIssueModal({ user, onClose }) {
             <option value="other">Other Operational Issue</option>
           </select>
         </div>
+        <div style={{ marginBottom: '1rem' }}>
+          <label style={{ display: 'block', marginBottom: '0.45rem', fontSize: '0.8rem', fontWeight: '600', color: '#475569' }}>Order</label>
+          <select className="form-input" value={orderId} onChange={(e) => setOrderId(e.target.value)}>
+            <option value="">Not about an order</option>
+            {orders.slice(0, 20).map((o) => <option key={o.id} value={o.id}>#{orderCode(o.id)} {o.businessName}</option>)}
+          </select>
+        </div>
         <div style={{ marginBottom: '1.5rem' }}>
           <label style={{ display: 'block', marginBottom: '0.45rem', fontSize: '0.8rem', fontWeight: '600', color: '#475569', textTransform: 'uppercase' }}>{t('desc')}</label>
           <textarea className="form-input" placeholder="Provide brief incident details for rapid dispatch support..." value={desc} onChange={e => setDesc(e.target.value)} rows="4" style={{ resize: 'none' }} />
@@ -2038,23 +1134,21 @@ function ReportIssueModal({ user, onClose }) {
           <button className="btn-secondary responsive-btn" onClick={onClose} style={{ flex: 1 }}>{t('btn_cancel')}</button>
           <button className="btn-primary responsive-btn" onClick={handleSubmit} disabled={submitting} style={{ flex: 1.2, background: '#DC2626', boxShadow: 'none' }}>{submitting ? 'Sending...' : t('btn_submit')}</button>
         </div>
+        {mine.map((c) => (
+          <div key={c.id} style={{ marginTop: '1rem', paddingTop: '1rem', borderTop: '1px solid #E2E8F0', fontSize: '0.88rem' }}>
+            <b>{{ open: 'Open', in_progress: 'Being checked', resolved: 'Solved' }[c.status]}</b>, {whenText(c.createdAt)}<p style={{ margin: '0.25rem 0' }}>{c.description}</p>
+            {c.messages.filter((m) => m.from === 'admin').map((m, k) => <p key={k} style={{ margin: '0.35rem 0 0', padding: '0.6rem 0.75rem', borderRadius: '10px', background: '#ECFDF5' }}><b>KhetFlow:</b> {m.text}</p>)}
+          </div>
+        ))}
       </div>
     </div>
   );
 }
 
-function EarningsModal({ orders, orderLogisticsMap = {}, onClose }) {
+function EarningsModal({ orders, onClose }) {
   const { t } = useContext(LanguageContext);
-  const history = orders
-    .filter(o => o.status === 'delivered')
-    .sort((a, b) => (b.deliveredAt?.seconds || 0) - (a.deliveredAt?.seconds || 0));
-
-  const getSettledPayout = (order) => {
-    if (Number(order.deliveryFee) > 0) return calculateRiderPayout(order.deliveryFee);
-    return (orderLogisticsMap[order.id] || getQuickOrderLogistics(order)).riderPayout;
-  };
-
-  const totalSettled = history.reduce((sum, o) => sum + getSettledPayout(o), 0);
+  const history = orders.filter((o) => [S.DELIVERED, S.COMPLETED].includes(o.status)).sort((a, b) => toMs(b.updatedAt) - toMs(a.updatedAt));
+  const totalSettled = history.filter((o) => o.status === S.COMPLETED).reduce((sum, o) => sum + riderPay(o), 0);
 
   return (
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(15, 23, 42, 0.6)', backdropFilter: 'blur(4px)', zIndex: 11000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1.5rem' }}>
@@ -2065,7 +1159,7 @@ function EarningsModal({ orders, orderLogisticsMap = {}, onClose }) {
               <Briefcase size={18} color="#34D399" /> {t('earnings_history')}
             </h2>
             <p style={{ margin: '0.2rem 0 0 0', fontSize: '0.78rem', color: '#94A3B8' }}>
-              {history.length} settled dispatches • ₹{totalSettled} verified payouts
+              {rupees(totalSettled)} earned from completed jobs
             </p>
           </div>
           <button onClick={onClose} style={{ background: 'rgba(255,255,255,0.1)', border: 'none', borderRadius: '8px', padding: '0.35rem', cursor: 'pointer', color: '#FFFFFF', display: 'flex' }}><X size={18} /></button>
@@ -2074,7 +1168,7 @@ function EarningsModal({ orders, orderLogisticsMap = {}, onClose }) {
           {history.length === 0 ? (
             <div style={{ textAlign: 'center', padding: '3rem 1rem', color: '#64748B' }}>
               <Briefcase size={32} color="#CBD5E1" style={{ margin: '0 auto 0.75rem' }} />
-              <p style={{ margin: 0, fontSize: '0.9rem', fontWeight: '500' }}>No completed settlements yet.</p>
+              <p style={{ margin: 0, fontSize: '0.9rem', fontWeight: '500' }}>No finished jobs yet.</p>
             </div>
           ) : (
             history.map(order => (
@@ -2082,580 +1176,16 @@ function EarningsModal({ orders, orderLogisticsMap = {}, onClose }) {
                 <div>
                   <div style={{ fontWeight: '700', color: '#0F172A', fontSize: '0.9rem' }}>Dispatch #{order.id.substring(0, 8).toUpperCase()}</div>
                   <div style={{ fontSize: '0.78rem', color: '#64748B', marginTop: '0.2rem' }}>
-                    {order.deliveredAt ? new Date(order.deliveredAt.seconds * 1000).toLocaleDateString() : 'Settled'} • {order.businessName || 'HORECA Buyer'}
+                    {whenText(order.updatedAt || order.createdAt)}, {order.businessName}{order.status === S.DELIVERED && ' (waiting for the kitchen to confirm)'}
                   </div>
                 </div>
                 <div style={{ fontWeight: '700', color: '#15803D', background: '#F0FDF4', padding: '4px 10px', borderRadius: '8px', border: '1px solid #BBF7D0' }}>
-                  + ₹{getSettledPayout(order)}
+                  {rupees(riderPay(order))}
                 </div>
               </div>
             ))
           )}
         </div>
-      </div>
-    </div>
-  );
-}
-
-function DeliveryPaymentModal({ order, resolvedLogistics, onClose, onConfirm }) {
-  const { t } = useContext(LanguageContext);
-  const [paymentPhoto, setPaymentPhoto] = useState(null);
-  const [isUploading, setIsUploading] = useState(false);
-
-  const logistics = resolvedLogistics || getQuickOrderLogistics(order);
-  const riderEarnings = logistics.riderPayout;
-  const isCOD = order.paymentMethod === 'cod' || order.paymentMethod === 'pay_on_delivery';
-
-  const handlePhotoCapture = async (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    try {
-      setPaymentPhoto(await compressImageFile(file, EVIDENCE_PHOTO));
-    } catch (err) {
-      notifyRider(err.message, 'error');
-    }
-  };
-
-  const handleSubmit = async () => {
-    if (isCOD && !paymentPhoto) {
-      notifyRider('Pay on Delivery requires uploading a Cash/UPI payment receipt photo.', 'error');
-      return;
-    }
-    setIsUploading(true);
-    await onConfirm(paymentPhoto, riderEarnings);
-    setIsUploading(false);
-  };
-
-  return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(15, 23, 42, 0.6)', backdropFilter: 'blur(4px)', zIndex: 10000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1.5rem' }}>
-      <div className="dashboard-card responsive-pad" style={{ padding: '2rem', maxWidth: '500px', width: '100%', maxHeight: '90vh', overflowY: 'auto' }}>
-        <div style={{ textAlign: 'center', marginBottom: '1.75rem' }}>
-          <div style={{ width: '52px', height: '52px', background: '#ECFDF5', borderRadius: '14px', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 0.9rem', border: '1px solid #A7F3D0' }}>
-            <CheckCircle2 size={26} color="#059669" />
-          </div>
-          <h2 style={{ fontSize: '1.25rem', fontWeight: '700', color: '#0F172A', margin: 0 }}>{t('confirm_delivery')}</h2>
-          <p style={{ color: '#64748B', marginTop: '0.4rem', fontSize: '0.88rem' }}>Verify buyer drop-off to release instant settlement.</p>
-        </div>
-
-        <div style={{ background: 'linear-gradient(135deg, #0F172A 0%, #0F766E 100%)', padding: '1.4rem', borderRadius: '14px', marginBottom: '1.5rem', textAlign: 'center', color: '#FFFFFF' }}>
-          <p style={{ color: '#A7F3D0', marginBottom: '0.25rem', fontSize: '0.75rem', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Net Rider Settlement</p>
-          <p style={{ fontSize: '2.4rem', fontWeight: '800', margin: 0, letterSpacing: '-0.02em' }}>₹{riderEarnings}</p>
-          <p style={{ fontSize: '0.78rem', color: '#CBD5E1', marginTop: '0.35rem', marginBottom: 0 }}>90% Driver Share • Base Fare + Corridor Bonus</p>
-        </div>
-
-        {isCOD ? (
-          <div style={{ marginBottom: '1.75rem' }}>
-            <div style={{ background: '#FFF7ED', border: '1px solid #FED7AA', padding: '0.95rem 1rem', borderRadius: '10px', marginBottom: '1.25rem', display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
-              <IndianRupee size={20} color="#C2410C" />
-              <div style={{ flex: 1 }}>
-                <p style={{ color: '#9A3412', fontWeight: '700', fontSize: '0.92rem', margin: 0 }}>Collect Payment: ₹{order.totalAmount}</p>
-                <p style={{ fontSize: '0.78rem', color: '#C2410C', margin: '0.15rem 0 0 0' }}>Customer settles via Cash or UPI at drop-off</p>
-              </div>
-            </div>
-            <label style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '1.75rem', border: '1.5px dashed #CBD5E1', borderRadius: '12px', cursor: 'pointer', background: paymentPhoto ? '#F0FDF4' : '#F8FAFC', transition: 'all 0.2s' }}>
-              <Camera size={24} color="#0F766E" style={{ marginBottom: '0.5rem' }} />
-              <span style={{ color: '#334155', fontWeight: '600', fontSize: '0.88rem' }}>{paymentPhoto ? 'Payment Proof Attached' : t('upload_proof')}</span>
-              <input type="file" accept="image/*" capture="environment" onChange={handlePhotoCapture} style={{ display: 'none' }} />
-            </label>
-            {paymentPhoto && <img src={paymentPhoto} alt="Proof" style={{ width: '100%', height: '150px', objectFit: 'cover', marginTop: '1rem', borderRadius: '10px', border: '1px solid #E2E8F0' }} />}
-          </div>
-        ) : (
-          <div style={{ marginBottom: '1.75rem', padding: '1rem', background: '#EFF6FF', borderRadius: '10px', border: '1px solid #BFDBFE', display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
-            <CreditCard size={20} color="#2563EB" />
-            <div style={{ textAlign: 'left' }}>
-              <p style={{ color: '#1E3A8A', fontWeight: '700', fontSize: '0.9rem', margin: 0 }}>Pre-Paid Escrow Order</p>
-              <p style={{ color: '#3B82F6', fontSize: '0.8rem', margin: '0.15rem 0 0 0' }}>Do not collect cash. Handover cargo to buyer directly.</p>
-            </div>
-          </div>
-        )}
-
-        <div className="responsive-btn-container" style={{ display: 'flex', gap: '0.85rem' }}>
-          <button onClick={onClose} className="btn-secondary responsive-btn" style={{ flex: 1 }}>{t('btn_cancel')}</button>
-          <button onClick={handleSubmit} disabled={isUploading || (isCOD && !paymentPhoto)} className="btn-primary responsive-btn" style={{ flex: 1.5 }}>{isUploading ? 'Settling...' : t('btn_finish')}</button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ==========================================
-// 4. QR SCANNER + VERIFICATION MODAL
-// ==========================================
-function VerificationModal({ order, onClose, onVerify, riderData }) {
-  const { t } = useContext(LanguageContext);
-  const [scannedData, setScannedData] = useState(null);
-  const [manualSealInput, setManualSealInput] = useState('');
-
-  const [checklist, setChecklist] = useState({
-    freshness: false, packaging: false, quantity: false, noticeable_damage: false,
-    temperature_check: false, color_check: false, no_pests: false, labeling_correct: false
-  });
-
-  const [photos, setPhotos] = useState([]);
-  const [notes, setNotes] = useState('');
-
-  useEffect(() => {
-    let scanner = null;
-
-    const initScanner = () => {
-      const element = document.getElementById('qr-reader');
-      if (element && !scanner) {
-        scanner = new Html5QrcodeScanner('qr-reader', {
-          fps: 10,
-          qrbox: { width: 250, height: 250 },
-          aspectRatio: 1.0,
-          supportedScanTypes: [0, 1]
-        }, false);
-
-        scanner.render(
-          (decodedText) => {
-            try {
-              const data = JSON.parse(decodedText);
-              const expectedFarm = (order.farmName || order.items?.[0]?.farmName || '').toLowerCase();
-              const matchesOrder =
-                data.orderId === order.id ||
-                data.id === order.id ||
-                (order.farmerId && data.farmerId === order.farmerId) ||
-                (expectedFarm && data.farmName && data.farmName.toLowerCase() === expectedFarm) ||
-                (order.items || []).some(it => it.id === data.id || it.listingId === data.listingId);
-
-              if (!matchesOrder) {
-                notifyRider('Scanned QR code belongs to a different farm or order.', 'error');
-                return;
-              }
-              setScannedData(data);
-              scanner.clear().catch(() => {});
-              notifyRider('Farm QR custody seal verified.');
-            } catch {
-              notifyRider('Invalid QR code format! Must be a KhetFlow JSON seal.', 'error');
-            }
-          },
-          () => {}
-        );
-      }
-    };
-
-    const timer = setTimeout(initScanner, 200);
-
-    return () => {
-      clearTimeout(timer);
-      if (scanner) {
-        scanner.clear().catch(err => console.error('Scanner cleanup error', err));
-      }
-    };
-  }, [order]);
-
-  const handleManualVerification = (e) => {
-    e.preventDefault();
-    const cleaned = manualSealInput.trim().toLowerCase();
-    if (!cleaned) {
-      notifyRider('Enter the Order ID or SHA-256 seal prefix from the crate label.', 'error');
-      return;
-    }
-    const validSeals = [
-      order.sha256Seal,
-      ...(order.items || []).map(it => it.sha256Seal)
-    ].filter(Boolean).map(s => s.toLowerCase());
-
-    const isMatch =
-      cleaned === order.id.toLowerCase() ||
-      cleaned === order.id.slice(0, 8).toLowerCase() ||
-      validSeals.some(s => s.startsWith(cleaned) && cleaned.length >= 8);
-
-    if (!isMatch) {
-      notifyRider('Entered code does not match this dispatch seal.', 'error');
-      return;
-    }
-
-    const firstItem = order?.items?.[0] || {};
-    setScannedData({
-      orderId: order.id,
-      id: firstItem.id || order.id,
-      name: firstItem.name || 'Verified Produce',
-      farmName: order.farmName || firstItem.farmName || 'Verified Farm',
-      grade: firstItem.grade || 'B',
-      quantity: firstItem.cartQuantity || firstItem.quantity || order.totalItems || 0,
-      sha256Seal: firstItem.sha256Seal || order.sha256Seal || ''
-    });
-    notifyRider('Crate reference matched.');
-  };
-
-  const handlePhotoCapture = async (e) => {
-    const files = Array.from(e.target.files || []);
-    e.target.value = '';
-    if (photos.length + files.length > MAX_CARGO_PHOTOS) {
-      notifyRider(`You can add up to ${MAX_CARGO_PHOTOS} photos.`, 'error');
-    }
-    try {
-      const added = await Promise.all(files.slice(0, MAX_CARGO_PHOTOS - photos.length).map((file) => compressImageFile(file, EVIDENCE_PHOTO)));
-      setPhotos(prev => [...prev, ...added].slice(0, MAX_CARGO_PHOTOS));
-    } catch (err) {
-      notifyRider(err.message, 'error');
-    }
-  };
-
-  const handleVerify = async () => {
-    if (!scannedData) { notifyRider('Please scan or verify the crate QR code first.', 'error'); return; }
-    if (!Object.values(checklist).every(v => v)) { notifyRider('Please complete the entire 8-point quality checklist.', 'error'); return; }
-    if (photos.length === 0) { notifyRider('Please capture at least one inspection photo.', 'error'); return; }
-
-    try {
-      await addDoc(collection(db, 'verifications'), {
-        orderId: order.id,
-        riderId: riderData.uid,
-        riderName: riderData.riderName,
-        scannedProduct: scannedData,
-        checklist: checklist,
-        photos: photos,
-        notes: notes,
-        timestamp: serverTimestamp(),
-        status: 'verified'
-      });
-
-      await updateDoc(doc(db, 'orders', order.id), {
-        status: 'picked',
-        verificationCompleted: true,
-        verificationPhotos: photos,
-        verificationNotes: notes,
-        updatedAt: serverTimestamp()
-      });
-
-      notifyRider('Quality inspection verified — cargo is In Transit.');
-      onVerify();
-    } catch (error) {
-      notifyRider('Error verifying cargo: ' + error.message, 'error');
-    }
-  };
-
-  const checkListConfig = [
-    { key: 'freshness', label: 'Freshness Check', icon: <Leaf size={16} /> },
-    { key: 'packaging', label: 'Packaging Secure', icon: <Box size={16} /> },
-    { key: 'quantity', label: 'Weight Verified', icon: <MapPin size={16} /> },
-    { key: 'noticeable_damage', label: 'No Damage', icon: <Search size={16} /> },
-    { key: 'temperature_check', label: 'Temperature', icon: <Thermometer size={16} /> },
-    { key: 'color_check', label: 'Color Natural', icon: <Sun size={16} /> },
-    { key: 'no_pests', label: 'No Pests', icon: <Bug size={16} /> },
-    { key: 'labeling_correct', label: 'Labels OK', icon: <Tag size={16} /> }
-  ];
-
-  return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(15, 23, 42, 0.6)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10000, padding: '1.5rem' }}>
-      <div className="dashboard-card" style={{ padding: '0', maxWidth: '620px', width: '100%', maxHeight: '90vh', overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
-        <div style={{ padding: '1.25rem 1.5rem', borderBottom: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', position: 'sticky', top: 0, background: '#FFFFFF', zIndex: 10 }}>
-          <div>
-            <h2 style={{ fontSize: '1.15rem', fontWeight: '700', color: '#0F172A', margin: 0 }}>{t('quality_check')}</h2>
-            <p style={{ margin: '0.2rem 0 0 0', fontSize: '0.82rem', color: '#64748B' }}>SHA-256 Crate Verification & Custody Check</p>
-          </div>
-          <button onClick={onClose} style={{ background: '#F1F5F9', border: 'none', borderRadius: '8px', padding: '0.35rem', color: '#475569', cursor: 'pointer', display: 'flex' }}><X size={18} /></button>
-        </div>
-
-        <div style={{ padding: '1.5rem' }}>
-          {!scannedData ? (
-            <div style={{ textAlign: 'center', padding: '1.75rem', background: '#F8FAFC', borderRadius: '14px', border: '1.5px dashed #CBD5E1' }}>
-              <QrCode size={36} color="#0F766E" style={{ margin: '0 auto 0.75rem' }} />
-              <h3 style={{ fontSize: '1rem', marginBottom: '0.4rem', fontWeight: '700', color: '#0F172A' }}>Step 1: Scan Farm SHA-256 QR</h3>
-              <p style={{ color: '#64748B', marginBottom: '1.1rem', fontSize: '0.84rem' }}>Align camera with the sealed crate label</p>
-              <div id="qr-reader" style={{ borderRadius: '10px', margin: '0 auto', maxWidth: '300px', overflow: 'hidden' }}></div>
-              <form onSubmit={handleManualVerification} style={{ display: 'flex', gap: '0.5rem', marginTop: '1rem', maxWidth: '320px', marginLeft: 'auto', marginRight: 'auto' }}>
-                <input
-                  type="text"
-                  className="form-input"
-                  placeholder={`Enter #${order.id.slice(0, 8).toUpperCase()} or SHA seal`}
-                  value={manualSealInput}
-                  onChange={(e) => setManualSealInput(e.target.value)}
-                  style={{ fontSize: '0.78rem', padding: '0.55rem 0.7rem' }}
-                />
-                <button type="submit" className="btn-secondary" style={{ whiteSpace: 'nowrap', padding: '0.55rem 0.85rem', fontSize: '0.78rem' }}>
-                  Verify Code
-                </button>
-              </form>
-            </div>
-          ) : (
-            <div style={{ background: '#F0FDF4', border: '1px solid #BBF7D0', borderRadius: '12px', padding: '1.25rem', marginBottom: '1.75rem' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1rem' }}>
-                <CheckCircle2 size={22} color="#16A34A" />
-                <div>
-                  <h3 style={{ fontSize: '0.95rem', fontWeight: '700', color: '#0F172A', margin: 0 }}>Farm Batch Cryptographically Verified</h3>
-                  <p style={{ margin: 0, fontSize: '0.8rem', color: '#15803D', fontWeight: '500' }}>{scannedData.farmName}</p>
-                </div>
-              </div>
-              <div className="responsive-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.75rem', fontSize: '0.85rem' }}>
-                <div style={{ background: 'white', padding: '0.75rem', borderRadius: '8px', border: '1px solid #DCFCE7' }}>
-                  <span style={{ color: '#64748B', display: 'block', fontSize: '0.72rem', fontWeight: '600', marginBottom: '0.2rem' }}>COMMODITY</span>
-                  <span style={{ fontWeight: '700', color: '#0F172A' }}>{scannedData.name}</span>
-                </div>
-                <div style={{ background: 'white', padding: '0.75rem', borderRadius: '8px', border: '1px solid #DCFCE7' }}>
-                  <span style={{ color: '#64748B', display: 'block', fontSize: '0.72rem', fontWeight: '600', marginBottom: '0.2rem' }}>GRADE</span>
-                  <span style={{ fontWeight: '700', color: '#0F172A' }}>Grade {scannedData.grade}</span>
-                </div>
-                <div style={{ background: 'white', padding: '0.75rem', borderRadius: '8px', border: '1px solid #DCFCE7' }}>
-                  <span style={{ color: '#64748B', display: 'block', fontSize: '0.72rem', fontWeight: '600', marginBottom: '0.2rem' }}>WEIGHT</span>
-                  <span style={{ fontWeight: '700', color: '#0F172A' }}>{scannedData.quantity} kg</span>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {scannedData && (
-            <div style={{ marginBottom: '1.75rem' }}>
-              <h3 style={{ fontSize: '0.95rem', marginBottom: '0.9rem', fontWeight: '700', color: '#0F172A' }}>Step 2: 8-Point Quality Inspection</h3>
-              <div className="responsive-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: '0.65rem' }}>
-                {checkListConfig.map((item) => (
-                  <label key={item.key} style={{
-                    display: 'flex', alignItems: 'center', padding: '0.7rem 0.8rem',
-                    background: checklist[item.key] ? '#F0FDF4' : '#FFFFFF',
-                    borderRadius: '10px', cursor: 'pointer',
-                    border: checklist[item.key] ? '1px solid #86EFAC' : '1px solid #E2E8F0',
-                    transition: 'all 0.2s', userSelect: 'none'
-                  }}>
-                    <input type="checkbox" checked={checklist[item.key]} onChange={(e) => setChecklist({ ...checklist, [item.key]: e.target.checked })} style={{ width: '16px', height: '16px', marginRight: '0.65rem', cursor: 'pointer', accentColor: '#16A34A' }} />
-                    <span style={{ color: checklist[item.key] ? '#16A34A' : '#64748B', marginRight: '0.45rem', display: 'flex', alignItems: 'center' }}>{item.icon}</span>
-                    <span style={{ fontSize: '0.84rem', fontWeight: '600', color: checklist[item.key] ? '#15803D' : '#334155' }}>{item.label}</span>
-                  </label>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {scannedData && (
-            <div style={{ marginBottom: '1.5rem' }}>
-              <h3 style={{ fontSize: '0.95rem', marginBottom: '0.75rem', fontWeight: '700', color: '#0F172A' }}>Step 3: Photographic Evidence</h3>
-              <label style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '1.35rem', border: '1.5px dashed #CBD5E1', borderRadius: '10px', cursor: 'pointer', background: '#F8FAFC' }}>
-                <Camera size={22} color="#0F766E" style={{ marginBottom: '0.4rem' }} />
-                <span style={{ color: '#0F766E', fontWeight: '600', fontSize: '0.88rem' }}>Capture Verification Photos</span>
-                <input type="file" accept="image/*" multiple capture="environment" onChange={handlePhotoCapture} style={{ display: 'none' }} />
-              </label>
-              {photos.length > 0 && (
-                <div style={{ display: 'flex', gap: '0.65rem', marginTop: '0.85rem', overflowX: 'auto', paddingBottom: '0.25rem' }}>
-                  {photos.map((photo, i) => (
-                    <img key={i} src={photo} alt={`Evidence ${i}`} style={{ width: '62px', height: '62px', objectFit: 'cover', borderRadius: '8px', border: '1px solid #CBD5E1', flexShrink: 0 }} />
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          {scannedData && (
-            <div>
-              <textarea className="form-input" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Add internal logistics inspection notes (optional)..." rows="2" style={{ resize: 'none' }} />
-            </div>
-          )}
-        </div>
-
-        {scannedData && (
-          <div style={{ padding: '1.25rem 1.5rem', borderTop: '1px solid #E2E8F0', background: '#F8FAFC', position: 'sticky', bottom: 0 }}>
-            <button onClick={handleVerify} disabled={!Object.values(checklist).every(v => v) || photos.length === 0} className="btn-primary" style={{ width: '100%' }}>
-              {Object.values(checklist).every(v => v) && photos.length > 0 ? 'Confirm Custody Transfer' : 'Complete Checklist & Photo to Continue'}
-            </button>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
-// --- HANDSHAKE MODAL FOR TRUCK / MIDDLE-MILE DRIVERS ---
-function HandshakeModal({ user, riderData, onClose, onConfirm }) {
-  const [scannedData, setScannedData] = useState(null);
-  const [manualOrderId, setManualOrderId] = useState('');
-  const [isTransferring, setIsTransferring] = useState(false);
-
-  useEffect(() => {
-    let scanner = null;
-    const initScanner = () => {
-      const element = document.getElementById('handshake-qr-reader');
-      if (element && !scanner) {
-        element.innerHTML = '';
-        scanner = new Html5QrcodeScanner('handshake-qr-reader', {
-          fps: 10,
-          qrbox: { width: 250, height: 250 },
-          aspectRatio: 1.0,
-          supportedScanTypes: [0, 1]
-        }, false);
-        scanner.render(
-          (decodedText) => {
-            try {
-              const data = JSON.parse(decodedText);
-              setScannedData(data);
-              scanner.clear().catch(() => {});
-            } catch {
-              notifyRider('Invalid QR format! Must be a KhetFlow standard QR.', 'error');
-            }
-          },
-          () => {}
-        );
-      }
-    };
-    const timer = setTimeout(initScanner, 250);
-    return () => {
-      clearTimeout(timer);
-      if (scanner) scanner.clear().catch(err => console.error(err));
-    };
-  }, []);
-
-  const handleManualLookup = async (e) => {
-    e.preventDefault();
-    const cleaned = manualOrderId.trim();
-    if (!cleaned) {
-      notifyRider('Enter the Order ID or QR code reference to transfer custody.', 'error');
-      return;
-    }
-    try {
-      const q = query(collection(db, 'orders'), where('status', '==', 'picked'));
-      const snap = await getDocs(q);
-      const match = snap.docs.find(d => d.id === cleaned || d.id.toLowerCase().startsWith(cleaned.toLowerCase()));
-      if (!match) {
-        notifyRider('No active In-Transit ("picked") order matched that reference.', 'error');
-        return;
-      }
-      const oData = match.data();
-      const firstItem = oData.items?.[0] || {};
-      setScannedData({
-        orderId: match.id,
-        farmName: oData.farmName || firstItem.farmName || 'Verified Farm',
-        farmerId: oData.farmerId || firstItem.farmerId || '',
-        name: firstItem.name || 'Produce Cargo',
-        quantity: oData.totalItems || firstItem.cartQuantity || 0
-      });
-    } catch (err) {
-      notifyRider('Lookup failed: ' + err.message, 'error');
-    }
-  };
-
-  const handleConfirm = async () => {
-    if (!scannedData) return;
-    setIsTransferring(true);
-    try {
-      await addDoc(collection(db, 'transfers'), {
-        middleMileRiderId: user.uid,
-        middleMileRiderName: riderData.riderName,
-        scannedData: scannedData,
-        timestamp: serverTimestamp()
-      });
-
-      const targetOrderId = scannedData.orderId || scannedData.id;
-      let foundOrder = false;
-
-      if (targetOrderId) {
-        const directRef = doc(db, 'orders', targetOrderId);
-        const directSnap = await getDoc(directRef);
-        if (directSnap.exists() && directSnap.data().status === 'picked') {
-          await updateDoc(directRef, {
-            riderId: user.uid,
-            riderName: riderData.riderName,
-            riderPhone: riderData.phone || '',
-            vehicleType: riderData.vehicleType || 'truck',
-            transferredAt: serverTimestamp()
-          });
-          foundOrder = true;
-        }
-      }
-
-      if (!foundOrder) {
-        const q = query(collection(db, 'orders'), where('status', '==', 'picked'));
-        const snapshot = await getDocs(q);
-        for (const document of snapshot.docs) {
-          const oData = document.data();
-          const matchesFarmer =
-            (scannedData.farmerId && (oData.farmerId === scannedData.farmerId || (oData.items && oData.items.some(i => i.farmerId === scannedData.farmerId)))) ||
-            (scannedData.farmName && oData.farmName === scannedData.farmName);
-          if (matchesFarmer) {
-            await updateDoc(doc(db, 'orders', document.id), {
-              riderId: user.uid,
-              riderName: riderData.riderName,
-              riderPhone: riderData.phone || '',
-              vehicleType: riderData.vehicleType || 'truck',
-              transferredAt: serverTimestamp()
-            });
-            foundOrder = true;
-            if (targetOrderId) break;
-          }
-        }
-      }
-
-      if (!foundOrder) {
-        notifyRider('No active In-Transit order matched this QR seal.', 'error');
-        setIsTransferring(false);
-        return;
-      }
-
-      notifyRider('Custody transferred successfully.');
-      onConfirm();
-    } catch (err) {
-      notifyRider('Error transferring custody: ' + err.message, 'error');
-    }
-    setIsTransferring(false);
-  };
-
-  return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(15, 23, 42, 0.6)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10000, padding: '1.5rem' }}>
-      <div className="dashboard-card" style={{ padding: '0', maxWidth: '500px', width: '100%', maxHeight: '90vh', overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
-        <div style={{ padding: '1.25rem 1.5rem', borderBottom: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', position: 'sticky', top: 0, background: '#FFFFFF', zIndex: 10 }}>
-          <div>
-            <h2 style={{ fontSize: '1.15rem', fontWeight: '700', color: '#0F172A', margin: 0 }}>Middle-Mile Custody Handoff</h2>
-            <p style={{ margin: '0.2rem 0 0 0', fontSize: '0.82rem', color: '#64748B' }}>Scan crate QR to assume transit custody</p>
-          </div>
-          <button onClick={onClose} style={{ background: '#F1F5F9', border: 'none', borderRadius: '8px', padding: '0.35rem', color: '#475569', cursor: 'pointer', display: 'flex' }}><X size={18} /></button>
-        </div>
-
-        <div style={{ padding: '1.5rem' }}>
-          {!scannedData ? (
-            <div style={{ textAlign: 'center', padding: '1.75rem', background: '#F8FAFC', borderRadius: '14px', border: '1.5px dashed #CBD5E1' }}>
-              <QrCode size={36} color="#0F766E" style={{ margin: '0 auto 0.75rem' }} />
-              <h3 style={{ fontSize: '1rem', marginBottom: '0.4rem', fontWeight: '700', color: '#0F172A' }}>Scan Handoff QR</h3>
-              <p style={{ color: '#64748B', marginBottom: '1.1rem', fontSize: '0.84rem' }}>Scan the Order QR seal from the farmer or first-mile partner</p>
-              <div id="handshake-qr-reader" style={{ borderRadius: '10px', margin: '0 auto', maxWidth: '300px', overflow: 'hidden' }}></div>
-              <form onSubmit={handleManualLookup} style={{ display: 'flex', gap: '0.5rem', marginTop: '1rem', maxWidth: '320px', marginLeft: 'auto', marginRight: 'auto' }}>
-                <input
-                  type="text"
-                  className="form-input"
-                  placeholder="Enter In-Transit Order ID"
-                  value={manualOrderId}
-                  onChange={(e) => setManualOrderId(e.target.value)}
-                  style={{ fontSize: '0.78rem', padding: '0.55rem 0.7rem' }}
-                />
-                <button type="submit" className="btn-secondary" style={{ whiteSpace: 'nowrap', padding: '0.55rem 0.85rem', fontSize: '0.78rem' }}>
-                  Find Order
-                </button>
-              </form>
-            </div>
-          ) : (
-            <div style={{ background: '#F0FDF4', border: '1px solid #BBF7D0', borderRadius: '12px', padding: '1.25rem' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1rem' }}>
-                <CheckCircle2 size={22} color="#16A34A" />
-                <div>
-                  <h3 style={{ fontSize: '0.95rem', fontWeight: '700', color: '#0F172A', margin: 0 }}>Cargo Verified</h3>
-                  <p style={{ margin: 0, fontSize: '0.8rem', color: '#15803D' }}>Ready for middle-mile custody transfer</p>
-                </div>
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '0.6rem', fontSize: '0.85rem' }}>
-                <div style={{ background: 'white', padding: '0.75rem', borderRadius: '8px', border: '1px solid #DCFCE7' }}>
-                  <span style={{ color: '#64748B', display: 'block', fontSize: '0.72rem', fontWeight: '700', marginBottom: '0.2rem' }}>ORIGIN FARM</span>
-                  <span style={{ fontWeight: '700', color: '#0F172A' }}>{scannedData.farmName || 'Unknown Farm'}</span>
-                </div>
-                <div style={{ background: 'white', padding: '0.75rem', borderRadius: '8px', border: '1px solid #DCFCE7', display: 'flex', justifyContent: 'space-between' }}>
-                  <div>
-                    <span style={{ color: '#64748B', display: 'block', fontSize: '0.72rem', fontWeight: '700', marginBottom: '0.2rem' }}>COMMODITY</span>
-                    <span style={{ fontWeight: '700', color: '#0F172A' }}>{scannedData.name}</span>
-                  </div>
-                  <div style={{ textAlign: 'right' }}>
-                    <span style={{ color: '#64748B', display: 'block', fontSize: '0.72rem', fontWeight: '700', marginBottom: '0.2rem' }}>WEIGHT</span>
-                    <span style={{ fontWeight: '700', color: '#0F172A' }}>{scannedData.quantity} kg</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {scannedData && (
-          <div style={{ padding: '1.25rem 1.5rem', borderTop: '1px solid #E2E8F0', background: '#F8FAFC', position: 'sticky', bottom: 0 }}>
-            <button onClick={handleConfirm} disabled={isTransferring} className="btn-primary" style={{ width: '100%' }}>
-              {isTransferring ? 'Transferring Custody...' : 'Confirm Custody Transfer'}
-            </button>
-          </div>
-        )}
       </div>
     </div>
   );
@@ -2669,17 +1199,15 @@ function LiveTrackingModal({ order, logisticsInfo, onClose }) {
   const [routeMeta, setRouteMeta] = useState(() => logisticsInfo || getQuickOrderLogistics(order));
 
   const getStatusIndex = () => {
-    if (order.status === 'pending' && !order.readyForPickup) return 0;
-    if (order.status === 'pending' && order.readyForPickup) return 1;
-    if (order.status === 'accepted') return 1;
-    if (order.status === 'picked') return 2;
-    if (order.status === 'delivered') return 3;
+    if ([S.READY, S.ASSIGNED].includes(order.status)) return 1;
+    if (order.status === S.PICKED_UP) return 2;
+    if ([S.DELIVERED, S.COMPLETED].includes(order.status)) return 3;
     return 0;
   };
 
   const statusIndex = getStatusIndex();
   const progressPercent = statusIndex === 0 ? 10 : statusIndex === 1 ? 33 : statusIndex === 2 ? 66 : 100;
-  const isFarmerDriving = order.farmerSelfDelivery;
+  const isFarmerDriving = order.selfDelivery;
 
   useEffect(() => {
     let cancelled = false;
@@ -2819,16 +1347,16 @@ function LiveTrackingModal({ order, logisticsInfo, onClose }) {
             <div style={{ padding: '0.65rem', background: '#F0FDFA', borderRadius: '10px', border: '1px solid #CCFBF1', color: '#0F766E' }}><Package size={20} /></div>
             <div>
               <p style={{ fontSize: '0.7rem', color: '#64748B', fontWeight: '700', margin: '0 0 0.15rem 0', textTransform: 'uppercase' }}>Cargo Load</p>
-              <p style={{ fontSize: '0.94rem', color: '#0F172A', fontWeight: '700', margin: 0 }}>{order.totalItems || order.items?.reduce((acc, i) => acc + (i.cartQuantity || 1), 0) || 15} kg Grade B/C Produce</p>
+              <p style={{ fontSize: '0.94rem', color: '#0F172A', fontWeight: '700', margin: 0 }}>{order.totalKg} kg, {order.items.map((i) => i.name).join(', ')}</p>
             </div>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
             <div style={{ padding: '0.65rem', background: '#F0FDF4', borderRadius: '10px', border: '1px solid #BBF7D0', color: '#16A34A' }}><ShieldCheck size={20} /></div>
             <div>
-              <p style={{ fontSize: '0.7rem', color: '#64748B', fontWeight: '700', margin: '0 0 0.15rem 0', textTransform: 'uppercase' }}>Escrow Telemetry</p>
+              <p style={{ fontSize: '0.7rem', color: '#64748B', fontWeight: '700', margin: '0 0 0.15rem 0', textTransform: 'uppercase' }}>Payment</p>
               <p style={{ fontSize: '0.94rem', color: '#0F172A', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '0.35rem', margin: 0 }}>
-                <CheckCircle2 size={16} color="#16A34A" /> SHA-256 Network Tracked
+                {rupees(order.totalAmount)}, {paymentLabel(order.payment)}
               </p>
             </div>
           </div>
@@ -3008,7 +1536,6 @@ function AuthPage({ isLogin }) {
           userType: 'rider',
           totalDeliveries: 0,
           totalEarnings: 0,
-          rating: 5.0,
           createdAt: serverTimestamp(),
           isOnline: true
         });
@@ -3116,90 +1643,72 @@ function ProtectedRoute({ children }) {
 // ==========================================
 function Dashboard() {
   const navigate = useNavigate();
-  const { t } = useContext(LanguageContext);
+  const { t, lang } = useContext(LanguageContext);
   const [user, setUser] = useState(null);
   const [riderData, setRiderData] = useState(null);
   const [orders, setOrders] = useState([]);
-  const [poolsCount, setPoolsCount] = useState(0);
+  const [openJobs, setOpenJobs] = useState([]);
+  const [jobsReady, setJobsReady] = useState(false);
+  const [runs, setRuns] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState('pending');
-  const [isOnline, setIsOnline] = useState(true);
 
   const [showReportModal, setShowReportModal] = useState(false);
   const [showEarningsModal, setShowEarningsModal] = useState(false);
-  const [showVerificationModal, setShowVerificationModal] = useState(false);
-  const [showDeliveryModal, setShowDeliveryModal] = useState(false);
-  const [showHandshakeModal, setShowHandshakeModal] = useState(false);
-  const [selectedOrder, setSelectedOrder] = useState(null);
+  const [pickup, setPickup] = useState(null);
+  const [delivery, setDelivery] = useState(null);
+  const [showTransfer, setShowTransfer] = useState(false);
   const [trackingOrder, setTrackingOrder] = useState(null);
   const [orderLogisticsMap, setOrderLogisticsMap] = useState({});
 
-  const fetchRiderData = useCallback(async (currentUser) => {
-    try {
-      const docRef = doc(db, 'riders', currentUser.uid);
-      const docSnap = await getDoc(docRef);
-      if (docSnap.exists()) {
-        const data = docSnap.data();
-        setRiderData({ uid: currentUser.uid, ...data });
-        setIsOnline(data.isOnline !== false);
-      } else {
-        const defaultData = {
-          riderName: currentUser.displayName || currentUser.email?.split('@')[0] || 'Rider',
-          email: currentUser.email,
-          phone: '',
-          vehicleType: 'tempo',
-          vehicleNumber: '',
-          userType: 'rider',
-          totalDeliveries: 0,
-          totalEarnings: 0,
-          rating: 5.0,
-          createdAt: serverTimestamp(),
-          isOnline: true
-        };
-        await setDoc(docRef, defaultData);
-        setRiderData({ uid: currentUser.uid, ...defaultData });
-      }
-    } catch (error) {
-      console.error('Error fetching rider data:', error);
-    }
+  // A rider profile is made at sign-up. This covers accounts whose sign-up was interrupted.
+  const ensureProfile = useCallback(async (currentUser) => {
+    const ref = doc(db, 'riders', currentUser.uid);
+    if ((await getDoc(ref)).exists()) return;
+    await setDoc(ref, { riderName: currentUser.email?.split('@')[0] || 'Rider', email: currentUser.email || '', phone: '', vehicleType: 'tempo', vehicleNumber: '', userType: 'rider', totalDeliveries: 0, totalEarnings: 0, createdAt: serverTimestamp(), isOnline: true });
   }, []);
 
   useEffect(() => {
-    let ordersUnsubscribe;
-    let poolsUnsubscribe;
-
+    let stops = [];
     const unsubscribe = onAuthStateChanged(auth, async (u) => {
+      stops.forEach((stop) => stop());
+      stops = [];
+      setUser(u);
       if (u) {
-        setUser(u);
-        await fetchRiderData(u);
-
-        const q = query(collection(db, 'orders'), where('status', 'in', ['pending', 'accepted', 'picked', 'delivered']));
-        ordersUnsubscribe = onSnapshot(q, (snapshot) => {
-          const data = snapshot.docs.map(docSnap => ({ id: docSnap.id, ...docSnap.data() }));
-          setOrders(data);
-        });
-
-        const pq = query(collection(db, 'transport_pools'));
-        poolsUnsubscribe = onSnapshot(pq, (snapshot) => {
-          setPoolsCount(snapshot.docs.filter(d => d.data().status !== 'full').length);
-        });
+        const failed = (what) => (err) => { console.error(what, err); notifyRider(`${what} could not be loaded. Please refresh.`, 'error'); };
+        const rows = (snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        const list = (snap) => rows(snap).map(normalizeOrder).sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt));
+        await ensureProfile(u).catch(failed('Your profile'));
+        stops = [
+          onSnapshot(doc(db, 'riders', u.uid), (s) => setRiderData({ uid: u.uid, ...s.data() }), failed('Your profile')),
+          onSnapshot(query(collection(db, 'orders'), where('riderId', '==', u.uid)), (s) => setOrders(list(s)), failed('Your jobs')),
+          onSnapshot(query(collection(db, 'orders'), where('dispatch', '==', 'open')), (s) => { setOpenJobs(list(s).filter((o) => o.status === S.READY)); setJobsReady(true); }, failed('New jobs')),
+          onSnapshot(query(collection(db, 'runs'), where('riderId', '==', u.uid)), (s) => setRuns(rows(s)), failed('Milk Runs'))
+        ];
       }
       setLoading(false);
     });
+    return () => { unsubscribe(); stops.forEach((stop) => stop()); };
+  }, [ensureProfile]);
 
-    return () => {
-      unsubscribe();
-      if (ordersUnsubscribe) ordersUnsubscribe();
-      if (poolsUnsubscribe) poolsUnsubscribe();
-    };
-  }, [fetchRiderData]);
+  const isOnline = riderData?.isOnline !== false;
+  const currentRun = runs.find((r) => ['open', 'active'].includes(r.status));
+  // With a Milk Run on, only loads that fit the route and free space are offered.
+  const ringJobs = useMemo(() => {
+    if (!isOnline || !riderData?.vehicleType) return [];
+    const fits = openJobs.filter((o) => fitsVehicle(o, riderData));
+    if (!currentRun) return fits;
+    const run = { ...currentRun, route: unpackRoute(currentRun.routeText), loads: currentRun.loads || [] };
+    return fits.filter((o) => fitsRun(run, { farmCoords: o.farmCoords, destCoords: o.destCoords, kg: o.totalKg }));
+  }, [openJobs, riderData, currentRun, isOnline]);
+  const visibleJobs = useMemo(() => [...orders, ...(isOnline ? openJobs.filter((o) => fitsVehicle(o, riderData)) : [])], [orders, openJobs, isOnline, riderData]);
 
   useEffect(() => {
-    if (orders.length === 0) return;
+    if (visibleJobs.length === 0) return;
     let cancelled = false;
     (async () => {
       const updates = {};
-      for (const order of orders.slice(0, 25)) {
+      for (const order of visibleJobs.filter((o) => ![S.COMPLETED, S.CANCELLED].includes(o.status)).slice(0, 12)) {
         try {
           updates[order.id] = await estimateOrderLogistics(order);
         } catch {
@@ -3213,15 +1722,13 @@ function Dashboard() {
     return () => {
       cancelled = true;
     };
-  }, [orders]);
+  }, [visibleJobs]);
 
   const toggleOnlineStatus = async () => {
-    const newState = !isOnline;
-    setIsOnline(newState);
     try {
-      if (user) await updateDoc(doc(db, 'riders', user.uid), { isOnline: newState });
+      if (user) await updateDoc(doc(db, 'riders', user.uid), { isOnline: !isOnline });
     } catch {
-      setIsOnline(!newState);
+      notifyRider('Could not change your status. Check your internet.', 'error');
     }
   };
 
@@ -3232,78 +1739,25 @@ function Dashboard() {
     if (number) window.open(`tel:${number}`, '_self');
   };
 
+  const [taking, setTaking] = useState('');
   const handleAcceptOrder = async (order) => {
+    setTaking(order.id);
     try {
-      const resolved = orderLogisticsMap[order.id] || await estimateOrderLogistics(order);
-      await runTransaction(db, async (transaction) => {
-        const orderRef = doc(db, 'orders', order.id);
-        const orderSnap = await transaction.get(orderRef);
-        if (!orderSnap.exists()) throw new Error('Dispatch order not found.');
-        if (orderSnap.data().status !== 'pending') {
-          throw new Error('This dispatch was already claimed by another rider.');
-        }
-        const snapData = orderSnap.data();
-        transaction.update(orderRef, {
-          status: 'accepted',
-          riderId: user.uid,
-          riderName: riderData?.riderName || 'KhetFlow Rider',
-          riderPhone: riderData?.phone || '',
-          acceptedAt: serverTimestamp(),
-          ...(Number(snapData.distanceKm) > 0
-            ? {}
-            : {
-                distanceKm: resolved.distanceKm,
-                estimatedMinutes: resolved.durationMin,
-                farmCoords: resolved.originCoords,
-                destCoords: resolved.destCoords,
-                deliveryFee: resolved.deliveryFee
-              })
-        });
-      });
-      notifyRider(`Dispatch accepted (${resolved.distanceKm} km • ₹${resolved.riderPayout} payout) — proceed to farm pickup.`);
+      await callApi(auth, 'orders', { action: 'rider_accept', orderId: order.id });
+      notifyRider(`Job taken. Go to ${order.farmName}.`);
       setFilter('accepted');
     } catch (error) {
-      notifyRider(error.message || 'Could not accept dispatch.', 'error');
+      notifyRider(error.message, 'error');
     }
+    setTaking('');
   };
-
-  const handleVerifyPickup = (order) => {
-    if (!riderData) {
-      notifyRider('Rider profile still loading. Please wait a moment.', 'error');
-      return;
-    }
-    setSelectedOrder(order);
-    setShowVerificationModal(true);
-  };
-
-  const handleDeliverOrder = (order) => {
-    setSelectedOrder(order);
-    setShowDeliveryModal(true);
-  };
-
-  const handleDeliveryComplete = async (paymentPhoto, earnings) => {
+  const giveBack = async (order) => {
+    if (!window.confirm('Give this job back? Another rider will be asked.')) return;
     try {
-      await updateDoc(doc(db, 'orders', selectedOrder.id), {
-        status: 'delivered',
-        paymentStatus: 'paid',
-        paymentProof: paymentPhoto || null,
-        deliveredAt: serverTimestamp()
-      });
-      await updateDoc(doc(db, 'riders', user.uid), {
-        totalEarnings: increment(earnings),
-        totalDeliveries: increment(1)
-      });
-      setRiderData(prev => ({
-        ...prev,
-        totalEarnings: (prev.totalEarnings || 0) + earnings,
-        totalDeliveries: (prev.totalDeliveries || 0) + 1
-      }));
-      setShowDeliveryModal(false);
-      setSelectedOrder(null);
-      notifyRider('Delivery completed and earnings credited.');
-      setFilter('delivered');
-    } catch (e) {
-      notifyRider(e.message, 'error');
+      await callApi(auth, 'orders', { action: 'rider_release', orderId: order.id, reason: 'Given back by the rider' });
+      notifyRider('The job is open for other riders again.');
+    } catch (error) {
+      notifyRider(error.message, 'error');
     }
   };
 
@@ -3317,30 +1771,13 @@ function Dashboard() {
     );
   }
 
-  const isMiddleMileVehicle = riderData?.vehicleType === 'truck' || riderData?.vehicleType === 'bus';
-
-  const pendingCount = isOnline ? orders.filter(o => o.status === 'pending' && o.readyForPickup === true && !o.farmerSelfDelivery && !isMiddleMileVehicle).length : 0;
-  const acceptedCount = orders.filter(o => o.status === 'accepted' && o.riderId === user?.uid).length;
-  const pickedCount = orders.filter(o => o.status === 'picked' && o.riderId === user?.uid).length;
-  const deliveredCount = orders.filter(o => o.status === 'delivered' && o.riderId === user?.uid).length;
-
-  const filteredOrders = orders.filter(order => {
-    if (filter === 'pooling') return false;
-    if (isMiddleMileVehicle && filter === 'pending') return false;
-    if (!isOnline && filter === 'pending') return false;
-
-    if (filter === 'pending') {
-      if (order.status !== 'pending') return false;
-      if (order.readyForPickup !== true) return false;
-      if (order.farmerSelfDelivery === true) return false;
-      return true;
-    }
-
-    if (filter === 'accepted') return order.status === 'accepted' && order.riderId === user.uid;
-    if (filter === 'picked') return order.status === 'picked' && order.riderId === user.uid;
-    if (filter === 'delivered') return order.status === 'delivered' && order.riderId === user.uid;
-    return false;
-  });
+  const inTab = { pending: (o) => o.status === S.READY && !o.riderId, accepted: (o) => o.status === S.ASSIGNED, picked: (o) => o.status === S.PICKED_UP, delivered: (o) => [S.DELIVERED, S.COMPLETED].includes(o.status) };
+  const count = (tab) => visibleJobs.filter(inTab[tab]).length;
+  const pendingCount = count('pending');
+  const acceptedCount = count('accepted');
+  const pickedCount = count('picked');
+  const deliveredCount = count('delivered');
+  const filteredOrders = filter === 'pooling' ? [] : visibleJobs.filter(inTab[filter]);
 
   return (
     <div style={{ minHeight: '100vh', paddingBottom: '80px' }}>
@@ -3355,41 +1792,12 @@ function Dashboard() {
         />
       )}
 
-      {showVerificationModal && selectedOrder && riderData && (
-        <VerificationModal
-          order={selectedOrder}
-          riderData={riderData}
-          onClose={() => { setShowVerificationModal(false); setSelectedOrder(null); }}
-          onVerify={async () => {
-            setShowVerificationModal(false);
-            setSelectedOrder(null);
-            setFilter('picked');
-          }}
-        />
-      )}
-
-      {showDeliveryModal && selectedOrder && (
-        <DeliveryPaymentModal
-          order={selectedOrder}
-          resolvedLogistics={orderLogisticsMap[selectedOrder.id] || getQuickOrderLogistics(selectedOrder)}
-          onClose={() => { setShowDeliveryModal(false); setSelectedOrder(null); }}
-          onConfirm={handleDeliveryComplete}
-        />
-      )}
-      {showReportModal && <ReportIssueModal user={user} onClose={() => setShowReportModal(false)} />}
-      {showEarningsModal && <EarningsModal orders={orders.filter(o => o.riderId === user.uid)} orderLogisticsMap={orderLogisticsMap} onClose={() => setShowEarningsModal(false)} />}
-
-      {showHandshakeModal && riderData && (
-        <HandshakeModal
-          user={user}
-          riderData={riderData}
-          onClose={() => setShowHandshakeModal(false)}
-          onConfirm={async () => {
-            setShowHandshakeModal(false);
-            setFilter('picked');
-          }}
-        />
-      )}
+      {pickup && <PickupForm order={pickup} lang={lang} notify={notifyRider} onClose={() => setPickup(null)} onDone={() => { setPickup(null); if (filter !== 'pooling') setFilter('picked'); notifyRider('Picked up. Drive safely.'); }} />}
+      {delivery && <DeliverForm order={delivery} lang={lang} notify={notifyRider} onClose={() => setDelivery(null)} onDone={() => { setDelivery(null); if (filter !== 'pooling') setFilter('delivered'); notifyRider('Delivered. You are paid when the kitchen confirms.'); }} />}
+      {showTransfer && <TransferForm carrying={orders.filter(inTab.picked)} notify={notifyRider} onClose={() => setShowTransfer(false)} onDone={() => { setShowTransfer(false); setFilter('picked'); notifyRider('The goods are now with you.'); }} />}
+      {showReportModal && <ReportIssueModal user={user} orders={orders} onClose={() => setShowReportModal(false)} />}
+      {showEarningsModal && <EarningsModal orders={orders} onClose={() => setShowEarningsModal(false)} />}
+      {!pickup && !delivery && <JobBell jobs={ringJobs} run={currentRun} ready={jobsReady && Boolean(riderData)} lang={lang} notify={notifyRider} onTaken={(o) => { notifyRider(`Job taken. Go to ${o.farmName}.`); setFilter(currentRun ? 'pooling' : 'accepted'); }} />}
 
       {/* Sticky Corporate Top Command Bar */}
       <header style={{
@@ -3397,7 +1805,7 @@ function Dashboard() {
         background: 'rgba(255, 255, 255, 0.92)', backdropFilter: 'blur(12px)',
         borderBottom: '1px solid #E2E8F0'
       }}>
-        <div className="responsive-pad" style={{ maxWidth: '1080px', margin: '0 auto', padding: '0.85rem 1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem' }}>
+        <div className="responsive-pad" style={{ maxWidth: '1080px', margin: '0 auto', padding: '0.7rem 1rem', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.6rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
             <div style={{
               width: '44px', height: '44px', borderRadius: '12px',
@@ -3416,8 +1824,11 @@ function Dashboard() {
                   {riderData?.vehicleType || 'Fleet'} {riderData?.vehicleNumber ? `• ${riderData.vehicleNumber}` : ''}
                 </span>
               </div>
-              <div
+              <button
+                type="button"
                 onClick={toggleOnlineStatus}
+                aria-pressed={isOnline}
+                title={isOnline ? 'Tap to go offline' : 'Tap to go online'}
                 style={{
                   display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer',
                   padding: '2px 8px', borderRadius: '999px', marginTop: '0.2rem',
@@ -3427,13 +1838,14 @@ function Dashboard() {
               >
                 <div style={{ width: '7px', height: '7px', borderRadius: '50%', background: isOnline ? '#10B981' : '#94A3B8' }}></div>
                 <span style={{ color: isOnline ? '#059669' : '#64748B', fontSize: '0.7rem', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                  {isOnline ? `${t('online')} • Tap to Pause` : `${t('offline')} • Tap to Go Active`}
+                  {isOnline ? t('online') : t('offline')}
                 </span>
-              </div>
+              </button>
             </div>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <SoundButton lang={lang} />
             <button onClick={() => setShowReportModal(true)} className="btn-secondary" style={{ padding: '0.5rem 0.7rem' }} title={t('report_issue')}>
               <AlertCircle size={17} color="#64748B" />
             </button>
@@ -3485,23 +1897,15 @@ function Dashboard() {
           </div>
 
           <div className="dashboard-card" style={{ padding: '1.35rem 1.5rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: '0.72rem', color: '#64748B', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{t('rating')}</span>
-              <div style={{ padding: '0.4rem', borderRadius: '8px', background: '#FFFBEB', color: '#D97706' }}><Star size={18} /></div>
-            </div>
-            <div style={{ fontSize: '1.85rem', fontWeight: '800', color: '#0F172A', marginTop: '0.5rem' }}>{Number(riderData?.rating || 5.0).toFixed(1)}</div>
-            <div style={{ fontSize: '0.75rem', color: '#64748B', fontWeight: '500', marginTop: '0.25rem' }}>Verified Fleet Tier</div>
+            <span style={{ fontSize: '0.8rem', color: '#475569', fontWeight: '700' }}>{tx(lang, 'cashDue')}</span>
+            <div style={{ fontSize: '1.85rem', fontWeight: '800', color: riderData?.cashDue > 0 ? '#B45309' : '#0F172A', marginTop: '0.5rem' }}>{rupees(riderData?.cashDue)}</div>
+            <div style={{ fontSize: '0.75rem', color: '#64748B', fontWeight: '500', marginTop: '0.25rem' }}>Collected from kitchens for KhetFlow</div>
           </div>
         </div>
 
-        {/* Middle-Mile Custody Handoff Button */}
-        {isMiddleMileVehicle && (
-          <div style={{ marginBottom: '1.25rem', display: 'flex', justifyContent: 'flex-end' }}>
-            <button onClick={() => setShowHandshakeModal(true)} className="btn-primary">
-              <QrCode size={17} /> {t('btn_receive_cargo') || 'Execute Custody Transfer'}
-            </button>
-          </div>
-        )}
+        <div style={{ marginBottom: '1.25rem', display: 'flex', justifyContent: 'flex-end' }}>
+          <button onClick={() => setShowTransfer(true)} className="btn-secondary"><RefreshCw size={16} /> Hand over goods</button>
+        </div>
 
         {/* Navigation Pill Bar */}
         <div style={{
@@ -3513,7 +1917,7 @@ function Dashboard() {
             { key: 'accepted', label: t('tab_farm'), count: acceptedCount },
             { key: 'picked', label: t('tab_drop'), count: pickedCount },
             { key: 'delivered', label: t('tab_done'), count: deliveredCount },
-            { key: 'pooling', label: t('tab_pool'), count: poolsCount }
+            { key: 'pooling', label: t('tab_pool'), count: currentRun ? 1 : 0 }
           ].map((tab) => {
             const active = filter === tab.key;
             return (
@@ -3559,7 +1963,7 @@ function Dashboard() {
         {/* Main Workspace Content */}
         <div>
           {filter === 'pooling' ? (
-            <TransportPooling user={user} riderData={riderData} />
+            <MilkRun runs={runs} orders={orders} openJobs={openJobs} rider={riderData} lang={lang} notify={notifyRider} onSingleJobs={() => setFilter('pending')} onPickup={setPickup} onDeliver={setDelivery} />
           ) : (
             <>
               {filter === 'pending' && !isOnline && (
@@ -3572,26 +1976,18 @@ function Dashboard() {
                 <div className="dashboard-card" style={{ textAlign: 'center', padding: '3.5rem 2rem', borderStyle: 'dashed' }}>
                   <Package size={44} color="#CBD5E1" style={{ margin: '0 auto 0.85rem' }} />
                   <p style={{ fontSize: '0.98rem', color: '#334155', fontWeight: '700', margin: 0 }}>{t('no_orders')}</p>
-                  {filter === 'pending' && isMiddleMileVehicle ? (
-                    <p style={{ fontSize: '0.84rem', color: '#64748B', marginTop: '0.45rem' }}>
-                      Large-capacity vehicles operate via Corridor Milk Runs. Open the <b>Milk Run</b> tab to initialize or manage shared routes.
-                    </p>
-                  ) : (
-                    <p style={{ fontSize: '0.84rem', color: '#94A3B8', marginTop: '0.4rem' }}>
-                      New dispatches will appear automatically in real time.
-                    </p>
-                  )}
+                  {filter === 'pending' && isOnline && <p style={{ fontSize: '0.88rem', color: '#64748B', marginTop: '0.4rem' }}>New jobs appear and ring here. Going somewhere anyway? Open <b>{t('tab_pool')}</b> to find loads on your way.</p>}
                 </div>
               ) : (
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(420px, 1fr))', gap: '1.25rem' }} className="responsive-grid">
                   {filteredOrders.map((order) => {
-                    const farmName = order.farmName || order.items?.[0]?.farmName || 'Azara Valley Farm';
-                    const farmAddress = order.farmAddress || order.items?.[0]?.farmLocation || 'Azara, Kamrup, Assam';
-                    const deliveryAddress = order.deliveryAddress || 'Guwahati Commercial Market, Assam';
-                    const totalWeight = order.totalItems || order.items?.reduce((sum, item) => sum + (Number(item.cartQuantity) || Number(item.quantity) || 1), 0) || 15;
+                    const farmName = order.farmName || 'Farm';
+                    const farmAddress = order.farmAddress || '';
+                    const deliveryAddress = order.deliveryAddress || '';
+                    const totalWeight = order.totalKg;
                     const logistics = orderLogisticsMap[order.id] || getQuickOrderLogistics(order);
-                    const accentColor = order.status === 'pending' ? '#D97706' : order.status === 'accepted' ? '#2563EB' : order.status === 'picked' ? '#7C3AED' : '#059669';
-                    const accentBg = order.status === 'pending' ? '#FFFBEB' : order.status === 'accepted' ? '#EFF6FF' : order.status === 'picked' ? '#F5F3FF' : '#ECFDF5';
+                    const accentColor = order.status === S.READY ? '#B45309' : order.status === S.ASSIGNED ? '#2563EB' : order.status === S.PICKED_UP ? '#7C3AED' : '#047857';
+                    const accentBg = order.status === S.READY ? '#FFFBEB' : order.status === S.ASSIGNED ? '#EFF6FF' : order.status === S.PICKED_UP ? '#F5F3FF' : '#ECFDF5';
 
                     return (
                       <div key={order.id} className="dashboard-card" style={{ padding: '1.4rem', position: 'relative', overflow: 'hidden', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
@@ -3604,10 +2000,7 @@ function Dashboard() {
                               Ref: #{order.id.substring(0, 8).toUpperCase()}
                             </span>
                             <span className="corp-pill" style={{ background: accentBg, color: accentColor }}>
-                              {order.status === 'pending' && t('status_waiting')}
-                              {order.status === 'accepted' && t('status_go_farm')}
-                              {order.status === 'picked' && t('status_on_way')}
-                              {order.status === 'delivered' && t('status_completed')}
+                              {order.status === S.READY ? t('status_waiting') : order.status === S.ASSIGNED ? t('status_go_farm') : order.status === S.PICKED_UP ? t('status_on_way') : statusLabel(order.status)}
                             </span>
                           </div>
 
@@ -3652,18 +2045,18 @@ function Dashboard() {
                             <span style={{ background: '#F1F5F9', padding: '4px 10px', borderRadius: '7px', fontSize: '0.78rem', color: '#334155', fontWeight: '600', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
                               <Package size={13} color="#0F766E" /> {totalWeight} kg
                             </span>
-                            <span style={{ background: order.paymentMethod === 'cod' ? '#FFF7ED' : '#EFF6FF', padding: '4px 10px', borderRadius: '7px', fontSize: '0.78rem', color: order.paymentMethod === 'cod' ? '#C2410C' : '#1D4ED8', fontWeight: '600', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
-                              <IndianRupee size={13} /> {order.paymentMethod === 'cod' ? 'Cash on Delivery' : 'Pre-Paid Escrow'}
+                            <span style={{ background: order.payment.method === 'cod' ? '#FFF7ED' : '#EFF6FF', padding: '4px 10px', borderRadius: '7px', fontSize: '0.78rem', color: order.payment.method === 'cod' ? '#C2410C' : '#1D4ED8', fontWeight: '600', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+                              <IndianRupee size={13} /> {order.payment.method === 'cod' && [S.READY, S.ASSIGNED, S.PICKED_UP].includes(order.status) ? `${tx(lang, 'collect')}: ${rupees(order.totalAmount)}` : paymentLabel(order.payment)}
                             </span>
                           </div>
                         </div>
 
                         <div>
                           {/* Navigation Actions */}
-                          {(order.status === 'pending' || order.status === 'accepted' || order.status === 'picked') && (
+                          {[S.READY, S.ASSIGNED, S.PICKED_UP].includes(order.status) && (
                             <div className="responsive-btn-container" style={{ display: 'flex', gap: '0.65rem', marginBottom: '0.9rem', marginLeft: '0.4rem' }}>
                               <button onClick={() => setTrackingOrder(order)} className="btn-secondary responsive-btn" style={{ flex: 1, padding: '0.58rem', fontSize: '0.82rem' }}>
-                                <Map size={14} color="#0F766E" /> {order.status === 'pending' ? 'Preview Route' : 'Internal Tracker'}
+                                <Map size={14} color="#0F766E" /> See route
                               </button>
                               <button onClick={() => openDirections(farmAddress, deliveryAddress)} className="btn-secondary responsive-btn" style={{ flex: 1, borderColor: '#BFDBFE', color: '#2563EB', background: '#EFF6FF', padding: '0.58rem', fontSize: '0.82rem' }}>
                                 <Navigation size={15} /> Google Maps
@@ -3675,18 +2068,14 @@ function Dashboard() {
                           <div style={{ background: '#F8FAFC', padding: '0.9rem 1rem', borderRadius: '12px', border: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginLeft: '0.4rem', gap: '0.75rem' }}>
                             <div>
                               <p style={{ fontSize: '0.68rem', color: '#64748B', fontWeight: '700', margin: '0 0 2px 0', letterSpacing: '0.05em' }}>
-                                RIDER PAYOUT ({logistics.distanceKm} KM)
+                                {tx(lang, 'pay')}
                               </p>
-                              <p style={{ fontSize: '1.25rem', fontWeight: '800', color: '#15803D', margin: 0 }}>₹{logistics.riderPayout}</p>
+                              <p style={{ fontSize: '1.25rem', fontWeight: '800', color: '#15803D', margin: 0 }}>{rupees(riderPay(order))}</p>
                             </div>
-                            {order.status === 'pending' && <button onClick={() => handleAcceptOrder(order)} className="btn-primary" style={{ padding: '0.62rem 1.25rem', fontSize: '0.85rem' }}>{t('btn_accept')}</button>}
-                            {order.status === 'accepted' && <button onClick={() => handleVerifyPickup(order)} className="btn-primary" style={{ padding: '0.62rem 1.25rem', fontSize: '0.85rem' }}><QrCode size={15} /> {t('btn_verify')}</button>}
-                            {order.status === 'picked' && <button onClick={() => handleDeliverOrder(order)} className="btn-primary" style={{ padding: '0.62rem 1.25rem', fontSize: '0.85rem' }}>{t('btn_finish')}</button>}
-                            {order.status === 'delivered' && (
-                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', color: '#15803D', fontWeight: '700', fontSize: '0.86rem', background: '#F0FDF4', padding: '5px 10px', borderRadius: '8px', border: '1px solid #BBF7D0' }}>
-                                <CheckCircle2 size={16} /> Settled
-                              </div>
-                            )}
+                            {order.status === S.READY && <button disabled={taking === order.id} onClick={() => handleAcceptOrder(order)} className="btn-primary" style={{ padding: '0.62rem 1.25rem', fontSize: '0.9rem' }}>{t('btn_accept')}</button>}
+                            {order.status === S.ASSIGNED && <div style={{ display: 'flex', gap: '0.5rem' }}><button onClick={() => giveBack(order)} className="btn-secondary" style={{ padding: '0.62rem 0.8rem', fontSize: '0.85rem' }}>Give back</button><button onClick={() => setPickup(order)} className="btn-primary" style={{ padding: '0.62rem 1.25rem', fontSize: '0.9rem' }}><QrCode size={15} /> {tx(lang, 'pickup')}</button></div>}
+                            {order.status === S.PICKED_UP && <button onClick={() => setDelivery(order)} className="btn-primary" style={{ padding: '0.62rem 1.25rem', fontSize: '0.9rem' }}>{t('btn_finish')}</button>}
+                            {order.status === S.COMPLETED && <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', color: '#166534', fontWeight: '700', fontSize: '0.88rem' }}><CheckCircle2 size={16} /> {statusLabel(order.status)}</span>}
                           </div>
                         </div>
                       </div>
