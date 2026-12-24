@@ -12,9 +12,21 @@ import { payCheckout } from './razorpay.js';
 
 const day = (ms) => (new Date(ms).toDateString() === new Date().toDateString() ? 'today' : new Date(ms).toLocaleDateString('en-IN', { weekday: 'short' }));
 
-// way: 'own', 'pool' or the name of a highway stop.
-function FarmBlock({ farm, lines, setKg, way, setWay }) {
-  const drop = farm.highway?.drops.find((d) => d.name === way);
+// The kitchen types where on the highway it collects. The nearest stop is filled in first, so there is always a price.
+function CollectAt({ name, asked, problem, onSet }) {
+  const [typed, setTyped] = useState(name);
+  const set = () => { if (typed.trim().length > 2 && typed.trim() !== name) onSet(typed.trim()); };
+  return (
+    <form className="collect-at" onSubmit={(e) => { e.preventDefault(); set(); }}>
+      <Field label="Your place on the highway"><span className="collect-row"><input className="input" value={typed} maxLength={80} placeholder="For example Lokhra, Guwahati" enterKeyHint="done" onChange={(e) => setTyped(e.target.value)} onBlur={set} />{![name, asked].includes(typed.trim()) && <button className="btn small line">Set</button>}</span></Field>
+      {problem && <p className="small problem" role="alert">{problem}</p>}
+    </form>
+  );
+}
+
+// way: 'own', 'pool' or 'highway'.
+function FarmBlock({ farm, lines, setKg, way, setWay, collectAt, setCollectAt }) {
+  const drop = way === 'highway' ? farm.highway?.drops[0] : null;
   const pooled = way === 'pool';
   const cost = drop ? drop.landed : pooled && farm.pool ? farm.pool.landed : farm.landed;
   const dropShown = drop || farm.highway?.drops[0];
@@ -40,11 +52,12 @@ function FarmBlock({ farm, lines, setKg, way, setWay }) {
       )}
       <fieldset className="ways">
         <legend>Delivery</legend>
-        {dropShown && <label className="way highway"><input type="radio" name={`d-${farm.farmerId}`} checked={Boolean(drop)} onChange={() => setWay(dropShown.name)} /><Milestone size={18} /><b>Highway, you collect</b><span className="num price">{rupees(dropShown.fee)}</span>
+        {dropShown && <label className="way highway"><input type="radio" name={`d-${farm.farmerId}`} checked={Boolean(drop)} onChange={() => setWay('highway')} /><Milestone size={18} /><b>Highway, you collect</b><span className="num price">{rupees(dropShown.fee)}</span>
           <small>A bus, tempo or truck on the main road brings it. You collect at <b>{dropShown.name}</b>, {dropShown.awayKm} km from you.</small>
+          <small className="num">{rupees(dropShown.parts.fixed)} fixed + {dropShown.parts.km} km × ₹{dropShown.parts.perKm.toFixed(2)} = <b>{rupees(dropShown.fee)}</b></small>
           {dropShown.next ? <small className="next-ride">{dropShown.next.vehicleType === 'bus' ? <Bus size={14} /> : <Truck size={14} />} Next {VEHICLE_NAMES[dropShown.next.vehicleType] || 'vehicle'} reaches {dropShown.name} {day(dropShown.next.dropAt)}, {clockTime(dropShown.next.dropAt)}</small> : <small className="next-ride">We tell you the time as soon as a vehicle is found.</small>}
           <em>Saves {rupees(farm.soloFee - dropShown.fee)}</em></label>}
-        {drop && farm.highway.drops.length > 1 && <div className="switch stops" role="group" aria-label="Where do you collect?">{farm.highway.drops.map((d) => <button key={d.name} type="button" aria-pressed={d.name === way} onClick={() => setWay(d.name)}>{d.name}, {d.awayKm} km</button>)}</div>}
+        {drop && <CollectAt key={`${drop.name}${farm.highway.problem || ''}`} name={farm.highway.problem ? collectAt : drop.name} asked={collectAt} problem={farm.highway.problem && `${farm.highway.problem} For now the price is for ${drop.name}.`} onSet={setCollectAt} />}
         {farm.pool && <label className="way"><input type="radio" name={`d-${farm.farmerId}`} checked={pooled} onChange={() => setWay('pool')} /><Users size={18} /><b>Share a truck</b><span className="num price">{rupees(farm.pool.fee)}</span><small>{farm.pool.vehicleType || 'Truck'} from {farm.pool.from}, leaves {whenText(farm.pool.departAt)}</small><em>Saves {rupees(farm.soloFee - farm.pool.fee)}</em></label>}
         <label className={`way ${farm.pool ? '' : 'highway'}`}><input type="radio" name={`d-${farm.farmerId}`} checked={!drop && !(pooled && farm.pool)} onChange={() => setWay('own')} /><Truck size={18} /><b>To your door</b><span className="num price">{rupees(farm.soloFee)}</span><small>A driver comes when the farmer has packed</small></label>
       </fieldset>
@@ -64,10 +77,11 @@ export default function Checkout({ lines, setKg, setCart, profile, payConfig, go
   const [pricing, setPricing] = useState(false);
   const [editing, setEditing] = useState(!profile.address || !profile.phone);
   const [ways, setWays] = useState({});
+  const [collectAt, setCollectAt] = useState('');
   const [busy, run] = useAction();
   const request = useRef(newRequestId());
   const items = useMemo(() => lines.map((l) => ({ listingId: l.id, kg: l.kg })), [lines]);
-  const cartKey = JSON.stringify([items, lines.map((l) => l.listing.price), address.trim()]);
+  const cartKey = JSON.stringify([items, lines.map((l) => l.listing.price), address.trim(), collectAt]);
 
   useEffect(() => {
     if (!items.length) return undefined;
@@ -75,7 +89,7 @@ export default function Checkout({ lines, setKg, setCart, profile, payConfig, go
     setPricing(true);
     const timer = setTimeout(async () => {
       try {
-        const q = await callApi(auth, 'orders', { action: 'quote', items, address });
+        const q = await callApi(auth, 'orders', { action: 'quote', items, address, collectAt });
         if (live) { setQuote(q); setProblem(null); }
       } catch (err) {
         if (live) { setQuote(null); setProblem(err); }
@@ -92,8 +106,8 @@ export default function Checkout({ lines, setKg, setCart, profile, payConfig, go
 
   const farms = quote?.farms || [];
   // The highway is by far the cheapest way, so it is chosen first. The card says clearly that the kitchen collects.
-  const wayOf = (f) => ways[f.farmerId] ?? f.highway?.drops[0]?.name ?? 'own';
-  const dropOf = (f) => f.highway?.drops.find((d) => d.name === wayOf(f));
+  const wayOf = (f) => ways[f.farmerId] ?? (f.highway ? 'highway' : 'own');
+  const dropOf = (f) => (wayOf(f) === 'highway' ? f.highway?.drops[0] : null);
   const feeOf = (f) => dropOf(f)?.fee ?? (wayOf(f) === 'pool' && f.pool ? f.pool.fee : f.soloFee);
   const produce = farms.reduce((s, f) => s + f.produceValue, 0);
   const delivery = farms.reduce((s, f) => s + feeOf(f), 0);
@@ -101,7 +115,7 @@ export default function Checkout({ lines, setKg, setCart, profile, payConfig, go
 
   const order = () => run(async () => {
     try {
-      const made = await callApi(auth, 'orders', { action: 'place', items, address, phone, paymentMethod: method, requestId: request.current, pooledFarmers: farms.filter((f) => wayOf(f) === 'pool' && f.pool).map((f) => f.farmerId), highway: Object.fromEntries(farms.filter(dropOf).map((f) => [f.farmerId, dropOf(f).name])) });
+      const made = await callApi(auth, 'orders', { action: 'place', items, address, collectAt, phone, paymentMethod: method, requestId: request.current, pooledFarmers: farms.filter((f) => wayOf(f) === 'pool' && f.pool).map((f) => f.farmerId), highway: Object.fromEntries(farms.filter(dropOf).map((f) => [f.farmerId, dropOf(f).name])) });
       request.current = newRequestId();
       setCart({});
       showOrder(made.orderIds[0]);
@@ -119,10 +133,9 @@ export default function Checkout({ lines, setKg, setCart, profile, payConfig, go
       <div className="checkout">
         <div className="stack">
           {problem && <div className="note bad">{problem.message}</div>}
-          {farms.some((f) => f.simulated) && <div className="note"><b>Sample lot in your cart.</b> This order is only played. Nothing is delivered or paid.</div>}
           {!quote && !problem && <div className="card pad row"><div className="spin" /> Working out the road and the delivery…</div>}
           {problem && <section className="card pad stack">{lines.map((l) => <div key={l.id} className="row between wrap"><h3 className="grow">{l.listing.name}</h3><Stepper lot={l.listing} kg={l.kg} setKg={setKg} /></div>)}</section>}
-          {farms.map((f) => <FarmBlock key={f.farmerId} farm={f} lines={lines.filter((l) => l.listing.farmerId === f.farmerId)} setKg={setKg} way={wayOf(f)} setWay={(v) => setWays({ ...ways, [f.farmerId]: v })} />)}
+          {farms.map((f) => <FarmBlock key={f.farmerId} farm={f} lines={lines.filter((l) => l.listing.farmerId === f.farmerId)} setKg={setKg} way={wayOf(f)} setWay={(v) => setWays({ ...ways, [f.farmerId]: v })} collectAt={collectAt} setCollectAt={setCollectAt} />)}
         </div>
         <aside className="card summary">
           {editing ? <div className="stack">

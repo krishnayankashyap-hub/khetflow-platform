@@ -200,6 +200,16 @@ export async function geocodeLocation(locationInput, regionHint = 'Assam, India'
   return fallback;
 }
 
+// Only what the map really knows: never the city centre as a guess.
+export async function findOnMap(typed, headers = {}) {
+  const text = String(typed || '').trim();
+  const key = `strict:${text.toLowerCase()}`;
+  if (memGeoCache.has(key)) return [...memGeoCache.get(key)];
+  const coords = text.length < 3 ? null : await searchMap(text, headers).catch(() => null);
+  if (coords) memGeoCache.set(key, coords);
+  return coords;
+}
+
 // Like geocodeLocation, but returns null when the place is unknown instead of guessing the city centre.
 export async function geocodeStrict(locationInput, headers = {}) {
   if (isValidCoords(locationInput)) return normalizeCoords(locationInput);
@@ -207,12 +217,8 @@ export async function geocodeStrict(locationInput, headers = {}) {
   if (text.length < 3) return null;
   const known = matchFromList(text, KNOWN_LOCALITIES);
   if (known) return known;
-  const key = `strict:${text.toLowerCase()}`;
-  if (memGeoCache.has(key)) return [...memGeoCache.get(key)];
-  const coords = await searchMap(text, headers).catch(() => null);
-  if (coords) memGeoCache.set(key, coords);
   // Nothing found, or no answer: the city is better than nothing.
-  return coords || matchFromList(text, CITY_FALLBACKS);
+  return await findOnMap(text, headers) || matchFromList(text, CITY_FALLBACKS);
 }
 
 export function haversineKm(pointA, pointB) {

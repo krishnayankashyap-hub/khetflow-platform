@@ -117,7 +117,7 @@ test('cart: Chaygaon to Lalmati has a sensible road and price, and a wrong place
   const [farm] = (await ask('Lalmati')).body.farms;
   assert.ok(farm.distanceKm > 35 && farm.distanceKm < 70, `${farm.distanceKm} km`);
   assert.ok(farm.soloFee < 800, `₹${farm.soloFee}`);
-  assert.equal(farm.highway.drops[0].fee, 60);
+  assert.ok(farm.highway.drops[0].fee >= 65 && farm.highway.drops[0].fee <= 90);
   assert.ok(farm.highway.drops[0].landed.perKg < 21);
   outside.places = () => [WEST];
   const far = await ask('Some other Lal place');

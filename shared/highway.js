@@ -8,12 +8,12 @@ export const STOPS = [
   ['Goalpara', 26.166, 90.6251], ['Dudhnoi', 25.9806, 90.7904], ['Boko', 25.9775, 91.234], ['Chaygaon', 26.0477, 91.3857], ['Mirza', 26.0935, 91.5339], ['Azara', 26.1149, 91.6142],
   ['Jalukbari', 26.1555, 91.6625], ['Khanapara', 26.119, 91.8225], ['Jorabat', 26.0997, 91.8756], ['Sonapur', 26.1184, 91.98], ['Jagiroad', 26.1207, 92.205], ['Raha', 26.2324, 92.5206], ['Nagaon', 26.338, 92.68],
   ['Changsari', 26.2642, 91.698], ['Sipajhar', 26.3882, 91.8917], ['Mangaldoi', 26.4382, 92.0325], ['Kharupetia', 26.5171, 92.1469], ['Dhekiajuli', 26.7035, 92.4781], ['Tezpur', 26.6514, 92.7896],
-  ['Nalbari', 26.4201, 91.4403], ['Barpeta Road', 26.503, 90.9687]
+  ['Rangia', 26.4358, 91.6171], ['Nalbari', 26.4201, 91.4403], ['Barpeta Road', 26.503, 90.9687]
 ].map(([name, lat, lon]) => ({ name, coords: [lat, lon] }));
 
+export const PER_STOP = 40;
 export const LOADING_PER_SACK = 10;
 export const PER_KM = 0.5;
-export const LEAST_FEE = 60;
 const FULL_SACK_KG = 50;
 // People go this far to a stop, measured in a straight line.
 export const REACH_KM = 14;
@@ -29,10 +29,13 @@ const SHARE = 0.9;
 export const stopNamed = (name) => STOPS.find((s) => s.name === name);
 export const stopText = (stop) => `${stop.name} highway stop`;
 
-// ₹10 for loading each 50 kg sack and 50 paise for each km it rides. Smaller sacks cost their share.
-const loading = (kg) => (kg / FULL_SACK_KG) * LOADING_PER_SACK;
-const road = (km, kg) => (kg / FULL_SACK_KG) * PER_KM * km;
-export const highwayFee = (km, kg) => Math.max(LEAST_FEE, Math.round(loading(kg) + road(km, kg)));
+// A fixed part and a part for each km, so that a longer trip always pays the driver more. Fixed: ₹40 because the vehicle
+// stops, and ₹10 for loading each 50 kg sack. Road: 50 paise for each km and sack. Smaller sacks cost their share.
+const fixed = (kg) => Math.round(PER_STOP + (kg / FULL_SACK_KG) * LOADING_PER_SACK);
+const perKm = (kg) => (kg / FULL_SACK_KG) * PER_KM;
+const road = (km, kg) => perKm(kg) * km;
+export const highwayFee = (km, kg) => Math.round(fixed(kg) + road(km, kg));
+export const highwayFeeParts = (km, kg) => ({ fixed: fixed(kg), km, perKm: Math.round(perKm(kg) * 100) / 100 });
 
 export const nearStops = (coords, reach = REACH_KM) => STOPS.map((s) => ({ ...s, awayKm: Math.round(haversineKm(coords, s.coords) * 10) / 10 })).filter((s) => s.awayKm <= reach).sort((a, b) => a.awayKm - b.awayKm);
 
@@ -44,11 +47,35 @@ export function stopsFor(farmCoords, kitchenCoords) {
   return drops.length ? { from, drops } : null;
 }
 
-// Two drivers share the money: loading is shared equally, the road by the km each one drives.
+// A kitchen can type its own place on the highway. Vehicles stay on the main road, so the stop is put exactly where the
+// road passes that place. road: the way from the farmer's stop, as { geometry, distanceKm, durationMin }.
+export const NEAR_ROAD_KM = 2.5;
+export function placeOnRoad(way, coords) {
+  const { offKm, alongKm } = locateOnRoute(way.geometry, coords);
+  const total = locateOnRoute(way.geometry, way.geometry.at(-1)).alongKm || 1;
+  const geometry = [way.geometry[0]];
+  let left = alongKm;
+  for (let i = 0; i < way.geometry.length - 1 && left > 0; i++) {
+    const [a, b] = [way.geometry[i], way.geometry[i + 1]];
+    const long = haversineKm(a, b);
+    geometry.push(long <= left ? b : a.map((v, n) => Math.round((v + (b[n] - v) * (left / long)) * 1e5) / 1e5));
+    left -= long;
+  }
+  const part = Math.min(1, alongKm / total);
+  return { offKm: Math.round(offKm * 10) / 10, coords: geometry.at(-1), geometry, distanceKm: Math.round(way.distanceKm * part * 10) / 10, durationMin: Math.max(1, Math.round(way.durationMin * part)) };
+}
+export const farEnough = (from, coords) => haversineKm(from, coords) >= SHORTEST_KM;
+// "khanapara, guwahati" is the stop Khanapara. Every other place keeps the name that the kitchen gave it.
+export function placeName(typed) {
+  const name = String(typed || '').split(',')[0].replace(/\s+/g, ' ').replace(/ ?(highway stop|highway|stop)$/i, '').trim().slice(0, 40);
+  return STOPS.find((s) => s.name.toLowerCase() === name.toLowerCase())?.name || name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+// Two drivers share the money: the fixed part is shared equally, the road by the km each one drives.
 export function splitPay(fee, firstKm, secondKm, kg) {
-  const all = loading(kg) + road(firstKm + secondKm, kg);
+  const all = fixed(kg) + road(firstKm + secondKm, kg);
   const total = Math.floor(fee * SHARE);
-  const first = Math.round(total * ((loading(kg) / 2 + road(firstKm, kg)) / all));
+  const first = Math.round(total * ((fixed(kg) / 2 + road(firstKm, kg)) / all));
   return [first, total - first];
 }
 

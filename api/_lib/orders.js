@@ -1,9 +1,9 @@
 // Orders: pricing, stock and every status change. All changes run inside a database transaction.
 import crypto from 'node:crypto';
 import process from 'node:process';
-import { calculateDeliveryFee, calculatePooledFee, geocodeStrict, haversineKm } from '../../shared/geoRouting.js';
+import { calculateDeliveryFee, calculatePooledFee, findOnMap, geocodeStrict, haversineKm } from '../../shared/geoRouting.js';
 import { calculateKhetScore } from '../../shared/khetScore.js';
-import { highwayFee, stopsFor, stopText, timeAt } from '../../shared/highway.js';
+import { farEnough, highwayFee, highwayFeeParts, NEAR_ROAD_KM, nearStops, placeName, placeOnRoad, stopNamed, stopsFor, stopText, timeAt } from '../../shared/highway.js';
 import { findRoad } from './roads.js';
 import { checkVehicle, runsOnTheRoad, withoutOrder } from './trips.js';
 import { fitsRun, packRoute, unpackRoute } from '../../shared/milkRun.js';
@@ -61,23 +61,48 @@ function checkStock(snap, kg) {
   return l;
 }
 
+// The place on the highway that the kitchen typed, or what is wrong with it. The road to the stops around that place shows
+// where the main road passes it.
+async function typedStop(typed, from, destCoords) {
+  const name = placeName(typed);
+  const awayKm = (coords) => Math.round(haversineKm(destCoords, coords) * 10) / 10;
+  const known = stopNamed(name);
+  const coords = known?.coords || await findOnMap(typed, MAP_HEADERS);
+  if (!coords) return { problem: `We could not find "${name}" on the map. Please add the area, for example "Lokhra, Guwahati".` };
+  if (!farEnough(from.coords, coords)) return { problem: `${name} is next to the farmer's own stop. Please type a place nearer to you.` };
+  if (known) return { stop: { name, coords, awayKm: awayKm(coords) } };
+  const ends = nearStops(coords, 60).filter((s) => s.name !== from.name).slice(0, 3);
+  if (!ends.length) return { problem: `${name} is not near the highway. Please type a place on the highway.` };
+  const spots = (await Promise.all(ends.map((s) => findRoad([from.coords, s.coords])))).map((road) => ({ ...placeOnRoad(road, coords), source: road.source }));
+  // Without the real road nobody can say whether the place lies on it.
+  if (!spots.some((s) => s.source === 'osrm')) return { problem: 'We cannot check the road right now. Please try again in a minute.' };
+  const best = spots.filter((s) => s.source === 'osrm').sort((a, b) => a.offKm - b.offKm)[0];
+  if (best.offKm > NEAR_ROAD_KM) return { problem: `${name} is ${best.offKm} km away from the main road. Please type a place on the highway.` };
+  return { stop: { name, coords: best.coords, awayKm: awayKm(best.coords), way: best } };
+}
+
 // The cheapest way: the farmer brings the sacks to a stop on the highway, the kitchen collects them at another one.
-async function highwayOption({ farmCoords, destCoords, kg, produceValue, mandiAvg, soloFee, runs }) {
+// The kitchen may type where. Until then, or when that place does not work, the nearest stops are used.
+async function highwayOption({ farmCoords, destCoords, kg, produceValue, mandiAvg, soloFee, runs, collectAt }) {
   const stops = stopsFor(farmCoords, destCoords);
   if (!stops) return null;
-  const drops = await Promise.all(stops.drops.map(async (to) => {
-    const way = await findRoad([stops.from.coords, to.coords]);
+  const typed = collectAt ? await typedStop(collectAt, stops.from, destCoords) : {};
+  const priced = (list) => Promise.all(list.map(async (to) => {
+    const way = to.way || await findRoad([stops.from.coords, to.coords]);
     const fee = highwayFee(way.distanceKm, kg);
     const next = runs.map((r) => ({ r, fit: fitsRun(r, { highway: true, farmCoords: stops.from.coords, destCoords: to.coords, kg }) })).filter((x) => x.fit)
       .map(({ r, fit }) => ({ vehicleType: r.vehicleType || '', at: timeAt(r, fit.pickAt), dropAt: timeAt(r, fit.dropAt) })).filter((x) => x.at > Date.now()).sort((a, b) => a.at - b.at)[0] || null;
-    return { name: to.name, coords: to.coords, awayKm: to.awayKm, km: way.distanceKm, minutes: way.durationMin, routeText: way.source === 'osrm' ? packRoute(way.geometry) : '', fee, next, landed: landedCost({ kg, produceValue, deliveryFee: fee, mandiPerKg: mandiAvg }) };
+    return { name: to.name, coords: to.coords, awayKm: to.awayKm, km: way.distanceKm, minutes: way.durationMin, routeText: way.source === 'osrm' ? packRoute(way.geometry) : '', fee, parts: highwayFeeParts(way.distanceKm, kg), next, landed: landedCost({ kg, produceValue, deliveryFee: fee, mandiPerKg: mandiAvg }) };
   }));
-  const cheaper = drops.filter((d) => d.fee < soloFee);
-  return cheaper.length ? { from: { name: stops.from.name, coords: stops.from.coords, awayKm: stops.from.awayKm }, drops: cheaper } : null;
+  const below = async (list) => (await priced(list)).filter((d) => d.fee < soloFee);
+  let cheaper = typed.stop ? await below([typed.stop]) : [];
+  if (typed.stop && !cheaper.length) typed.problem = `${typed.stop.name} is so far that it costs more than delivery to your door.`;
+  if (!cheaper.length) cheaper = await below(stops.drops);
+  return cheaper.length ? { from: { name: stops.from.name, coords: stops.from.coords, awayKm: stops.from.awayKm }, drops: cheaper, ...(typed.problem ? { problem: typed.problem } : {}) } : null;
 }
 
 // Works out price, distance, delivery fee and Milk Run options for each farm in the cart.
-export async function quote({ items, address }) {
+export async function quote({ items, address, collectAt }) {
   const lines = readLines(items);
   const place = text(address, 200);
   if (place.length < 5) throw new UserError('Please enter the full delivery address.', 400, 'address');
@@ -111,7 +136,7 @@ export async function quote({ items, address }) {
     }).filter((o) => o && o.fee < soloFee).sort((a, b) => a.fee - b.fee);
     // Sample lots never take space in a real truck.
     const pool = farm.simulated ? null : options[0] || null;
-    const highway = await highwayOption({ farmCoords, destCoords, kg, produceValue, mandiAvg, soloFee, runs: onTheRoad });
+    const highway = await highwayOption({ farmCoords, destCoords, kg, produceValue, mandiAvg, soloFee, runs: onTheRoad, collectAt: text(collectAt, 80) });
     return {
       ...farm, kg, produceValue, farmCoords, destCoords, distanceKm: route.distanceKm, durationMin: route.durationMin, distanceIsEstimate: route.source !== 'osrm', routeText: route.source === 'osrm' ? packRoute(route.geometry) : '',
       soloFee,

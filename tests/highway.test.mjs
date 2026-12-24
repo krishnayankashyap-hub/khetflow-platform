@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
-import { busGoodsKg, highwayFee, planHandover, splitPay, STOPS, stopNamed, stopsFor } from '../shared/highway.js';
+import { busGoodsKg, highwayFee, highwayFeeParts, placeName, placeOnRoad, planHandover, splitPay, STOPS, stopNamed, stopsFor } from '../shared/highway.js';
 import { payFor } from '../shared/orderRules.js';
 import { call, CHECKLIST, codeFor, listing, ok, order, outside, people, PHOTO, requestId, store } from './helpers.mjs';
 
@@ -45,9 +45,12 @@ test('handover: a short wait first, then the stop where both drivers get a fair 
   assert.equal(planHandover(first, [second], { ...load, sacks: 1 }), null, 'not for a single sack');
 });
 
-test('highway price: cheap, never below the least fee, and split fairly', () => {
-  assert.equal(highwayFee(61.6, 150), 122);
-  assert.equal(highwayFee(5, 50), 60);
+test('highway price: a fixed part and a part for each km, and split fairly', () => {
+  assert.equal(highwayFee(55.5, 50), 78);
+  assert.equal(highwayFee(55.5, 150), 153);
+  assert.deepEqual(highwayFeeParts(55.5, 50), { fixed: 50, km: 55.5, perKm: 0.5 });
+  assert.deepEqual(highwayFeeParts(72.6, 40), { fixed: 48, km: 72.6, perKm: 0.4 });
+  for (const km of [9, 30, 80, 150]) assert.ok(highwayFee(km + 10, 50) > highwayFee(km, 50), 'more km always cost more');
   assert.ok(highwayFee(60, 300) < 2 * highwayFee(60, 150) + 1);
   const [a, b] = splitPay(122, 40.4, 21.2, 150);
   assert.equal(a + b, 109, '90% of what the kitchen paid');
@@ -56,6 +59,47 @@ test('highway price: cheap, never below the least fee, and split fairly', () => 
   assert.equal(stopsFor([26.0467, 91.386], [26.1355, 91.8042]).drops[0].name, 'Khanapara');
   assert.equal(stopsFor([27.5, 95], [26.1355, 91.8042]), null, 'no stop near this farm');
   assert.equal(busGoodsKg(16_200), 1620);
+});
+
+test('highway place: the stop is where the main road passes the typed place', () => {
+  const way = { geometry: [[26, 91], [26, 91.5], [26, 92]], distanceKm: 100, durationMin: 100 };
+  const spot = placeOnRoad(way, [26.01, 91.25]);
+  assert.deepEqual(spot.coords, [26, 91.25]);
+  assert.ok(Math.abs(spot.offKm - 1.1) < 0.1 && Math.abs(spot.distanceKm - 25) < 0.5 && Math.abs(spot.durationMin - 25) <= 1);
+  assert.equal(spot.geometry.length, 2, 'the road ends at the stop');
+  assert.ok(placeOnRoad(way, [26.3, 91.25]).offKm > 30);
+  assert.deepEqual(['khanapara, Guwahati', 'Khanapara highway stop', 'lokhra  chowk, Guwahati'].map(placeName), ['Khanapara', 'Khanapara', 'Lokhra chowk']);
+});
+
+test('highway place: the kitchen types where it collects, and a bad place is explained', async () => {
+  await clear();
+  const l = await listing(p.farmer, { farmLocation: 'Mirza, Assam', sackKg: 50, quantity: 1000, initialQuantity: 1000 });
+  const body = { items: [{ listingId: l.id, kg: 50 }], address: 'Six Mile, Guwahati' };
+  const ask = async (collectAt) => (await ok(p.kitchen, 'orders', { action: 'quote', ...body, collectAt })).farms[0].highway;
+  // Between Jalukbari and Khanapara, about 1 km beside the road, and one far away from it.
+  const spots = { lokhra: { lat: '26.1300', lon: '91.7350' }, hilltop: { lat: '25.9000', lon: '91.7000' }, next: { lat: '26.0940', lon: '91.5400' } };
+  outside.places = (q) => [spots[q.get('q').split(/[ ,]/)[0].toLowerCase()]].filter(Boolean);
+  const way = await ask('lokhra, Guwahati');
+  assert.deepEqual([way.drops.length, way.drops[0].name, way.problem], [1, 'Lokhra', undefined]);
+  const near = (await ask('')).drops[0];
+  assert.ok(way.drops[0].km < near.km && way.drops[0].fee < near.fee, 'a shorter way costs less');
+  assert.equal((await ask('khanapara')).drops[0].name, 'Khanapara');
+  for (const [typed, why] of [['Hilltop', /away from the main road/], ['Next door', /farmer's own stop/], ['Zzz', /could not find/]]) {
+    const bad = await ask(typed);
+    assert.match(bad.problem, why);
+    assert.equal(bad.drops[0].name, near.name, 'the nearest stop still has a price');
+  }
+  const order_ = { action: 'place', ...body, phone: '9000000002', paymentMethod: 'cod', highway: { [p.farmer.uid]: 'Lokhra' } };
+  assert.equal((await call(p.kitchen, 'orders', { ...order_, requestId: requestId() })).status, 409, 'not without the typed place');
+  const { orderIds } = await ok(p.kitchen, 'orders', { ...order_, collectAt: 'lokhra, Guwahati', requestId: requestId() });
+  const o = await order(orderIds[0]);
+  assert.deepEqual([o.deliveryAddress, o.highway.to, o.deliveryFee], ['Lokhra highway stop', 'Lokhra', way.drops[0].fee]);
+  await ok(p.farmer, 'orders', { action: 'farmer_accept', orderId: orderIds[0] });
+  await ok(p.farmer, 'orders', { action: 'mark_ready', orderId: orderIds[0] });
+  const runId = await create(p.rider);
+  assert.equal((await ok(p.rider, 'runs', { action: 'matches', runId })).loads.length, 1, 'a tempo that drives past can take it');
+  await ok(p.rider, 'runs', { action: 'add', runId, orderId: orderIds[0] });
+  outside.places = null;
 });
 
 test('highway: one tempo goes the whole way, and everyone knows the times', async () => {
