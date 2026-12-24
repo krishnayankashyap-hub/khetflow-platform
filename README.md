@@ -162,7 +162,7 @@ The cheapest way. A bus, tempo or truck that drives past anyway takes the sacks 
 | :---: | :---: | :---: |
 | Brings the sacks to the **nearest highway stop** and sees when the vehicle comes | Stops for a few minutes, with **no detour** | Sees when the sacks arrive and **collects them** at a stop close by |
 
-- **Price:** a fixed ₹40 for the stop, ₹10 for each 50 kg sack, and 50 paise for each km and sack. Three sacks from Chaygaon to Khanapara (55.5 km) cost ₹153, which is about ₹1 per kg.
+- **Price:** a fixed ₹50 for the stop, ₹10 for each 50 kg sack, and 60 paise for each km and sack. Three sacks from Chaygaon to Khanapara (55.5 km) cost ₹180, which is ₹1.20 per kg.
 - **Where to collect:** the kitchen types its own place on the highway. The nearest stop is filled in first, and a place that is not on the main road is refused.
 - **Handoff:** if no vehicle goes the whole way, two share the trip. The second one takes the sacks over at a stop with a code and a photo, and **the pay is split** by the km each one drives. The first driver never waits longer than 30 minutes, and sees the waiting time before accepting. If the second driver does not come, the first one can go on alone for the full pay.
 - **Buses** first register with their goods licence number and a photo, and an admin checks both. Nothing goes on the roof, and goods stay under 10% of the loaded weight, as the Assam rule of August 2024 says.

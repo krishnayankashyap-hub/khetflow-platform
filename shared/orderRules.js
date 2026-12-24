@@ -173,6 +173,14 @@ export function splitSacks(kg, prefer = USUAL_SACK_KG) {
 }
 export const sackPrice = (l) => Math.round(l.price * l.sackKg);
 
+// What a kitchen can still buy of a lot. Only whole sacks count, because sacks are never opened.
+export function stockLeft({ quantity, sackKg }) {
+  const kg = Math.max(0, Number(quantity) || 0);
+  if (!sackKg) return { text: `${kg} kg left`, low: kg < 2 * MOQ_KG };
+  const n = Math.floor(kg / sackKg + 1e-6);
+  return { text: `${n === 1 ? 'Only ' : ''}${n} ${n === 1 ? 'sack' : 'sacks'} left (${Math.round(n * sackKg * 10) / 10} kg)`, low: n <= 1 };
+}
+
 // How much of one product, in the words that people use: whole sacks, or kg.
 export function amountText({ kg, sackKg }) {
   if (!sackKg) return `${kg} kg`;

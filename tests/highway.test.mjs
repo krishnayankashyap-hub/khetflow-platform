@@ -46,10 +46,10 @@ test('handover: a short wait first, then the stop where both drivers get a fair 
 });
 
 test('highway price: a fixed part and a part for each km, and split fairly', () => {
-  assert.equal(highwayFee(55.5, 50), 78);
-  assert.equal(highwayFee(55.5, 150), 153);
-  assert.deepEqual(highwayFeeParts(55.5, 50), { fixed: 50, km: 55.5, perKm: 0.5 });
-  assert.deepEqual(highwayFeeParts(72.6, 40), { fixed: 48, km: 72.6, perKm: 0.4 });
+  assert.equal(highwayFee(55.5, 50), 93);
+  assert.equal(highwayFee(55.5, 150), 180);
+  assert.deepEqual(highwayFeeParts(55.5, 50), { fixed: 60, km: 55.5, perKm: 0.6 });
+  assert.deepEqual(highwayFeeParts(72.6, 40), { fixed: 58, km: 72.6, perKm: 0.48 });
   for (const km of [9, 30, 80, 150]) assert.ok(highwayFee(km + 10, 50) > highwayFee(km, 50), 'more km always cost more');
   assert.ok(highwayFee(60, 300) < 2 * highwayFee(60, 150) + 1);
   const [a, b] = splitPay(122, 40.4, 21.2, 150);
@@ -91,6 +91,7 @@ test('highway place: the kitchen types where it collects, and a bad place is exp
   }
   const order_ = { action: 'place', ...body, phone: '9000000002', paymentMethod: 'cod', highway: { [p.farmer.uid]: 'Lokhra' } };
   assert.equal((await call(p.kitchen, 'orders', { ...order_, requestId: requestId() })).status, 409, 'not without the typed place');
+  assert.equal((await call(p.kitchen, 'orders', { ...order_, collectAt: 'Hilltop', highway: { [p.farmer.uid]: near.name }, requestId: requestId() })).status, 409, 'never to another place than the typed one');
   const { orderIds } = await ok(p.kitchen, 'orders', { ...order_, collectAt: 'lokhra, Guwahati', requestId: requestId() });
   const o = await order(orderIds[0]);
   assert.deepEqual([o.deliveryAddress, o.highway.to, o.deliveryFee], ['Lokhra highway stop', 'Lokhra', way.drops[0].fee]);

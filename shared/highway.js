@@ -11,9 +11,9 @@ export const STOPS = [
   ['Rangia', 26.4358, 91.6171], ['Nalbari', 26.4201, 91.4403], ['Barpeta Road', 26.503, 90.9687]
 ].map(([name, lat, lon]) => ({ name, coords: [lat, lon] }));
 
-export const PER_STOP = 40;
+export const PER_STOP = 50;
 export const LOADING_PER_SACK = 10;
-export const PER_KM = 0.5;
+export const PER_KM = 0.6;
 const FULL_SACK_KG = 50;
 // People go this far to a stop, measured in a straight line.
 export const REACH_KM = 14;
@@ -29,8 +29,8 @@ const SHARE = 0.9;
 export const stopNamed = (name) => STOPS.find((s) => s.name === name);
 export const stopText = (stop) => `${stop.name} highway stop`;
 
-// A fixed part and a part for each km, so that a longer trip always pays the driver more. Fixed: ₹40 because the vehicle
-// stops, and ₹10 for loading each 50 kg sack. Road: 50 paise for each km and sack. Smaller sacks cost their share.
+// A fixed part and a part for each km, so that a longer trip always pays the driver more. Fixed: ₹50 because the vehicle
+// stops, and ₹10 for loading each 50 kg sack. Road: 60 paise for each km and sack. Smaller sacks cost their share.
 const fixed = (kg) => Math.round(PER_STOP + (kg / FULL_SACK_KG) * LOADING_PER_SACK);
 const perKm = (kg) => (kg / FULL_SACK_KG) * PER_KM;
 const road = (km, kg) => perKm(kg) * km;

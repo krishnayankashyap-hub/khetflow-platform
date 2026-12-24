@@ -3,7 +3,7 @@ import { ArrowRight, Banknote, Bus, ChevronDown, CreditCard, MapPin, Milestone, 
 import { VEHICLE_NAMES } from '../../shared/highway.js';
 import { clockTime } from '../../shared/live.js';
 import { callApi, newRequestId, rupees, whenText } from '../../shared/api.js';
-import { gradeName, sackPrice, toSacks } from '../../shared/orderRules.js';
+import { gradeName, sackPrice, stockLeft, toSacks } from '../../shared/orderRules.js';
 import { Empty, Field, toast, useAction } from '../../shared/ui/kit.jsx';
 import GradeShares from './GradeShares.jsx';
 import Stepper from './Stepper.jsx';
@@ -13,13 +13,13 @@ import { payCheckout } from './razorpay.js';
 const day = (ms) => (new Date(ms).toDateString() === new Date().toDateString() ? 'today' : new Date(ms).toLocaleDateString('en-IN', { weekday: 'short' }));
 
 // The kitchen types where on the highway it collects. The nearest stop is filled in first, so there is always a price.
-function CollectAt({ name, asked, problem, onSet }) {
+function CollectAt({ name, asked, problem, nearest, onSet }) {
   const [typed, setTyped] = useState(name);
   const set = () => { if (typed.trim().length > 2 && typed.trim() !== name) onSet(typed.trim()); };
   return (
     <form className="collect-at" onSubmit={(e) => { e.preventDefault(); set(); }}>
       <Field label="Your place on the highway"><span className="collect-row"><input className="input" value={typed} maxLength={80} placeholder="For example Lokhra, Guwahati" enterKeyHint="done" onChange={(e) => setTyped(e.target.value)} onBlur={set} />{![name, asked].includes(typed.trim()) && <button className="btn small line">Set</button>}</span></Field>
-      {problem && <p className="small problem" role="alert">{problem}</p>}
+      {problem && <div className="problem" role="alert"><p className="small">{problem}</p><button type="button" className="btn small line" onMouseDown={(e) => e.preventDefault()} onClick={() => onSet(nearest.name)}>Use {nearest.name}, {nearest.awayKm} km from you</button></div>}
     </form>
   );
 }
@@ -27,6 +27,8 @@ function CollectAt({ name, asked, problem, onSet }) {
 // way: 'own', 'pool' or 'highway'.
 function FarmBlock({ farm, lines, setKg, way, setWay, collectAt, setCollectAt }) {
   const drop = way === 'highway' ? farm.highway?.drops[0] : null;
+  // The typed place does not work. No price is shown until the kitchen has chosen another one.
+  const wrong = drop ? farm.highway.problem : '';
   const pooled = way === 'pool';
   const cost = drop ? drop.landed : pooled && farm.pool ? farm.pool.landed : farm.landed;
   const dropShown = drop || farm.highway?.drops[0];
@@ -42,7 +44,7 @@ function FarmBlock({ farm, lines, setKg, way, setWay, collectAt, setCollectAt })
       {lines.map((l) => (
         <div key={l.id} className="cart-line">
           <div className="cart-pic">{l.listing.image ? <img src={l.listing.image} alt="" /> : null}</div>
-          <div className="grow"><h3 className="cut">{l.listing.name}, {gradeName(l.listing)}</h3><p className="cart-price num"><b>{rupees(l.listing.price)} per kg</b>{l.listing.sackKg > 0 && `, ${rupees(sackPrice(l.listing))} for a ${l.listing.sackKg} kg sack`}</p>{l.listing.mix && <GradeShares mix={l.listing.mix} />}</div>
+          <div className="grow"><h3 className="cut">{l.listing.name}, {gradeName(l.listing)}</h3><p className="cart-price num"><b>{rupees(l.listing.price)} per kg</b>{l.listing.sackKg > 0 && `, ${rupees(sackPrice(l.listing))} for a ${l.listing.sackKg} kg sack`}</p>{l.listing.mix && <GradeShares mix={l.listing.mix} />}<p className={`left num ${stockLeft(l.listing).low ? 'low' : ''}`}>{stockLeft(l.listing).text}</p></div>
           <div className="cart-set"><Stepper lot={l.listing} kg={l.kg} setKg={setKg} /><b className="num">{rupees(l.kg * l.listing.price)}</b></div>
         </div>
       ))}
@@ -52,18 +54,18 @@ function FarmBlock({ farm, lines, setKg, way, setWay, collectAt, setCollectAt })
       )}
       <fieldset className="ways">
         <legend>Delivery</legend>
-        {dropShown && <label className="way highway"><input type="radio" name={`d-${farm.farmerId}`} checked={Boolean(drop)} onChange={() => setWay('highway')} /><Milestone size={18} /><b>Highway, you collect</b><span className="num price">{rupees(dropShown.fee)}</span>
-          <small>A bus, tempo or truck on the main road brings it. You collect at <b>{dropShown.name}</b>, {dropShown.awayKm} km from you.</small>
-          <small className="num">{rupees(dropShown.parts.fixed)} fixed + {dropShown.parts.km} km × ₹{dropShown.parts.perKm.toFixed(2)} = <b>{rupees(dropShown.fee)}</b></small>
+        {dropShown && <label className="way highway"><input type="radio" name={`d-${farm.farmerId}`} checked={Boolean(drop)} onChange={() => setWay('highway')} /><Milestone size={18} /><b>Highway, you collect</b>{!wrong && <span className="num price">{rupees(dropShown.fee)}</span>}
+          <small>A bus, tempo or truck on the main road brings it. {wrong ? 'Please choose where you collect.' : <>You collect at <b>{dropShown.name}</b>, {dropShown.awayKm} km from you.</>}</small>
+          {!wrong && <><small className="num">{rupees(dropShown.parts.fixed)} fixed + {dropShown.parts.km} km × ₹{dropShown.parts.perKm.toFixed(2)} = <b>{rupees(dropShown.fee)}</b></small>
           {dropShown.next ? <small className="next-ride">{dropShown.next.vehicleType === 'bus' ? <Bus size={14} /> : <Truck size={14} />} Next {VEHICLE_NAMES[dropShown.next.vehicleType] || 'vehicle'} reaches {dropShown.name} {day(dropShown.next.dropAt)}, {clockTime(dropShown.next.dropAt)}</small> : <small className="next-ride">We tell you the time as soon as a vehicle is found.</small>}
-          <em>Saves {rupees(farm.soloFee - dropShown.fee)}</em></label>}
-        {drop && <CollectAt key={`${drop.name}${farm.highway.problem || ''}`} name={farm.highway.problem ? collectAt : drop.name} asked={collectAt} problem={farm.highway.problem && `${farm.highway.problem} For now the price is for ${drop.name}.`} onSet={setCollectAt} />}
+          <em>Saves {rupees(farm.soloFee - dropShown.fee)}</em></>}</label>}
+        {drop && <CollectAt key={`${drop.name}${wrong || ''}`} name={wrong ? collectAt : drop.name} asked={collectAt} problem={wrong} nearest={drop} onSet={setCollectAt} />}
         {farm.pool && <label className="way"><input type="radio" name={`d-${farm.farmerId}`} checked={pooled} onChange={() => setWay('pool')} /><Users size={18} /><b>Share a truck</b><span className="num price">{rupees(farm.pool.fee)}</span><small>{farm.pool.vehicleType || 'Truck'} from {farm.pool.from}, leaves {whenText(farm.pool.departAt)}</small><em>Saves {rupees(farm.soloFee - farm.pool.fee)}</em></label>}
         <label className={`way ${farm.pool ? '' : 'highway'}`}><input type="radio" name={`d-${farm.farmerId}`} checked={!drop && !(pooled && farm.pool)} onChange={() => setWay('own')} /><Truck size={18} /><b>To your door</b><span className="num price">{rupees(farm.soloFee)}</span><small>A driver comes when the farmer has packed</small></label>
       </fieldset>
-      <details className="landed"><summary><span>With delivery <b className="num">{rupees(cost.perKg)}/kg</b></span>{cost.mandiPerKg > 0 && <span className={`badge ${tone}`}>{cost.savingPercent > 0 ? `${cost.savingPercent}% below mandi` : 'Not cheaper than mandi'}</span>}<ChevronDown size={17} className="turn" /></summary>
+      {!wrong && <details className="landed"><summary><span>With delivery <b className="num">{rupees(cost.perKg)}/kg</b></span>{cost.mandiPerKg > 0 && <span className={`badge ${tone}`}>{cost.savingPercent > 0 ? `${cost.savingPercent}% below mandi` : 'Not cheaper than mandi'}</span>}<ChevronDown size={17} className="turn" /></summary>
         <dl><div><dt>Produce</dt><dd>{rupees(cost.producePerKg)}</dd></div><div><dt>Delivery</dt><dd>{rupees(cost.deliveryPerKg)}</dd></div><div><dt>Your cost</dt><dd>{rupees(cost.perKg)}</dd></div>{cost.mandiPerKg && <div><dt>Mandi</dt><dd>{rupees(cost.mandiPerKg)}</dd></div>}</dl>
-      </details>
+      </details>}
     </section>
   );
 }
@@ -111,7 +113,9 @@ export default function Checkout({ lines, setKg, setCart, profile, payConfig, go
   const feeOf = (f) => dropOf(f)?.fee ?? (wayOf(f) === 'pool' && f.pool ? f.pool.fee : f.soloFee);
   const produce = farms.reduce((s, f) => s + f.produceValue, 0);
   const delivery = farms.reduce((s, f) => s + feeOf(f), 0);
-  const ready = quote && !pricing && farms.every((f) => f.minimum.ok);
+  const noPlace = farms.some((f) => dropOf(f) && f.highway.problem);
+  const ready = quote && !pricing && !noPlace && farms.every((f) => f.minimum.ok);
+  const unsure = pricing || noPlace;
 
   const order = () => run(async () => {
     try {
@@ -149,10 +153,10 @@ export default function Checkout({ lines, setKg, setCart, profile, payConfig, go
           </div>
           <div className="bill num" aria-live="polite">
             <div><span>Produce</span><span>{rupees(produce)}</span></div>
-            <div><span>Delivery</span><span>{rupees(delivery)}</span></div>
-            <div className="total"><span>Total</span><span>{pricing ? '…' : rupees(produce + delivery)}</span></div>
+            <div><span>Delivery</span><span>{unsure ? '…' : rupees(delivery)}</span></div>
+            <div className="total"><span>Total</span><span>{unsure ? '…' : rupees(produce + delivery)}</span></div>
           </div>
-          <div className="pay-bar"><span className="phone-only"><small>Total</small><b className="num">{pricing ? '…' : rupees(produce + delivery)}</b></span><button className="btn full pay" disabled={!ready || busy || editing} onClick={order}>{busy ? 'Placing order…' : method === 'online' ? 'Place order and pay' : 'Place order'} <ArrowRight size={17} /></button></div>
+          <div className="pay-bar"><span className="phone-only"><small>Total</small><b className="num">{unsure ? '…' : rupees(produce + delivery)}</b></span><button className="btn full pay" disabled={!ready || busy || editing} onClick={order}>{busy ? 'Placing order…' : noPlace ? 'Choose your highway place' : method === 'online' ? 'Place order and pay' : 'Place order'} <ArrowRight size={17} /></button></div>
         </aside>
       </div>
     </>

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { ArrowRight, LayoutGrid, PackageCheck, ShieldCheck, SlidersHorizontal } from 'lucide-react';
 import { cropKey } from '../../shared/cropData.js';
 import { mandiBadge } from '../../shared/mandiBadge.js';
-import { amountText, gradeName, gradeText, sackPrice } from '../../shared/orderRules.js';
+import { amountText, gradeName, gradeText, sackPrice, stockLeft } from '../../shared/orderRules.js';
 import { rupees } from '../../shared/api.js';
 import { Dialog, Empty } from '../../shared/ui/kit.jsx';
 import GradeShares from './GradeShares.jsx';
@@ -23,6 +23,7 @@ function Price({ lot, less, mandi }) {
 }
 
 function Lot({ lot, kg, setKg, less, mandi, onOpen, onReport }) {
+  const left = stockLeft(lot);
   return (
     <article className={`lot ${kg > 0 ? 'has' : ''}`}>
       <button type="button" className="lot-open" onClick={onOpen} aria-label={`See details of ${lot.name} from ${lot.farmName}`}>
@@ -35,6 +36,7 @@ function Lot({ lot, kg, setKg, less, mandi, onOpen, onReport }) {
           <span className="row between"><h3 className="cut">{lot.name}</h3><span className={`grade g${lot.grade}`}>{gradeName(lot)}</span></span>
           <span className="farm cut">{shortPlace(lot)}</span>
           {lot.mix && <GradeShares mix={lot.mix} />}
+          <span className={`left num ${left.low ? 'low' : ''}`}>{left.text}</span>
         </button>
         <div className="lot-buy"><Price lot={lot} less={less} mandi={mandi} /><Stepper lot={lot} kg={kg} setKg={setKg} /></div>
         {lot.heapPass && <button type="button" className="pass-btn" onClick={onReport}><ShieldCheck size={15} /> Heap Pass report and photos</button>}

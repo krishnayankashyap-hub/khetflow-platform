@@ -179,6 +179,8 @@ export async function placeOrders(actor, body) {
     const useHighway = q.farms.map((f) => {
       const name = byHighway[f.farmerId];
       const to = name && f.highway?.drops.find((d) => d.name === name);
+      // Sacks never go to a place that the kitchen did not choose.
+      if (name && f.highway?.problem) throw new UserError(f.highway.problem, 409, 'pool');
       if (name && !to) throw new UserError('Highway delivery is not possible for this address. Please check your cart.', 409, 'pool');
       return to ? { from: f.highway.from, to } : null;
     });
