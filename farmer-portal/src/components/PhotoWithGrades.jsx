@@ -3,11 +3,12 @@ import { GRADE_STYLE } from '../lib/gradeStyle';
 // Above this many pieces, small dots are shown so the photo stays easy to see.
 const MANY = 16;
 
-export default function PhotoWithGrades({ photo }) {
+// fit: the photo becomes as big as the box around it allows.
+export default function PhotoWithGrades({ photo, fit }) {
   const many = photo.items.length > MANY;
   return (
     <div className="relative inline-block rounded-2xl overflow-hidden border border-white/15 shrink-0">
-      <img src={photo.image} alt="Scanned produce" className="block max-h-[38vh] max-w-[calc(100vw-2rem)] w-auto h-auto" />
+      <img src={photo.image} alt="Scanned produce" className="block w-auto h-auto" style={fit ? { maxHeight: '100cqh', maxWidth: '100cqw' } : { maxHeight: '34dvh', maxWidth: 'calc(100vw - 2rem)' }} />
       {photo.items.map((item, idx) => {
         const [x1, y1, x2, y2] = item.box;
         const style = GRADE_STYLE[item.grade];

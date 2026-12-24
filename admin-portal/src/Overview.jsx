@@ -2,20 +2,21 @@ import { rupees, toMs, whenText } from '../../shared/api.js';
 import { farmerEarning, isActiveOrder, ORDER_STATUS as S, isStuck, orderCode, riderEarning } from '../../shared/orderRules.js';
 import { Empty, StatusBadge } from '../../shared/ui/kit.jsx';
 
-export default function Overview({ orders, complaints, payouts, listings, runs, riders, farmers, businesses, health, open }) {
+export default function Overview({ buses, orders, complaints, payouts, listings, runs, riders, farmers, businesses, health, open }) {
   const day = new Date(); day.setHours(0, 0, 0, 0);
   const today = orders.filter((o) => toMs(o.createdAt) >= day.getTime());
   const done = orders.filter((o) => o.status === S.COMPLETED);
   const sales = done.reduce((s, o) => s + o.totalAmount, 0);
-  const fee = done.reduce((s, o) => s + o.totalAmount - farmerEarning(o) - riderEarning({ deliveryFee: o.soloFee ?? o.deliveryFee }), 0);
+  const fee = done.reduce((s, o) => s + o.totalAmount - farmerEarning(o) - riderEarning(o), 0);
   const count = (list, fn) => list.filter(fn).length;
   const todo = [
     [count(complaints, (c) => c.status !== 'resolved' && c.priority === 'urgent'), 'urgent complaints', 'complaints', 'bad'],
     [count(complaints, (c) => c.status !== 'resolved' && c.priority !== 'urgent'), 'open complaints', 'complaints', 'warn'],
     [count(orders, (o) => o.payment?.state === 'REFUND_DUE'), 'refunds to send', 'money', 'bad'],
     [count(orders, isStuck), 'orders taking too long', 'orders', 'warn'],
-    [count(payouts, (p) => p.farmerState === 'due' || p.riderState === 'due'), 'payouts to send', 'money', 'warn'],
+    [count(payouts, (p) => [p.farmerState, p.riderState, p.firstRiderState].includes('due')), 'payouts to send', 'money', 'warn'],
     [count(riders, (r) => r.cashDue > 0) + count(farmers, (f) => f.cashDue > 0), 'people holding KhetFlow cash', 'money', 'warn'],
+    [count(buses, (b) => b.state === 'waiting'), 'buses to check', 'people', 'warn'],
     [count(businesses, (b) => !b.verified), 'businesses to verify', 'people', '']
   ].filter(([n]) => n > 0);
   return (

@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import * as firestore from 'firebase/firestore';
-import { ArrowLeft, ChevronDown, ChevronRight, Download, Phone, Star } from 'lucide-react';
+import { ArrowLeft, ArrowLeftRight, ChevronDown, ChevronRight, Download, Milestone, Phone, Star } from 'lucide-react';
+import { stopNamed, VEHICLE_NAMES } from '../../shared/highway.js';
+import { arrivals, clockTime } from '../../shared/live.js';
 import { unpackRoute } from '../../shared/geoRouting.js';
 import TripMap from '../../shared/ui/TripMap.jsx';
 import useTruck from '../../shared/ui/useTruck.js';
@@ -31,7 +33,15 @@ const STEPS = [[S.PLACED, 'Placed'], [S.CONFIRMED, 'Packing'], [S.READY, 'Packed
 const stepOf = (status) => ({ [S.PLACED]: 0, [S.CONFIRMED]: 1, [S.READY]: 2, [S.ASSIGNED]: 2, [S.PICKED_UP]: 3, [S.DELIVERED]: 4, [S.COMPLETED]: 4 })[status] ?? -1;
 
 function headline(o, truck, left) {
-  const soon = truck?.minutes != null && !truck.old ? truck.minutes : null;
+  const soon = truck?.minutes != null && !truck.old && !(o.status === S.PICKED_UP && o.relay?.state === 'planned') ? truck.minutes : null;
+  const vehicle = VEHICLE_NAMES[o.vehicleType] || 'driver';
+  if (o.highway) {
+    const to = o.highway.to;
+    if (o.status === S.READY) return 'Packed. Finding a vehicle on this road';
+    if (o.status === S.ASSIGNED) return soon === null ? `A ${vehicle} is coming for your sacks` : `The ${vehicle} reaches the farmer in ${soon} min`;
+    if (o.status === S.PICKED_UP) return soon === null ? `On the way to ${to}` : soon < 2 ? `Your sacks are at ${to} now` : `At ${to} in ${soon} min`;
+    if (o.status === S.DELIVERED) return 'Collected. Please check the goods';
+  }
   return {
     [S.AWAITING_PAYMENT]: 'Waiting for your payment',
     [S.PLACED]: left > 0 ? 'Waiting for the farmer' : 'The farmer did not answer in time',
@@ -58,6 +68,8 @@ function Detail({ order: o, profile, onBack, reorder }) {
   const truck = useTruck({ firestore, db, riderId: o.riderId, orderId: o.id, on: moving });
   useEffect(() => (showCode ? onSnapshot(doc(db, 'orders', o.id, 'codes', 'business'), (s) => setCode(s.data()?.code || ''), () => setCode('')) : undefined), [showCode, o.id]);
   useEffect(() => { if (left === 0 && toMs(o.respondBy) && toMs(o.respondBy) < Date.now()) callApi(auth, 'orders', { action: 'sweep' }).catch(() => {}); }, [left, o.respondBy]);
+  const when = arrivals(o, truck);
+  const stop = o.highway && stopNamed(o.highway.to);
   const step = (action, done, extra) => run(async () => { await callApi(auth, 'orders', { action, orderId: o.id, ...extra }); setDialog(''); }, done);
   const reason = o.events?.at(-1)?.reason;
 
@@ -72,8 +84,11 @@ function Detail({ order: o, profile, onBack, reorder }) {
         <span className="small muted num">#{orderCode(o.id)}</span>
       </div>
       {STEPS.some(([s]) => s === o.status) && <ol className="track-steps">{STEPS.slice(0, 5).map(([s, label], i) => <li key={s} className={i < stepOf(o.status) ? 'done' : i === stepOf(o.status) ? 'done now' : ''}><i />{label}</li>)}</ol>}
-      {o.riderName && isActiveOrder(o) && <div className="rider-row"><span className="face" aria-hidden="true">{o.riderName[0]}</span><div className="grow"><h3>{o.riderName}</h3><p className="small muted">Your driver</p></div>{showCode && code && <div className="code-box"><small>Delivery code</small><b className="num">{code}</b></div>}{o.riderPhone && <a className="call" href={`tel:${o.riderPhone}`} aria-label={`Call ${o.riderName}`}><Phone size={18} /></a>}</div>}
-      {showCode && code && <p className="small muted">Tell the code to the driver only when the goods are in your kitchen.</p>}
+      {when.kitchen && <div className="times">{when.farm && <div><small>Vehicle at the farmer</small><b className="num">{clockTime(when.farm.at)}</b></div>}<div className="main-time"><small>{o.highway ? `Your sacks at ${o.highway.to}` : 'At your kitchen'}</small><b className="num">{clockTime(when.kitchen.at)}</b><span className="num">{when.kitchen.minutes < 180 ? `in ${when.kitchen.minutes} min` : ''}{when.kitchen.live ? ', live' : ', planned'}</span></div></div>}
+      {o.highway && isActiveOrder(o) && <div className="collect"><Milestone size={19} /><span className="grow"><b>Collect at {o.deliveryAddress}</b><small>{o.highway.kitchenKm} km from you. The vehicle waits 10 minutes at most.</small></span>{stop && <a className="link" href={`https://www.google.com/maps/dir/?api=1&destination=${stop.coords.join(',')}`} target="_blank" rel="noopener noreferrer">Show the way</a>}</div>}
+      {o.relay && <p className="small muted relay-line"><ArrowLeftRight size={15} /> {o.relay.state === 'handed' ? `Changed vehicle at ${o.relay.stop.name}. ${o.relay.second.riderName} has your sacks.` : `Your sacks change vehicle at ${o.relay.stop.name}, from ${o.relay.first.riderName} to ${o.relay.second.riderName}.`}</p>}
+      {o.riderName && isActiveOrder(o) && <div className="rider-row"><span className="face" aria-hidden="true">{o.riderName[0]}</span><div className="grow"><h3>{o.riderName}</h3><p className="small muted">{VEHICLE_NAMES[o.vehicleType] ? `Your driver, ${VEHICLE_NAMES[o.vehicleType]}` : 'Your driver'}</p></div>{showCode && code && <div className="code-box"><small>Delivery code</small><b className="num">{code}</b></div>}{o.riderPhone && <a className="call" href={`tel:${o.riderPhone}`} aria-label={`Call ${o.riderName}`}><Phone size={18} /></a>}</div>}
+      {showCode && code && <p className="small muted">Tell the code to the driver only when {o.highway ? 'you have the sacks' : 'the goods are in your kitchen'}.</p>}
       {o.status === S.AWAITING_PAYMENT && <div className="note warn row between wrap"><span>{left ? <>Pay within <b className="num">{clock(left)}</b> to keep this stock.</> : 'The time to pay is over.'}</span>{left > 0 && <button className="btn small" disabled={busy} onClick={() => run(() => payCheckout(auth, o.checkoutId, profile), 'Payment verified.')}>Pay {rupees(o.totalAmount)}</button>}</div>}
       {o.status === S.PLACED && left > 0 && <div className="note">The farmer has <b className="num">{clock(left)}</b> to accept. If they do not, the order closes{o.payment.method === 'online' ? ' and your money is refunded' : ''}.</div>}
       {o.status === S.DELIVERED && <div className="note warn stack tight"><b>Check the goods, then confirm.</b><span>The farmer is paid only after you confirm.</span><div className="row wrap"><button className="btn small" onClick={() => setDialog('confirm')}>Goods are fine</button><button className="btn line small" onClick={() => setDialog('problem')}>Report a problem</button></div></div>}
@@ -85,13 +100,13 @@ function Detail({ order: o, profile, onBack, reorder }) {
 
       <div className="bill num">
         {o.items.map((i) => <div key={i.listingId || i.name}><span>{i.name}, {i.mix ? 'whole sacks' : gradeText(i)}: {amountText(i)} × {rupees(i.pricePerKg)}</span><span>{rupees(i.kg * i.pricePerKg)}</span></div>)}
-        <div><span>Delivery{o.pooled ? ' (Milk Run)' : ''}, {o.distanceKm} km</span><span>{rupees(o.deliveryFee)}</span></div>
+        <div><span>Delivery{o.highway ? ' (Highway)' : o.pooled ? ' (Milk Run)' : ''}, {o.distanceKm} km</span><span>{rupees(o.deliveryFee)}</span></div>
         <div className="total"><span>Total</span><span>{rupees(o.totalAmount)}</span></div>
         <div className="small muted"><span>{paymentLabel(o.payment)}</span>{o.landed && <span>{rupees(o.landed.perKg)}/kg landed</span>}</div>
       </div>
       {o.items.filter((i) => i.heapPass).map((i) => <div key={i.listingId} className="stack tight">{i.mix && <GradeShares mix={i.mix} kg={i.kg} />}<button className="btn line small" style={{ justifySelf: 'start' }} onClick={() => setPassId(i.heapPass)}>Heap Pass report: {i.name}</button></div>)}
       {passId && <HeapReport key={passId} id={passId} onClose={() => setPassId('')} />}
-      <p className="small muted">Deliver to: {o.deliveryAddress}</p>
+      <p className="small muted">{o.highway ? 'Collect at' : 'Deliver to'}: {o.deliveryAddress}</p>
       </div></details>
       <div className="row wrap">
         {o.farmerPhone && isActiveOrder(o) && <a className="btn line small" href={`tel:${o.farmerPhone}`}><Phone size={15} /> Call farm</a>}

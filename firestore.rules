@@ -10,7 +10,7 @@ service cloud.firestore {
     function shortText(d, key, max) { return !(key in d) || (d[key] is string && d[key].size() <= max); }
 
     function cleanProfile(d) {
-      return !d.keys().hasAny(['verified', 'suspended', 'cashDue', 'stats'])
+      return !d.keys().hasAny(['verified', 'suspended', 'cashDue', 'stats', 'busCheck', 'busNumber', 'busLicence', 'busGoodsKg', 'busNote'])
         && shortText(d, 'phone', 15) && shortText(d, 'location', 200) && shortText(d, 'address', 300)
         && shortText(d, 'farmerName', 80) && shortText(d, 'farmName', 80) && shortText(d, 'businessName', 100)
         && shortText(d, 'riderName', 80) && shortText(d, 'ownerName', 80) && shortText(d, 'email', 120);
@@ -40,16 +40,13 @@ service cloud.firestore {
     match /listings/{id} {
       function farmer() { return get(/databases/$(db)/documents/farmers/$(request.auth.uid)).data; }
       function priceOk(p) { return p is number && p > 0 && p <= 5000; }
-      // A Heap Pass belongs to one farmer and one crop. It is listed once: as unsorted sacks (S), or as sorted B and C.
+      // A Heap Pass belongs to one farmer and one crop, and is listed once.
       // Everything new is sold in whole sacks of 1 to 100 kg.
       function sacksOk(l) { return l.get('sackKg', 0) is int && l.sackKg >= 1 && l.sackKg <= 100 && l.quantity % l.sackKg == 0; }
-      function listed(l, part) { return exists(/databases/$(db)/documents/listings/$(l.heapPass + '-' + part)); }
       function heapPassOk(l) {
         let pass = get(/databases/$(db)/documents/heap_passes/$(l.heapPass)).data;
-        return pass.farmerId == request.auth.uid && pass.status == 'done' && pass.cropName == l.name
-          && ('mix' in l
-            ? id == l.heapPass + '-S' && l.sackKg == pass.report.kgEach && l.mix == pass.report.percent && l.quantity <= pass.report.kg.total && !listed(l, 'B') && !listed(l, 'C')
-            : id == l.heapPass + '-' + l.grade && l.quantity <= pass.report.kg[l.grade] && !listed(l, 'S'));
+        return pass.farmerId == request.auth.uid && pass.status == 'done' && pass.cropName == l.name && 'mix' in l && !('demo' in l)
+          && id == l.heapPass + '-S' && l.sackKg == pass.report.kgEach && l.mix == pass.report.percent && l.quantity <= pass.report.kg.total;
       }
       allow read: if signedIn();
       allow create: if signedIn()
@@ -64,7 +61,8 @@ service cloud.firestore {
         && shortText(request.resource.data, 'description', 600)
         && !request.resource.data.keys().hasAny(['hiddenByAdmin'])
         && sacksOk(request.resource.data)
-        && (request.resource.data.keys().hasAny(['heapPass', 'mix']) ? heapPassOk(request.resource.data) : true);
+        // Everything on sale was scanned sack by sack. The photo of single pieces counts only while the demo switch is on.
+        && (request.resource.data.keys().hasAny(['heapPass', 'mix']) ? heapPassOk(request.resource.data) : request.resource.data.get('demo', false) == true && get(/databases/$(db)/documents/settings/app).data.get('singlePhoto', false) == true);
       // Stock itself cannot be edited here: orders and restocking go through the server.
       allow update: if signedIn() && resource.data.farmerId == request.auth.uid
         && changed().hasOnly(['price', 'originalPrice', 'description', 'image', 'status', 'updatedAt', 'isFlashSale', 'flashSaleDiscount', 'flashSaleEndTime'])
@@ -78,16 +76,18 @@ service cloud.firestore {
     }
 
     match /orders/{id} {
-      function party(o) { return o.get('farmerId', '') == request.auth.uid || o.get('businessId', '') == request.auth.uid || o.get('riderId', '') == request.auth.uid; }
+      function party(o) { return o.get('farmerId', '') == request.auth.uid || o.get('businessId', '') == request.auth.uid || o.get('riderId', '') == request.auth.uid || request.auth.uid in o.get('relayRiders', []); }
       allow read: if signedIn() && (party(resource.data) || isAdmin() || (resource.data.get('dispatch', '') == 'open' && isRider()));
-      match /codes/{who} { allow read: if who in ['farmer', 'business'] && signedIn() && resource.data.uid == request.auth.uid; }
+      match /codes/{who} { allow read: if who in ['farmer', 'business', 'relay'] && signedIn() && resource.data.uid == request.auth.uid; }
       match /evidence/{kind} {
         allow read: if signedIn() && (isAdmin() || party(get(/databases/$(db)/documents/orders/$(id)).data));
       }
     }
 
     match /runs/{id} { allow read: if signedIn() && (resource.data.riderId == request.auth.uid || isAdmin()); }
-    match /payouts/{id} { allow read: if signedIn() && (resource.data.farmerId == request.auth.uid || resource.data.riderId == request.auth.uid || isAdmin()); }
+    match /payouts/{id} { allow read: if signedIn() && (resource.data.farmerId == request.auth.uid || resource.data.riderId == request.auth.uid || resource.data.get('firstRiderId', '') == request.auth.uid || isAdmin()); }
+    match /bus_papers/{uid} { allow read: if isMe(uid) || isAdmin(); }
+    match /settings/{id} { allow read: if signedIn(); }
     match /complaints/{id} { allow read: if signedIn() && (resource.data.uid == request.auth.uid || isAdmin()); }
     match /audit_log/{id} { allow read: if isAdmin(); }
     match /checkouts/{id} { allow read: if isAdmin(); }
@@ -100,10 +100,10 @@ service cloud.firestore {
       function placeOk(l) { return l.lat is number && l.lat >= -90 && l.lat <= 90 && l.lon is number && l.lon >= -180 && l.lon <= 180 && l.viewers is list && l.viewers.size() <= 40 && shortText(l, 'name', 80) && shortText(l, 'vehicle', 20); }
       allow get: if signedIn() && (request.auth.uid == uid || isAdmin() || resource == null || request.auth.uid in resource.data.viewers);
       allow list: if isAdmin();
-      allow create, update: if isMe(uid) && isRider() && request.resource.data.keys().hasOnly(['lat', 'lon', 'at', 'eta', 'name', 'vehicle', 'viewers']) && request.resource.data.at == request.time && placeOk(request.resource.data);
+      allow create, update: if isMe(uid) && isRider() && request.resource.data.keys().hasOnly(['lat', 'lon', 'at', 'eta', 'drop', 'name', 'vehicle', 'viewers']) && request.resource.data.at == request.time && placeOk(request.resource.data);
       allow delete: if isMe(uid);
     }
-    // Written only by the server. An open pass stays hidden, so nobody can see which sack is next.
+    // Written only by the server. An open pass stays hidden until its report is ready.
     match /heap_passes/{id} { allow get: if signedIn() && (resource.data.status == 'done' || isAdmin()); }
     match /heap_photos/{id} { allow get: if signedIn() && (isAdmin() || get(/databases/$(db)/documents/heap_passes/$(resource.data.passId)).data.status == 'done'); }
     match /grader/{id} { allow read: if isAdmin(); }

@@ -49,11 +49,18 @@ If the name `khetflow-admin` is taken, choose another one and change it in `.fir
 | Service | Limit | What happens at the limit |
 |---|---|---|
 | Groq voice | 100 requests a day for each of two speech models | Voice falls back to the phone's own speech recognition |
-| Groq grading | 100 photos a day | The farmer adds produce by hand |
+| Groq grading | 100 photos a day | KhetFlow's own grader goes on alone, without the second opinion |
+| Heap photos | 400 photos a day for each farmer, about 65 sacks | The farmer goes on the next day |
 | Firestore Spark | 50,000 reads and 20,000 writes a day | The apps stop until the next day |
 | Live trucks | About 13 drivers sharing their place all day use up the free Firestore writes | See the line above |
 | Road services | Two free public services, without a promise that they are up | The app says that the road could not be loaded, and tries again |
 | Vercel Hobby | For personal, non-commercial use | A real business needs the Pro plan |
+
+## Buses
+The Assam gazette of 9 August 2024 lets passenger buses carry goods with a licence from the State Transport Authority (₹1,00,000 a year), with nothing on the roof, goods up to 10% of the registered laden weight, and an E-way bill or a similar paper. Please check with the authority whether this has changed before the first real bus. An admin approves each bus in **People → Buses to check**.
+
+## Demo switch
+Admin portal → **System** → *Photo of single pieces*. Leave it off for real selling.
 
 ## Testing on your computer
 ```bash

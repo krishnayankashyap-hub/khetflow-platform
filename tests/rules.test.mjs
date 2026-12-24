@@ -41,33 +41,53 @@ test('heap pass: hidden while open, and a listing cannot claim more than was che
   await assertFails(getDoc(doc(as(null), 'heap_passes/h1')));
   await assertFails(updateDoc(doc(as('f1'), 'heap_passes/h1'), { report: { kg: { B: 100 } } }));
   await assertFails(setDoc(doc(as('f1'), 'heap_passes/mine'), { farmerId: 'f1', status: 'done' }));
-  const put = (id, over) => setDoc(doc(as('f1'), `listings/${id}`), newListing({ heapPass: 'h1', ...over }));
-  await assertFails(put('h1-B', { quantity: 81, initialQuantity: 81 }));
-  await assertFails(put('h1-B', { name: 'Potato' }));
-  await assertFails(put('other', {}));
-  await assertFails(put('h2-B', { heapPass: 'h2' }));
-  await assertFails(put('h3-B', { heapPass: 'h3' }));
-  await assertSucceeds(put('h1-B', { quantity: 80, initialQuantity: 80 }));
-  // The same heap cannot be listed a second time.
-  await assertFails(put('h1-B', { quantity: 60, initialQuantity: 60 }));
-  await assertFails(put('h1-B', { quantity: 80, initialQuantity: 80, createdAt: 2 }));
-  await assertFails(updateDoc(doc(as('f1'), 'listings/l1'), { heapPass: 'h1' }));
-  // Whole sacks: the shares must be the checked ones, and a heap is sold as sacks or sorted, never both.
+  // Only a scanned heap can be sold: whole sacks, with the shares that were checked, once.
   const mix = { B: 80, C: 15, R: 5 };
-  const sacks = (id, pass, over) => put(id, { heapPass: pass, sackKg: 50, mix, quantity: 100, initialQuantity: 100, ...over });
-  await assertFails(sacks('h1-S', 'h1', {}));
-  await assertFails(sacks('h4-S', 'h4', { mix: { B: 100, C: 0, R: 0 } }));
-  await assertFails(sacks('h4-S', 'h4', { sackKg: 10 }));
-  await assertFails(sacks('h4-S', 'h4', { quantity: 150, initialQuantity: 150 }));
+  const sacks = (id, pass, over) => setDoc(doc(as('f1'), `listings/${id}`), newListing({ heapPass: pass, sackKg: 50, mix, quantity: 100, initialQuantity: 100, ...over }));
+  await assertFails(sacks('h1-S', 'h1', { mix: { B: 100, C: 0, R: 0 } }));
+  await assertFails(sacks('h1-S', 'h1', { sackKg: 10 }));
+  await assertFails(sacks('h1-S', 'h1', { quantity: 150, initialQuantity: 150 }));
+  await assertFails(sacks('h1-S', 'h1', { name: 'Potato' }));
+  await assertFails(sacks('other', 'h1', {}));
+  await assertFails(sacks('h1-B', 'h1', {}));
+  await assertFails(sacks('h2-S', 'h2', {}));
+  await assertFails(sacks('h3-S', 'h3', {}));
+  await assertSucceeds(sacks('h1-S', 'h1', {}));
+  await assertFails(sacks('h1-S', 'h1', { createdAt: 2 }));
+  await assertFails(updateDoc(doc(as('f1'), 'listings/h1-S'), { mix: { B: 100, C: 0, R: 0 } }));
+  await assertFails(updateDoc(doc(as('f1'), 'listings/l1'), { heapPass: 'h4' }));
   await assertFails(setDoc(doc(as('f1'), 'listings/fake'), newListing({ mix })));
-  // Everything new is sold in whole sacks.
-  const { sackKg: _, ...loose } = newListing();
+});
+test('only scans can be sold: no listing by hand, and single photos only while the demo switch is on', async () => {
+  const add = (id, over) => setDoc(doc(as('f1'), `listings/${id}`), newListing(over));
+  const demo = (on) => env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), 'settings/app'), { singlePhoto: on }));
+  await assertFails(add('by-hand', {}));
+  await assertFails(add('demo-1', { demo: true }));
+  await assertFails(setDoc(doc(as('f1'), 'settings/app'), { singlePhoto: true }));
+  await demo(true);
+  await assertFails(add('by-hand', {}));
+  await assertSucceeds(add('demo-1', { demo: true }));
+  for (const over of [{ sackKg: 0 }, { sackKg: 120 }, { sackKg: 12.5 }, { sackKg: 20 }]) await assertFails(add('bad', { demo: true, ...over }));
+  const { sackKg: _, ...loose } = newListing({ demo: true });
   await assertFails(setDoc(doc(as('f1'), 'listings/loose'), loose));
-  for (const over of [{ sackKg: 0 }, { sackKg: 120 }, { sackKg: 12.5 }, { sackKg: 20 }]) await assertFails(setDoc(doc(as('f1'), 'listings/bad'), newListing(over)));
-  await assertSucceeds(setDoc(doc(as('f1'), 'listings/good'), newListing({ sackKg: 25 })));
-  await assertSucceeds(sacks('h4-S', 'h4', {}));
-  await assertFails(put('h4-B', { heapPass: 'h4' }));
-  await assertFails(updateDoc(doc(as('f1'), 'listings/h4-S'), { mix: { B: 100, C: 0, R: 0 } }));
+  await demo(false);
+  await assertFails(add('demo-2', { demo: true }));
+});
+test('buses and shared trips: papers are private, a driver cannot approve a bus, both drivers see the order', async () => {
+  await env.withSecurityRulesDisabled((c) => Promise.all([
+    setDoc(doc(c.firestore(), 'bus_papers/r1'), { uid: 'r1', licence: 'STA-1' }), setDoc(doc(c.firestore(), 'orders/shared'), { farmerId: 'f1', businessId: 'b1', riderId: 'r1', relayRiders: ['r1', 'r2'], dispatch: 'closed', status: 'assigned' }),
+    setDoc(doc(c.firestore(), 'orders/shared/codes/relay'), { code: '1111', uid: 'r1' })
+  ]));
+  await assertSucceeds(getDoc(doc(as('r1'), 'bus_papers/r1')));
+  await assertSucceeds(getDoc(doc(as('a1'), 'bus_papers/r1')));
+  await assertFails(getDoc(doc(as('r2'), 'bus_papers/r1')));
+  for (const change of [{ busCheck: 'ok' }, { busGoodsKg: 5000 }, { busNumber: 'X' }]) await assertFails(updateDoc(doc(as('r1'), 'riders/r1'), change));
+  await assertFails(setDoc(doc(as('r3'), 'riders/r3'), { riderName: 'New', busCheck: 'ok' }));
+  await assertSucceeds(getDoc(doc(as('r2'), 'orders/shared')));
+  await assertSucceeds(getDocs(query(collection(as('r2'), 'orders'), where('relayRiders', 'array-contains', 'r2'))));
+  // The second driver has to hear the code from the first one.
+  await assertSucceeds(getDoc(doc(as('r1'), 'orders/shared/codes/relay')));
+  await assertFails(getDoc(doc(as('r2'), 'orders/shared/codes/relay')));
 });
 test('live truck: only its driver writes it, only the people waiting and admins see it', async () => {
   const { serverTimestamp } = await import('firebase/firestore');
@@ -108,10 +128,16 @@ test('codes are visible only to their owner, never to the rider', async () => {
   for (const [uid, who] of [['r1', 'farmer'], ['r1', 'business'], ['f1', 'business'], ['b1', 'contacts'], ['r1', 'contacts']]) await assertFails(getDoc(doc(as(uid), `orders/o1/codes/${who}`)));
 });
 test('listings: only honest changes by the owner', async () => {
-  await assertSucceeds(setDoc(doc(as('f1'), 'listings/n1'), newListing()));
-  for (const bad of [{ farmerId: 'x' }, { price: 0 }, { price: '20' }, { quantity: -1 }, { grade: 'R' }, { status: 'sold_out' }, { initialQuantity: 999 }]) await assertFails(setDoc(doc(as('f1'), 'listings/bad'), newListing(bad)));
-  await assertFails(setDoc(doc(as('f2'), 'listings/bad'), newListing({ farmerId: 'f2' })));
-  await assertFails(setDoc(doc(as('b1'), 'listings/bad'), newListing({ farmerId: 'b1' })));
+  // Without a scan nothing can be put on sale. The photo of single pieces works only while an admin has the demo on.
+  await assertFails(setDoc(doc(as('f1'), 'listings/n1'), newListing()));
+  await assertFails(setDoc(doc(as('f1'), 'listings/n1'), newListing({ demo: true })));
+  await assertFails(setDoc(doc(as('f1'), 'settings/app'), { singlePhoto: true }));
+  await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), 'settings/app'), { singlePhoto: true }));
+  await assertFails(setDoc(doc(as('f1'), 'listings/n1'), newListing()));
+  await assertSucceeds(setDoc(doc(as('f1'), 'listings/n1'), newListing({ demo: true })));
+  for (const bad of [{ farmerId: 'x' }, { price: 0 }, { price: '20' }, { quantity: -1 }, { grade: 'R' }, { status: 'sold_out' }, { initialQuantity: 999 }]) await assertFails(setDoc(doc(as('f1'), 'listings/bad'), newListing({ demo: true, ...bad })));
+  await assertFails(setDoc(doc(as('f2'), 'listings/bad'), newListing({ demo: true, farmerId: 'f2' })));
+  await assertFails(setDoc(doc(as('b1'), 'listings/bad'), newListing({ demo: true, farmerId: 'b1' })));
   await assertSucceeds(updateDoc(doc(as('f1'), 'listings/l1'), { price: 22 }));
   await assertFails(updateDoc(doc(as('f1'), 'listings/l1'), { quantity: 500 }));
   await assertFails(updateDoc(doc(as('b1'), 'listings/l1'), { price: 1 }));

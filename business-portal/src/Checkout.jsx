@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, Banknote, ChevronDown, CreditCard, MapPin, Trash2, Truck, Users } from 'lucide-react';
+import { ArrowRight, Banknote, Bus, ChevronDown, CreditCard, MapPin, Milestone, Trash2, Truck, Users } from 'lucide-react';
+import { VEHICLE_NAMES } from '../../shared/highway.js';
+import { clockTime } from '../../shared/live.js';
 import { callApi, newRequestId, rupees, whenText } from '../../shared/api.js';
 import { sackPrice, toSacks } from '../../shared/orderRules.js';
 import { Empty, Field, toast, useAction } from '../../shared/ui/kit.jsx';
@@ -8,8 +10,14 @@ import Stepper from './Stepper.jsx';
 import { auth } from './firebase/config';
 import { payCheckout } from './razorpay.js';
 
-function FarmBlock({ farm, lines, setKg, pooled, setPooled }) {
-  const cost = pooled && farm.pool ? farm.pool.landed : farm.landed;
+const day = (ms) => (new Date(ms).toDateString() === new Date().toDateString() ? 'today' : new Date(ms).toLocaleDateString('en-IN', { weekday: 'short' }));
+
+// way: 'own', 'pool' or the name of a highway stop.
+function FarmBlock({ farm, lines, setKg, way, setWay }) {
+  const drop = farm.highway?.drops.find((d) => d.name === way);
+  const pooled = way === 'pool';
+  const cost = drop ? drop.landed : pooled && farm.pool ? farm.pool.landed : farm.landed;
+  const dropShown = drop || farm.highway?.drops[0];
   const biggest = [...lines].sort((a, b) => (b.listing.quantity - b.kg) - (a.listing.quantity - a.kg))[0];
   const others = lines.filter((l) => l.id !== biggest?.id).reduce((s, l) => s + l.kg, 0);
   // Sacks are never opened, so the suggestion goes up to whole sacks.
@@ -32,8 +40,13 @@ function FarmBlock({ farm, lines, setKg, pooled, setPooled }) {
       )}
       <fieldset className="ways">
         <legend>Delivery</legend>
-        {farm.pool && <label className="way"><input type="radio" name={`d-${farm.farmerId}`} checked={pooled} onChange={() => setPooled(true)} /><Users size={18} /><b>Share a truck</b><span className="num price">{rupees(farm.pool.fee)}</span><small>{farm.pool.vehicleType || 'Truck'} from {farm.pool.from}, leaves {whenText(farm.pool.departAt)}</small><em>Saves {rupees(farm.soloFee - farm.pool.fee)}</em></label>}
-        <label className="way"><input type="radio" name={`d-${farm.farmerId}`} checked={!pooled || !farm.pool} onChange={() => setPooled(false)} /><Truck size={18} /><b>Own delivery</b><span className="num price">{rupees(farm.soloFee)}</span><small>A driver comes when the farmer has packed</small></label>
+        {dropShown && <label className="way highway"><input type="radio" name={`d-${farm.farmerId}`} checked={Boolean(drop)} onChange={() => setWay(dropShown.name)} /><Milestone size={18} /><b>Highway, you collect</b><span className="num price">{rupees(dropShown.fee)}</span>
+          <small>A bus, tempo or truck on the main road brings it. You collect at <b>{dropShown.name}</b>, {dropShown.awayKm} km from you.</small>
+          {dropShown.next ? <small className="next-ride">{dropShown.next.vehicleType === 'bus' ? <Bus size={14} /> : <Truck size={14} />} Next {VEHICLE_NAMES[dropShown.next.vehicleType] || 'vehicle'} reaches {dropShown.name} {day(dropShown.next.dropAt)}, {clockTime(dropShown.next.dropAt)}</small> : <small className="next-ride">We tell you the time as soon as a vehicle is found.</small>}
+          <em>Saves {rupees(farm.soloFee - dropShown.fee)}</em></label>}
+        {drop && farm.highway.drops.length > 1 && <div className="switch stops" role="group" aria-label="Where do you collect?">{farm.highway.drops.map((d) => <button key={d.name} type="button" aria-pressed={d.name === way} onClick={() => setWay(d.name)}>{d.name}, {d.awayKm} km</button>)}</div>}
+        {farm.pool && <label className="way"><input type="radio" name={`d-${farm.farmerId}`} checked={pooled} onChange={() => setWay('pool')} /><Users size={18} /><b>Share a truck</b><span className="num price">{rupees(farm.pool.fee)}</span><small>{farm.pool.vehicleType || 'Truck'} from {farm.pool.from}, leaves {whenText(farm.pool.departAt)}</small><em>Saves {rupees(farm.soloFee - farm.pool.fee)}</em></label>}
+        <label className={`way ${farm.pool ? '' : 'highway'}`}><input type="radio" name={`d-${farm.farmerId}`} checked={!drop && !(pooled && farm.pool)} onChange={() => setWay('own')} /><Truck size={18} /><b>Own delivery</b><span className="num price">{rupees(farm.soloFee)}</span><small>A driver comes when the farmer has packed</small></label>
       </fieldset>
       <details className="landed"><summary><span>With delivery <b className="num">{rupees(cost.perKg)}/kg</b></span>{cost.mandiPerKg > 0 && <span className={`badge ${tone}`}>{cost.savingPercent > 0 ? `${cost.savingPercent}% below mandi` : 'Not cheaper than mandi'}</span>}<ChevronDown size={17} className="turn" /></summary>
         <dl><div><dt>Produce</dt><dd>{rupees(cost.producePerKg)}</dd></div><div><dt>Delivery</dt><dd>{rupees(cost.deliveryPerKg)}</dd></div><div><dt>Your cost</dt><dd>{rupees(cost.perKg)}</dd></div>{cost.mandiPerKg && <div><dt>Mandi</dt><dd>{rupees(cost.mandiPerKg)}</dd></div>}</dl>
@@ -50,7 +63,7 @@ export default function Checkout({ lines, setKg, setCart, profile, payConfig, go
   const [problem, setProblem] = useState(null);
   const [pricing, setPricing] = useState(false);
   const [editing, setEditing] = useState(!profile.address || !profile.phone);
-  const [pooled, setPooled] = useState({});
+  const [ways, setWays] = useState({});
   const [busy, run] = useAction();
   const request = useRef(newRequestId());
   const items = useMemo(() => lines.map((l) => ({ listingId: l.id, kg: l.kg })), [lines]);
@@ -78,14 +91,15 @@ export default function Checkout({ lines, setKg, setCart, profile, payConfig, go
   if (!lines.length) return <><div className="page-head"><h1>Cart</h1></div><div className="card"><Empty title="Your cart is empty"><p>Add produce from the market to see its full cost with delivery.</p><button className="btn" onClick={() => go('market')}>Go to market</button></Empty></div></>;
 
   const farms = quote?.farms || [];
-  const feeOf = (f) => (pooled[f.farmerId] && f.pool ? f.pool.fee : f.soloFee);
+  const dropOf = (f) => f.highway?.drops.find((d) => d.name === ways[f.farmerId]);
+  const feeOf = (f) => dropOf(f)?.fee ?? (ways[f.farmerId] === 'pool' && f.pool ? f.pool.fee : f.soloFee);
   const produce = farms.reduce((s, f) => s + f.produceValue, 0);
   const delivery = farms.reduce((s, f) => s + feeOf(f), 0);
   const ready = quote && !pricing && farms.every((f) => f.minimum.ok);
 
   const order = () => run(async () => {
     try {
-      const made = await callApi(auth, 'orders', { action: 'place', items, address, phone, paymentMethod: method, requestId: request.current, pooledFarmers: farms.filter((f) => pooled[f.farmerId] && f.pool).map((f) => f.farmerId) });
+      const made = await callApi(auth, 'orders', { action: 'place', items, address, phone, paymentMethod: method, requestId: request.current, pooledFarmers: farms.filter((f) => ways[f.farmerId] === 'pool' && f.pool).map((f) => f.farmerId), highway: Object.fromEntries(farms.filter(dropOf).map((f) => [f.farmerId, dropOf(f).name])) });
       request.current = newRequestId();
       setCart({});
       showOrder(made.orderIds[0]);
@@ -105,7 +119,7 @@ export default function Checkout({ lines, setKg, setCart, profile, payConfig, go
           {problem && <div className="note bad">{problem.message}</div>}
           {!quote && !problem && <div className="card pad row"><div className="spin" /> Working out the road and the delivery…</div>}
           {problem && <section className="card pad stack">{lines.map((l) => <div key={l.id} className="row between wrap"><h3 className="grow">{l.listing.name}</h3><Stepper lot={l.listing} kg={l.kg} setKg={setKg} /></div>)}</section>}
-          {farms.map((f) => <FarmBlock key={f.farmerId} farm={f} lines={lines.filter((l) => l.listing.farmerId === f.farmerId)} setKg={setKg} pooled={Boolean(pooled[f.farmerId])} setPooled={(v) => setPooled({ ...pooled, [f.farmerId]: v })} />)}
+          {farms.map((f) => <FarmBlock key={f.farmerId} farm={f} lines={lines.filter((l) => l.listing.farmerId === f.farmerId)} setKg={setKg} way={ways[f.farmerId] || 'own'} setWay={(v) => setWays({ ...ways, [f.farmerId]: v })} />)}
         </div>
         <aside className="card summary">
           {editing ? <div className="stack">

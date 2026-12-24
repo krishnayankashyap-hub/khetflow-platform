@@ -44,6 +44,7 @@ async function deletePerson(role, uid) {
     own.forEach((list) => list.forEach((d) => writer.delete(d.ref)));
     await writer.close();
   }
+  if (role === 'rider') await db().collection('bus_papers').doc(uid).delete();
   await ref.delete();
   // One login can be used in more than one app, so it is kept while another profile needs it.
   const others = await db().getAll(...PEOPLE.map((r) => db().collection(PROFILE_COLLECTION[r]).doc(uid)));

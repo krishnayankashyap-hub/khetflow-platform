@@ -3,11 +3,13 @@ import crypto from 'node:crypto';
 import process from 'node:process';
 import { calculateDeliveryFee, calculatePooledFee, geocodeStrict } from '../../shared/geoRouting.js';
 import { calculateKhetScore } from '../../shared/khetScore.js';
+import { highwayFee, stopsFor, stopText, timeAt } from '../../shared/highway.js';
 import { findRoad } from './roads.js';
+import { checkVehicle, runsOnTheRoad, withoutOrder } from './trips.js';
 import { fitsRun, packRoute, unpackRoute } from '../../shared/milkRun.js';
 import {
   checkMinimumOrder, checkTransition, farmerEarning, FARMER_RESPONSE_MINUTES, isWholeSacks, landedCost, LISTING_STATUS, nextPaymentState,
-  normalizeOrder, ORDER_STATUS, PAYMENT_STATE, PAYMENT_WINDOW_MINUTES, PLATFORM_FEE_RATE, SCHEMA_VERSION, suggestBiggerOrder
+  normalizeOrder, ORDER_STATUS, payFor, PAYMENT_STATE, PAYMENT_WINDOW_MINUTES, PLATFORM_FEE_RATE, riderEarning as riderFee, SCHEMA_VERSION, suggestBiggerOrder
 } from '../../shared/orderRules.js';
 import { getMandi, mandiPerKg } from './mandi.js';
 import { db, event, FieldValue, text, Timestamp, UserError } from './server.js';
@@ -20,7 +22,7 @@ export const paymentsTestMode = () => String(process.env.RAZORPAY_KEY_ID || '').
 const orders = () => db().collection('orders');
 const inMinutes = (m) => Timestamp.fromMillis(Date.now() + m * 60_000);
 const code4 = () => String(crypto.randomInt(1000, 10000));
-const riderFee = (order) => Math.floor((order.soloFee ?? order.deliveryFee) * (1 - PLATFORM_FEE_RATE));
+const driverShare = (fee) => Math.floor(fee * (1 - PLATFORM_FEE_RATE));
 
 const MAP_HEADERS = { 'User-Agent': 'KhetFlow/1.0 (+https://khetflow.com)' };
 
@@ -57,6 +59,21 @@ function checkStock(snap, kg) {
   return l;
 }
 
+// The cheapest way: the farmer brings the sacks to a stop on the highway, the kitchen collects them at another one.
+async function highwayOption({ farmCoords, destCoords, kg, produceValue, mandiAvg, soloFee, runs }) {
+  const stops = stopsFor(farmCoords, destCoords);
+  if (!stops) return null;
+  const drops = await Promise.all(stops.drops.map(async (to) => {
+    const way = await findRoad([stops.from.coords, to.coords]);
+    const fee = highwayFee(way.distanceKm, kg);
+    const next = runs.map((r) => ({ r, fit: fitsRun(r, { highway: true, farmCoords: stops.from.coords, destCoords: to.coords, kg }) })).filter((x) => x.fit)
+      .map(({ r, fit }) => ({ vehicleType: r.vehicleType || '', at: timeAt(r, fit.pickAt), dropAt: timeAt(r, fit.dropAt) })).filter((x) => x.at > Date.now()).sort((a, b) => a.at - b.at)[0] || null;
+    return { name: to.name, coords: to.coords, awayKm: to.awayKm, km: way.distanceKm, minutes: way.durationMin, routeText: way.source === 'osrm' ? packRoute(way.geometry) : '', fee, next, landed: landedCost({ kg, produceValue, deliveryFee: fee, mandiPerKg: mandiAvg }) };
+  }));
+  const cheaper = drops.filter((d) => d.fee < soloFee);
+  return cheaper.length ? { from: { name: stops.from.name, coords: stops.from.coords, awayKm: stops.from.awayKm }, drops: cheaper } : null;
+}
+
 // Works out price, distance, delivery fee and Milk Run options for each farm in the cart.
 export async function quote({ items, address }) {
   const lines = readLines(items);
@@ -70,12 +87,12 @@ export async function quote({ items, address }) {
     farm.items.push({ listingId: snap.id, name: l.name, grade: l.grade === 'C' ? 'C' : 'B', ...(l.heapPass ? { heapPass: l.heapPass } : {}), ...(l.sackKg ? { sackKg: Number(l.sackKg) } : {}), ...(l.mix ? { mix: l.mix } : {}), pricePerKg: Number(l.price), kg: lines[i].kg });
     farm.stockKg += Number(l.quantity);
   });
-  const [destCoords, mandi, runSnap] = await Promise.all([
+  const [destCoords, mandi, onTheRoad] = await Promise.all([
     locate(place, 'the delivery address'),
     getMandi(place),
-    db().collection('runs').where('status', '==', 'open').limit(50).get()
+    runsOnTheRoad()
   ]);
-  const runs = runSnap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((r) => r.acceptsPooled && r.departAt?.toMillis() > Date.now() + 30 * 60_000);
+  const runs = onTheRoad.filter((r) => r.status === 'open' && r.acceptsPooled && r.departAt?.toMillis() > Date.now() + 30 * 60_000);
 
   const result = await Promise.all(Object.values(farms).map(async (farm) => {
     const farmCoords = await locate(farm.farmAddress, `${farm.farmName}'s address`);
@@ -86,16 +103,18 @@ export async function quote({ items, address }) {
     const mandiKnown = farm.items.map((i) => ({ kg: i.kg, rate: mandiPerKg(mandi, i.name) }));
     const mandiAvg = mandiKnown.every((m) => m.rate) ? mandiKnown.reduce((s, m) => s + m.kg * m.rate, 0) / kg : null;
     const options = runs.map((r) => {
-      const fit = fitsRun({ route: unpackRoute(r.routeText), freeKg: r.freeKg, maxDetourKm: r.maxDetourKm, loads: r.loads || [] }, { farmCoords, destCoords, kg });
-      return fit && { runId: r.id, departAt: r.departAt.toMillis(), vehicleType: r.vehicleType || '', from: r.fromName, to: r.toName, fee: calculatePooledFee(route.distanceKm, fit.detourKm, kg), ...fit };
+      const fit = fitsRun(r, { farmCoords, destCoords, kg });
+      return fit && { runId: r.id, departAt: r.departAt.toMillis(), vehicleType: r.vehicleType || '', from: r.fromName, to: r.toName, fee: calculatePooledFee(route.distanceKm, fit.detourKm, kg), ...fit, times: { pickup: timeAt(r, fit.pickAt), drop: timeAt(r, fit.dropAt) } };
     }).filter((o) => o && o.fee < soloFee).sort((a, b) => a.fee - b.fee);
     const pool = options[0] || null;
+    const highway = await highwayOption({ farmCoords, destCoords, kg, produceValue, mandiAvg, soloFee, runs: onTheRoad });
     return {
       ...farm, kg, produceValue, farmCoords, destCoords, distanceKm: route.distanceKm, durationMin: route.durationMin, distanceIsEstimate: route.source !== 'osrm', routeText: route.source === 'osrm' ? packRoute(route.geometry) : '',
       soloFee,
       minimum: checkMinimumOrder({ kg, value: produceValue, farmStockKg: farm.stockKg }),
       landed: landedCost({ kg, produceValue, deliveryFee: soloFee, mandiPerKg: mandiAvg }),
       bigger: suggestBiggerOrder({ kg, pricePerKg: produceValue / kg, mandiPerKg: mandiAvg, stockKg: farm.stockKg, feeFor: (n) => calculateDeliveryFee(route.distanceKm, n) }),
+      highway,
       pool: pool && { ...pool, landed: landedCost({ kg, produceValue, deliveryFee: pool.fee, mandiPerKg: mandiAvg }) }
     };
   }));
@@ -111,6 +130,7 @@ export async function placeOrders(actor, body) {
   const requestId = text(body.requestId, 60);
   if (!/^[\w-]{8,60}$/.test(requestId)) throw new UserError('Please refresh and try again.');
   const pooled = new Set(Array.isArray(body.pooledFarmers) ? body.pooledFarmers.map(String) : []);
+  const byHighway = body.highway && typeof body.highway === 'object' ? body.highway : {};
 
   const onceRef = db().collection('order_requests').doc(`${actor.uid}_${requestId}`);
   const earlier = await onceRef.get();
@@ -126,7 +146,13 @@ export async function placeOrders(actor, body) {
     const all = q.farms.flatMap((f) => f.items);
     const refs = all.map((i) => db().collection('listings').doc(i.listingId));
     const snaps = await tx.getAll(...refs);
-    const usePool = q.farms.map((f) => (pooled.has(f.farmerId) && f.pool ? f.pool : null));
+    const useHighway = q.farms.map((f) => {
+      const name = byHighway[f.farmerId];
+      const to = name && f.highway?.drops.find((d) => d.name === name);
+      if (name && !to) throw new UserError('Highway delivery is not possible for this address. Please check your cart.', 409, 'pool');
+      return to ? { from: f.highway.from, to } : null;
+    });
+    const usePool = q.farms.map((f, i) => (!useHighway[i] && pooled.has(f.farmerId) && f.pool ? f.pool : null));
     const runIds = [...new Set(usePool.filter(Boolean).map((p) => p.runId))];
     const runSnaps = runIds.length ? await tx.getAll(...runIds.map((id) => db().collection('runs').doc(id))) : [];
     const runState = Object.fromEntries(runSnaps.map((s) => [s.id, { ref: s.ref, ...s.data(), loads: [...(s.data()?.loads || [])], orderIds: [...(s.data()?.orderIds || [])] }]));
@@ -142,27 +168,34 @@ export async function placeOrders(actor, body) {
     q.farms.forEach((farm, fi) => {
       const ref = orders().doc();
       const pool = usePool[fi];
+      const way = useHighway[fi];
       let run = null;
       if (pool) {
         run = runState[pool.runId];
         const load = { orderId: ref.id, farmCoords: farm.farmCoords, destCoords: farm.destCoords, kg: farm.kg };
-        const fit = run?.status === 'open' && fitsRun({ route: unpackRoute(run.routeText), freeKg: run.freeKg, maxDetourKm: run.maxDetourKm, loads: run.loads }, load);
+        const fit = run?.status === 'open' && fitsRun({ ...run, route: unpackRoute(run.routeText) }, load);
         if (!fit) throw new UserError('The Milk Run space was just taken. Please check the new delivery price.', 409, 'pool');
-        const stop = { farmName: farm.farmName, farmAddress: farm.farmAddress, businessName: actor.name, deliveryAddress: q.address, crop: farm.items.map((i) => i.name).join(', '), pay: Math.floor(farm.soloFee * (1 - PLATFORM_FEE_RATE)) };
+        const stop = { farmName: farm.farmName, farmAddress: farm.farmAddress, businessName: actor.name, deliveryAddress: q.address, crop: farm.items.map((i) => i.name).join(', '), pay: driverShare(pool.fee) };
         run.loads.push({ ...load, ...stop, pickAt: fit.pickAt, dropAt: fit.dropAt, detourKm: fit.detourKm });
         run.orderIds.push(ref.id);
       }
-      const deliveryFee = pool ? pool.fee : farm.soloFee;
+      const deliveryFee = way ? way.to.fee : pool ? pool.fee : farm.soloFee;
+      // On the highway the two stops are the places of this order. The real addresses are kept beside them.
+      const places = way ? {
+        farmCoords: way.from.coords, destCoords: way.to.coords, farmAddress: stopText(way.from), deliveryAddress: stopText(way.to), distanceKm: way.to.km, estimatedMinutes: way.to.minutes, routeText: way.to.routeText,
+        highway: { from: way.from.name, to: way.to.name, farmKm: way.from.awayKm, kitchenKm: way.to.awayKm }, farmPlace: farm.farmAddress, kitchenPlace: q.address
+      } : { farmCoords: farm.farmCoords, destCoords: farm.destCoords, farmAddress: farm.farmAddress, deliveryAddress: q.address, distanceKm: farm.distanceKm, estimatedMinutes: farm.durationMin, routeText: farm.routeText };
       const online = method === 'online';
       tx.set(ref, {
         schema: SCHEMA_VERSION,
         status: online ? S.AWAITING_PAYMENT : S.PLACED,
         dispatch: 'closed',
-        businessId: actor.uid, businessName: actor.name, deliveryAddress: q.address,
-        farmerId: farm.farmerId, farmerName: farm.farmerName, farmName: farm.farmName, farmAddress: farm.farmAddress,
+        businessId: actor.uid, businessName: actor.name,
+        farmerId: farm.farmerId, farmerName: farm.farmerName, farmName: farm.farmName,
         riderId: '', riderName: '',
-        farmCoords: farm.farmCoords, destCoords: farm.destCoords, distanceKm: farm.distanceKm, estimatedMinutes: farm.durationMin, routeText: farm.routeText,
-        items: farm.items, totalKg: farm.kg, produceValue: farm.produceValue, deliveryFee, soloFee: farm.soloFee,
+        ...places,
+        items: farm.items, totalKg: farm.kg, produceValue: farm.produceValue, deliveryFee, soloFee: farm.soloFee, riderPay: driverShare(deliveryFee),
+        ...(pool ? { times: { pickup: Timestamp.fromMillis(pool.times.pickup), drop: Timestamp.fromMillis(pool.times.drop) } } : {}),
         totalAmount: Math.round((farm.produceValue + deliveryFee) * 100) / 100,
         landed: landedCost({ kg: farm.kg, produceValue: farm.produceValue, deliveryFee, mandiPerKg: farm.landed.mandiPerKg }),
         payment: { method, state: online ? PAYMENT_STATE.UNPAID : PAYMENT_STATE.POD_PENDING, testMode: online && paymentsTestMode() },
@@ -191,9 +224,7 @@ export async function placeOrders(actor, body) {
   });
 }
 
-function dropFromRun(run, orderId) {
-  return { loads: (run.loads || []).filter((l) => l.orderId !== orderId), orderIds: (run.orderIds || []).filter((id) => id !== orderId), updatedAt: Timestamp.now() };
-}
+const dropFromRun = (run, orderId) => ({ ...withoutOrder(run, orderId), updatedAt: Timestamp.now() });
 
 const PICKUP_CHECKS = ['freshness', 'packaging', 'quantity', 'noticeable_damage', 'temperature_check', 'color_check', 'no_pests', 'labeling_correct'];
 
@@ -216,7 +247,10 @@ export async function stepOrder(actor, orderId, action, data = {}) {
     const order = normalizeOrder(snap.data());
     const mine = { farmer: order.farmerId, business: order.businessId, rider: order.riderId }[actor.role];
     const openJob = action === 'rider_accept' && order.status === S.READY;
-    if (!['admin', 'system'].includes(actor.role) && !openJob && mine !== actor.uid) {
+    const relay = order.relay || null;
+    const takesOver = action === 'handover' && relay?.state === 'planned' && relay.second.riderId === actor.uid;
+    if (action === 'handover' && !takesOver) throw new UserError('These sacks are not waiting for you.', 403);
+    if (!['admin', 'system'].includes(actor.role) && !openJob && !takesOver && mine !== actor.uid) {
       if (action === 'rider_accept') throw new UserError('Another rider already took this job.', 409, 'taken');
       throw new UserError('This order belongs to someone else.', 403);
     }
@@ -232,6 +266,9 @@ export async function stepOrder(actor, orderId, action, data = {}) {
     const listingSnaps = listingRefs.length ? await tx.getAll(...listingRefs) : [];
     const runRef = order.runId ? db().collection('runs').doc(order.runId) : null;
     const run = runRef ? (await tx.get(runRef)).data() : null;
+    // The other vehicle of a shared trip has to know when the plan changes.
+    const secondRef = relay?.state === 'planned' && (check.restock || ['rider_release', 'handover', 'carry_on'].includes(action)) ? db().collection('runs').doc(relay.second.runId) : null;
+    const secondRun = secondRef ? (await tx.get(secondRef)).data() : null;
     const codeOf = async (who) => (await tx.get(ref.collection('codes').doc(who))).data();
     const updates = { schema: SCHEMA_VERSION, status: check.to, respondBy: null, updatedAt: Timestamp.now() };
     if (order.legacy) Object.assign(updates, { items: order.items, totalKg: order.totalKg, produceValue: order.produceValue, payment: order.payment, farmerId: order.farmerId, legacy: true });
@@ -252,7 +289,7 @@ export async function stepOrder(actor, orderId, action, data = {}) {
         const riderId = self ? actor.uid : run.riderId;
         const rider = self ? farmer : (await tx.get(db().collection('riders').doc(riderId))).data() || {};
         const contacts = await codeOf('contacts');
-        Object.assign(updates, { status: S.ASSIGNED, riderId, riderName: self ? farmer.farmerName || actor.name : run.riderName, riderPhone: rider.phone || '', selfDelivery: self, dispatch: 'closed', farmerPhone: farmer.farmerPhone || farmer.phone || '', businessPhone: contacts?.businessPhone || '' });
+        Object.assign(updates, { status: S.ASSIGNED, riderId, riderName: self ? farmer.farmerName || actor.name : run.riderName, vehicleType: (self ? farmer.vehicleType : run.vehicleType) || '', riderPhone: rider.phone || '', selfDelivery: self, dispatch: 'closed', farmerPhone: farmer.farmerPhone || farmer.phone || '', businessPhone: contacts?.businessPhone || '' });
         extraWrites.push(event('rider_accept', { role: self ? 'farmer' : 'rider', name: updates.riderName }));
       } else updates.dispatch = 'open';
     }
@@ -260,10 +297,12 @@ export async function stepOrder(actor, orderId, action, data = {}) {
       const farmer = (await tx.get(db().collection('farmers').doc(order.farmerId))).data() || {};
       const contacts = await codeOf('contacts');
       if (actor.profile.isOnline === false) throw new UserError('Go online first to take jobs.', 409, 'offline');
-      Object.assign(updates, { riderId: actor.uid, riderName: actor.name, riderPhone: actor.profile.phone || '', dispatch: 'closed', farmerPhone: farmer.farmerPhone || farmer.phone || '', businessPhone: contacts?.businessPhone || order.businessPhone || '' });
+      checkVehicle(actor.profile);
+      if (actor.profile.vehicleType === 'bus' && !order.highway) throw new UserError('A bus stays on the main road and only takes sacks from highway stops.', 409, 'bus');
+      Object.assign(updates, { riderId: actor.uid, riderName: actor.name, vehicleType: actor.profile.vehicleType || '', riderPhone: actor.profile.phone || '', dispatch: 'closed', farmerPhone: farmer.farmerPhone || farmer.phone || '', businessPhone: contacts?.businessPhone || order.businessPhone || '' });
     }
     if (action === 'rider_release') {
-      Object.assign(updates, { riderId: '', riderName: '', riderPhone: '', dispatch: 'open', runId: '', selfDelivery: false });
+      Object.assign(updates, { riderId: '', riderName: '', riderPhone: '', dispatch: 'open', runId: '', selfDelivery: false, times: null, relay: null, relayRiders: [] });
       note = { reason: text(data.reason, 200) };
       if (order.selfDelivery) updates.selfDelivery = false;
     }
@@ -275,6 +314,20 @@ export async function stepOrder(actor, orderId, action, data = {}) {
       if (!photos.length) throw new UserError('Please add at least one photo of the goods.');
       extraWrites.push({ evidence: 'pickup', photos, notes: text(data.notes, 500) });
     }
+    if (action === 'handover') {
+      checkCode(await codeOf('relay'), data.code, `Wrong code. Ask ${relay.first.riderName} for the 4-digit code.`, 'relay');
+      if (data.checklist?.quantity !== true) throw new UserError('Please count the sacks first.');
+      const photos = (data.photos || []).slice(0, 2);
+      if (!photos.length) throw new UserError('Please take a photo of the sacks.');
+      Object.assign(updates, { riderId: actor.uid, riderName: actor.name, vehicleType: actor.profile.vehicleType || '', riderPhone: actor.profile.phone || '', runId: relay.second.runId, relay: { ...relay, state: 'handed', at: Timestamp.now() } });
+      extraWrites.push({ evidence: 'handover', photos, notes: '' });
+      note = { place: relay.stop.name };
+    }
+    if (action === 'carry_on') {
+      if (relay?.state !== 'planned') throw new UserError('Nobody else is planned for these sacks.', 409);
+      Object.assign(updates, { relay: null, relayRiders: [], times: null });
+      note = { reason: text(data.reason, 200) };
+    }
     if (action === 'deliver') {
       const code = await codeOf('business');
       checkCode(code, data.code, 'Wrong delivery code. Ask the kitchen for the 4-digit code.', 'business');
@@ -283,7 +336,7 @@ export async function stepOrder(actor, orderId, action, data = {}) {
         note = { collected: order.totalAmount, mode: data.mode === 'upi' ? 'upi' : 'cash' };
         // The rider now holds KhetFlow's share of the money until it is handed over.
         const payee = order.selfDelivery ? 'farmers' : 'riders';
-        const keeps = riderFee(order) + (order.selfDelivery ? farmerEarning(order) : 0);
+        const keeps = payFor(order, order.riderId) + (order.selfDelivery ? farmerEarning(order) : 0);
         extraWrites.push({ cashDue: payee, amount: Math.round((order.totalAmount - keeps) * 100) / 100 });
       }
       if (data.photo) extraWrites.push({ evidence: 'delivery', photos: [data.photo], notes: '' });
@@ -295,9 +348,12 @@ export async function stepOrder(actor, orderId, action, data = {}) {
       const crops = [...new Set([...(farmer?.stats?.crops || []), ...order.items.map((i) => i.name)])].slice(0, 60);
       const stats = { deliveries: (farmer?.stats?.deliveries || 0) + 1, earned: Math.round(((farmer?.stats?.earned || 0) + earned) * 100) / 100, crops };
       if (farmer) extraWrites.push({ ref: farmerRef, data: { stats, totalEarnings: stats.earned, khetScore: calculateKhetScore({ deliveries: stats.deliveries, earned: stats.earned, crops: crops.length }) } });
-      const pay = riderFee(order);
+      const pay = payFor(order, order.riderId);
+      // The first driver was not there when the money was collected, so KhetFlow pays that part.
+      const first = relay?.state === 'handed' ? relay.first : null;
+      if (first) extraWrites.push({ ref: db().collection('riders').doc(first.riderId), data: { totalEarnings: FieldValue.increment(first.pay), totalDeliveries: FieldValue.increment(1) } });
       if (order.riderId && !order.selfDelivery) extraWrites.push({ ref: db().collection('riders').doc(order.riderId), data: { totalEarnings: FieldValue.increment(pay), totalDeliveries: FieldValue.increment(1) } });
-      extraWrites.push({ ref: db().collection('payouts').doc(orderId), data: { orderId, farmerId: order.farmerId, farmerName: order.farmerName || '', farmerAmount: earned, riderId: order.riderId || '', riderName: order.riderName || '', riderAmount: pay, method: order.payment.method, testMode: Boolean(order.payment.testMode), farmerState: order.payment.method === 'cod' && order.selfDelivery ? 'kept_from_cash' : 'due', riderState: order.payment.method === 'cod' ? 'kept_from_cash' : 'due', createdAt: Timestamp.now() } });
+      extraWrites.push({ ref: db().collection('payouts').doc(orderId), data: { orderId, farmerId: order.farmerId, farmerName: order.farmerName || '', farmerAmount: earned, riderId: order.riderId || '', riderName: order.riderName || '', riderAmount: pay, method: order.payment.method, testMode: Boolean(order.payment.testMode), farmerState: order.payment.method === 'cod' && order.selfDelivery ? 'kept_from_cash' : 'due', riderState: order.payment.method === 'cod' ? 'kept_from_cash' : 'due', ...(first ? { firstRiderId: first.riderId, firstRiderName: first.riderName, firstRiderAmount: first.pay, firstRiderState: 'due' } : {}), createdAt: Timestamp.now() } });
       const rating = Number(data.rating);
       if (rating >= 1 && rating <= 5) updates.rating = Math.round(rating);
     }
@@ -317,9 +373,16 @@ export async function stepOrder(actor, orderId, action, data = {}) {
     });
     if (check.restock) Object.assign(updates, { dispatch: 'closed' });
     if (run && (check.restock || action === 'rider_release')) tx.update(runRef, dropFromRun(run, orderId));
+    if (secondRun && action !== 'handover') tx.update(secondRef, dropFromRun(secondRun, orderId));
+    const doneIn = (r, ...types) => { const doneStops = [...new Set([...(r.doneStops || []), ...types.map((t) => `${orderId}:${t}`)])]; return { doneStops, status: doneStops.length >= (r.orderIds || []).length * 2 ? 'completed' : 'active', updatedAt: Timestamp.now() }; };
+    if (action === 'handover') {
+      if (run) tx.update(runRef, doneIn(run, 'drop'));
+      if (secondRun) tx.update(secondRef, { ...doneIn(secondRun, 'pickup'), status: 'active' });
+    }
+    // The first driver goes on to the last stop, and gets the whole pay.
+    if (run && action === 'carry_on') tx.update(runRef, { pathFor: '', updatedAt: Timestamp.now(), loads: run.loads.map((l) => (l.orderId === orderId ? { ...l, leg: 0, destCoords: order.destCoords, businessName: order.businessName, deliveryAddress: order.deliveryAddress, dropAt: Math.max(l.dropAt, 99_999), pay: riderFee(order), collect: order.payment.method === 'cod' ? order.totalAmount : 0 } : l)) });
     if (run && ['pickup', 'deliver'].includes(action)) {
-      const doneStops = [...new Set([...(run.doneStops || []), `${orderId}:${action === 'pickup' ? 'pickup' : 'drop'}`])];
-      tx.update(runRef, { doneStops, status: doneStops.length >= (run.orderIds || []).length * 2 ? 'completed' : 'active', updatedAt: Timestamp.now() });
+      tx.update(runRef, doneIn(run, action === 'pickup' ? 'pickup' : 'drop'));
     }
     const events = [...(order.events || []), event(action, by, Object.fromEntries(Object.entries(note).filter(([, v]) => v)))];
     extraWrites.forEach((w) => {

@@ -1,23 +1,19 @@
-// Heap Pass: checks a big heap fairly while it is filled into sacks.
-// The server picks the sacks at random, so nobody knows which one is next, and every part of the heap gets a turn.
+// Heap Pass: every sack of a heap is checked. First its produce lies on the ground and the farmer walks around it,
+// then photos follow while it goes into the sack. The server grades every photo and writes one report for the buyer.
 
-export const WALK_SECONDS = 15;
-// One picture for each side of the heap.
-export const WALK_PHOTOS = 4;
-export const MAX_SACKS = 500;
-// A gap this big between the outside and the sacks is worth a warning.
+export const WALK_SECONDS = 8;
+// Pictures kept from one walk.
+export const WALK_PHOTOS = 3;
+export const MAX_SACKS = 200;
+// Three photos while filling. Five when the first look is uneven.
+export const FILL_LEVELS = { 3: ['one third', 'two thirds', 'full'], 5: ['one fifth', 'two fifths', 'three fifths', 'four fifths', 'full'] };
+const UNEVEN = 15;
+// A gap this big between the ground and the sack is worth a warning.
 const HIDDEN_GAP = 15;
 // No photo grader is perfect, so the report never claims to be closer than this.
 const LEAST_MARGIN = 5;
 const MOST_MARGIN = 25;
-
-export const checksFor = (sacks) => (sacks <= 3 ? sacks : sacks <= 10 ? 3 : sacks <= 25 ? 5 : sacks <= 60 ? 6 : sacks <= 120 ? 8 : 10);
-
-// One random sack from each equal part of the heap. pick(a, b) gives a whole number from a to b.
-export function pickSacks(sacks, pick) {
-  const parts = checksFor(sacks);
-  return Array.from({ length: parts }, (_, i) => pick(Math.floor((i * sacks) / parts) + 1, Math.floor(((i + 1) * sacks) / parts)));
-}
+const GRADES = ['B', 'C', 'R'];
 
 // Counts of B, C and R in one photo. Every graded piece counts, also when the grader is not sure:
 // bad pieces are harder to be sure about, so leaving them out would make every heap look better than it is.
@@ -28,9 +24,7 @@ export function countPhoto(pieces) {
 
 const total = (c) => c.B + c.C + c.R;
 const mean = (list) => list.reduce((s, v) => s + v, 0) / list.length;
-
-// Every sack holds the same weight, so every sack counts the same, however many pieces its photo shows.
-const shares = (counts) => Object.fromEntries(['B', 'C', 'R'].map((g) => [g, mean(counts.map((c) => c[g] / total(c)))]));
+const shares = (counts) => Object.fromEntries(GRADES.map((g) => [g, mean(counts.map((c) => c[g] / total(c)))]));
 
 // Whole percentages that always add up to 100.
 export function toPercent(share) {
@@ -40,31 +34,44 @@ export function toPercent(share) {
   return out;
 }
 
-const T95 = [0, 12.7, 4.3, 3.18, 2.78, 2.57, 2.45, 2.36, 2.31, 2.26];
+// The first photo in the sack is compared with the ground. If they differ, or if there are rejects, five photos are asked for.
+export function photosNeeded(walk, firstFill) {
+  const [ground, inside] = [shares(walk), shares([firstFill])];
+  return Math.abs(ground.B - inside.B) * 100 > UNEVEN || Math.max(ground.R, inside.R) * 100 > 5 ? 5 : 3;
+}
 
-// How far the Grade B share could be off, in points: from few pieces, and from sacks that differ from each other.
-export function marginOf(counts, sacks) {
-  const k = counts.length;
-  const pieces = counts.reduce((s, c) => s + total(c), 0);
-  const p = (counts.reduce((s, c) => s + c.B, 0) + 1) / (pieces + 2);
+// One sack: the ground and the filling count the same.
+export function sackResult({ walk, fills }) {
+  const [ground, inside] = [shares(walk), shares(fills)];
+  const share = Object.fromEntries(GRADES.map((g) => [g, (ground[g] + inside[g]) / 2]));
+  const looks = [...walk, ...fills].map((c) => c.B / total(c));
+  const m = mean(looks);
+  const spread = Math.sqrt(looks.reduce((s, v) => s + (v - m) ** 2, 0) / Math.max(1, looks.length - 1));
+  return {
+    share, percent: toPercent(share), pieces: [...walk, ...fills].reduce((s, c) => s + total(c), 0), photos: looks.length,
+    error: spread / Math.sqrt(looks.length), worseInside: (ground.B - inside.B) * 100 >= HIDDEN_GAP
+  };
+}
+
+// How far the Grade B share could be off, in points. Every sack is checked, so only what a photo cannot show is left.
+export function marginOf(sacks) {
+  const pieces = sacks.reduce((s, x) => s + x.pieces, 0);
+  const p = (mean(sacks.map((x) => x.share.B)) * pieces + 1) / (pieces + 2);
   const few = 1.96 * Math.sqrt((p * (1 - p)) / pieces);
-  const each = counts.map((c) => c.B / total(c));
-  const m = mean(each);
-  const spread = k > 1 ? Math.sqrt(each.reduce((s, v) => s + (v - m) ** 2, 0) / (k - 1)) : 0;
-  const uneven = k > 1 ? T95[Math.min(k - 1, T95.length - 1)] * (spread / Math.sqrt(k)) * Math.sqrt(Math.max(0, 1 - k / sacks)) : k < sacks ? 1 : 0;
+  const uneven = (2.4 * Math.sqrt(sacks.reduce((s, x) => s + x.error ** 2, 0))) / sacks.length;
   return Math.min(MOST_MARGIN, Math.max(LEAST_MARGIN, Math.ceil(Math.max(few, uneven) * 100)));
 }
 
-// sackCounts and outsideCounts: lists of { B, C, R }. The sacks decide the result; the outside is only compared with them.
-export function makeReport({ sackCounts, outsideCounts = [], sacks, kgEach }) {
-  const percent = toPercent(shares(sackCounts));
-  const all = Math.round(sacks * kgEach * 10) / 10;
+// sacks: the results from sackResult, in the order they were filled.
+export function makeReport({ sacks, kgEach }) {
+  const share = Object.fromEntries(GRADES.map((g) => [g, mean(sacks.map((x) => x.share[g]))]));
+  const percent = toPercent(share);
+  const all = sacks.length * kgEach;
   const kg = { C: Math.round((all * percent.C) / 10) / 10, R: Math.round((all * percent.R) / 10) / 10 };
   kg.B = Math.round((all - kg.C - kg.R) * 10) / 10;
-  const outside = outsideCounts.length ? toPercent(shares(outsideCounts)) : null;
+  const each = sacks.map((x) => x.percent.B);
   return {
-    percent, kg: { ...kg, total: all }, margin: marginOf(sackCounts, sacks),
-    pieces: sackCounts.reduce((s, c) => s + total(c), 0), sacks, kgEach, checked: sackCounts.length,
-    outside, worseInside: Boolean(outside && outside.B - percent.B >= HIDDEN_GAP)
+    percent, kg: { ...kg, total: all }, margin: marginOf(sacks), pieces: sacks.reduce((s, x) => s + x.pieces, 0), photos: sacks.reduce((s, x) => s + x.photos, 0),
+    sacks: sacks.length, checked: sacks.length, kgEach, best: Math.max(...each), weakest: Math.min(...each), worseInside: sacks.some((x) => x.worseInside)
   };
 }

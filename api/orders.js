@@ -43,6 +43,8 @@ export default endpoint({
   rider_release: step('rider', 'rider_release', reason),
   pickup: step('rider', 'pickup', pickupData),
   deliver: step('rider', 'deliver', deliverData),
+  handover: step('rider', 'handover', pickupData),
+  carry_on: step('rider', 'carry_on', reason),
 
   // Called when a countdown reaches zero on someone's screen.
   sweep: async () => ({ expired: await sweepExpired() }),
@@ -71,6 +73,7 @@ export default endpoint({
     const ref = db().collection('orders').doc(text(body.orderId, 60) || '-');
     const order = normalizeOrder((await ref.get()).data());
     if (order?.riderId !== actor.uid || order.status !== ORDER_STATUS.PICKED_UP) throw new UserError('Only goods you are carrying can be handed over.', 409);
+    if (order.relay?.state === 'planned') throw new UserError(`${order.relay.second.riderName} already takes these sacks over at ${order.relay.stop.name}.`, 409);
     const code = String(crypto.randomInt(100000, 1000000));
     await ref.collection('codes').doc('transfer').set({ code, uid: actor.uid, until: Timestamp.fromMillis(Date.now() + 15 * 60_000), tries: 0 });
     return { code };

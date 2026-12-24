@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Bell, BellOff, BellRing, Check, MapPin, X } from 'lucide-react';
 import { disableAlerts, enableAlerts, stopRing } from '../../../shared/alerts.js';
 import { callApi, rupees, toMs } from '../../../shared/api.js';
-import { amountText, gradeText, farmerEarning, FARMER_RESPONSE_MINUTES } from '../../../shared/orderRules.js';
+import { amountText, gradeText, farmerEarning, FARMER_RESPONSE_MINUTES, sackCount } from '../../../shared/orderRules.js';
 import { clock, useCountdown } from '../../../shared/ui/kit.jsx';
 import { useAlertState, useRing } from '../../../shared/ui/useAlerts.js';
 import { auth } from '../firebase/config';
@@ -51,7 +51,7 @@ function BellCard({ order, lang, notify, more }) {
         <div className="p-5 space-y-3">
           {order.items.map((i) => <div key={i.listingId} className="flex justify-between font-extrabold text-slate-900"><span>{i.name}, {i.mix ? 'whole sacks' : gradeText(i)}</span><span className="tabular-nums">{amountText(i)} × {rupees(i.pricePerKg)}</span></div>)}
           <div className="flex justify-between items-baseline bg-emerald-50 rounded-xl p-3"><span className="font-bold text-slate-700">{tx(lang, 'youEarn')}</span><span className="text-2xl font-black text-emerald-800 tabular-nums">{rupees(farmerEarning(order))}</span></div>
-          <p className="text-sm font-medium text-slate-600 flex gap-1.5"><MapPin className="w-4 h-4 mt-0.5 shrink-0" />{tx(lang, 'deliverTo')}: {order.deliveryAddress} ({order.distanceKm} km)</p>
+          <p className="text-sm font-medium text-slate-600 flex gap-1.5"><MapPin className="w-4 h-4 mt-0.5 shrink-0" />{order.highway ? `${tx(lang, 'bringTo', { n: sackCount(order.items) })} ${order.farmAddress} (${order.highway.farmKm} km)` : `${tx(lang, 'deliverTo')}: ${order.deliveryAddress} (${order.distanceKm} km)`}</p>
           <p className="text-sm font-bold text-slate-600">{tx(lang, order.payment.state === 'ESCROW_LOCKED' ? 'onlinePaid' : 'cod')}{order.payment.testMode && ' (test)'}</p>
           <div className="grid grid-cols-[1fr_2fr] gap-2.5 pt-1">
             <button disabled={busy} onClick={() => answer('farmer_reject', 'rejected')} className="py-3.5 rounded-xl border border-rose-200 text-rose-700 font-extrabold disabled:opacity-50"><X className="w-4 h-4 inline -mt-0.5" /> {tx(lang, 'reject')}</button>

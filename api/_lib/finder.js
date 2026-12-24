@@ -88,12 +88,13 @@ function onlyCrop(img, list, crop) {
 }
 
 // chosen: the farmer's crop, as named in shared/cropData.js. Without it, the crop is guessed, or left empty.
-export async function findPieces(img, chosen = '') {
+// enough: with this many clear pieces the closer look at a pile is left out. Used when only a sample is graded.
+export async function findPieces(img, chosen = '', { enough = Infinity } = {}) {
   let found = await lookAt(img, [0, 0, img.width, img.height]);
   let list = oncePerPiece(found);
   // A pile is looked at closer. So is a photo in which nothing was clear at first.
   const clear = list.filter((d) => d.score >= 0.3).length;
-  if (clear >= RULES.pile || !clear) {
+  if ((clear >= RULES.pile && clear < enough) || !clear) {
     const [w, h] = [Math.round(img.width * 0.58), Math.round(img.height * 0.58)];
     for (const [x, y] of [[0, 0], [img.width - w, 0], [0, img.height - h], [img.width - w, img.height - h]]) found = found.concat(await lookAt(img, [x, y, w, h]));
     list = oncePerPiece(found);

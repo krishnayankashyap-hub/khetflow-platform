@@ -122,21 +122,21 @@ More to read: [setup, keys and release steps](docs/GO-LIVE.md), [how the grading
 ### <img src="https://raw.githubusercontent.com/Tarikul-Islam-Anik/Animated-Fluent-Emojis/master/Emojis/Smilies/Robot.png" alt="Robot" width="28" height="28" /> 2. AI-Powered Produce Grading Engine
 KhetFlow grades produce with **its own grader**, on its own server. It is free for farmers and keeps working when outside AI services are busy.
 
-#### A few pieces: one photo
+#### How it looks at a photo
 1. **Finds and counts** every piece (D-FINE, an open model).
 2. **Grades** the clearest pieces as Grade B, Grade C or reject. Two open vision models (DINOv2 and MobileNetV4) look at each piece, and KhetFlow's own trained weights decide.
-3. **Locks the grade.** The farmer only says how many sacks there are.
+3. **Locks the grade.** Nobody can change it by hand.
 
 An outside vision model gives a second opinion when it is free. Six crops are learned so far: onion, tomato, potato, banana, lime and apple. On an exam of 6,264 pictures the grader was right on **92.3%**, and on **98.3%** of the pictures it was sure about. These are open photo sets, not farms in Assam, so real use can be lower. The full results are in [docs/GRADING.md](docs/GRADING.md).
 
-#### A whole heap: the Heap Pass
-Nobody can see inside a heap from one photo. So the check happens while the sacks are filled:
+#### Selling a heap: the Heap Pass
+This is the only way to sell on KhetFlow. Nobody can see inside a heap from one photo, so **every sack** is checked while it is made:
 
 | Step 1 | Step 2 | Step 3 |
 | :---: | :---: | :---: |
-| The farmer **walks around** the heap for 15 seconds | The app asks for a photo of **surprise sacks** that the server picked at random | Buyers get a **report with the photos**: for example 96% Grade B, give or take 5 |
+| The produce of one sack lies on the ground. The farmer **walks around it** for 8 seconds | **3 photos while the sack is filled**, or 5 when the produce is uneven. Then the next sack | Buyers get a **report with the photos**, for the heap and for each sack: for example 96% Grade B, give or take 5 |
 
-No sorting is needed. Kitchens see how much is Grade B, Grade C and reject before they buy.
+No sorting is needed. Kitchens see how much is Grade B, Grade C and reject before they buy. A photo of single pieces exists only as a demo that an admin can turn on.
 
 <br/>
 
@@ -153,6 +153,20 @@ Transportation is one of the biggest financial burdens for small farmers, preven
 | The driver says **where they are going** and how much space is free | The map shows the **real road** and the sacks waiting along it, each with its pay | The driver picks lots, and the app orders **every stop** | Farmer and kitchen **see the truck** and its arrival time |
 
 </div>
+
+#### Highway delivery: the vehicle never leaves the main road
+
+The cheapest way. A bus, tempo or truck that drives past anyway takes the sacks from one highway stop to another.
+
+| Farmer | Driver | Kitchen |
+| :---: | :---: | :---: |
+| Brings the sacks to the **nearest highway stop** and sees when the vehicle comes | Stops for a few minutes, with **no detour** | Sees when the sacks arrive and **collects them** at a stop close by |
+
+- **Price:** ₹10 for a 50 kg sack and 50 paise for each km, at least ₹60. Three sacks from Chaygaon to Khanapara (62 km) cost ₹122.
+- **Handoff:** if no vehicle goes the whole way, two share the trip. The second one takes the sacks over at a stop with a code and a photo, and **the pay is split** by the km each one drives. The first driver never waits longer than 30 minutes, and sees the waiting time before accepting. If the second driver does not come, the first one can go on alone for the full pay.
+- **Buses** first register with their goods licence number and a photo, and an admin checks both. Nothing goes on the roof, and goods stay under 10% of the loaded weight, as the Assam rule of August 2024 says.
+
+#### On every trip
 
 Goods change hands only with a 4-digit code: the farmer's code and a photo at pickup, the kitchen's code at delivery. New lots on the road ring during the trip. A lot that is too heavy for the free space cannot be added.
 
@@ -204,7 +218,7 @@ This transforms informal farmers into financially visible participants, unlockin
 
 | <div align="center"><img src="https://raw.githubusercontent.com/Tarikul-Islam-Anik/Animated-Fluent-Emojis/master/Emojis/People/Man%20Farmer%20Medium-Dark%20Skin%20Tone.png" alt="Farmer" width="50" height="50" /><br/>**🧑🏽‍🌾 Farmer Portal**</div> | <div align="center"><img src="https://raw.githubusercontent.com/Tarikul-Islam-Anik/Animated-Fluent-Emojis/master/Emojis/Travel%20and%20places/Office%20Building.png" alt="Office" width="50" height="50" /><br/>**🏢 Business Portal**</div> | <div align="center"><img src="https://raw.githubusercontent.com/Tarikul-Islam-Anik/Animated-Fluent-Emojis/master/Emojis/Travel%20and%20places/Delivery%20Truck.png" alt="Truck" width="50" height="50" /><br/>**🚚 Agri-Logistics Portal**</div> |
 | :--- | :--- | :--- |
-| ✨ **Photo check and Heap Pass**<br/>🎙️ **Voice selling in 6 languages**<br/>📈 **KhetScore and earnings** | 🛒 **Buying by the sack**<br/>📋 **Heap Pass report and photos**<br/>🚚 **Live truck tracking** | 🗺️ **Milk Run on your own road**<br/>📦 **Fill the empty space**<br/>💰 **Pay shown before you accept** |
+| ✨ **Photo check and Heap Pass**<br/>🎙️ **Voice selling in 6 languages**<br/>📈 **KhetScore and earnings** | 🛒 **Buying by the sack**<br/>📋 **Heap Pass report and photos**<br/>🚚 **Arrival time and alerts** | 🗺️ **Milk Run and highway stops**<br/>📦 **Fill the empty space**<br/>💰 **Pay shown before you accept** |
 | <div align="center"><a href="https://farmer-portal-yourproject.web.app"><img src="https://img.shields.io/badge/Open_Portal-00BF63?style=for-the-badge&logo=vercel&logoColor=white" alt="Farmer Portal"></a></div> | <div align="center"><a href="https://business-portal-yourproject.web.app"><img src="https://img.shields.io/badge/Open_Portal-0467DF?style=for-the-badge&logo=vercel&logoColor=white" alt="Business Portal"></a></div> | <div align="center"><a href="https://rider-portal-yourproject.web.app"><img src="https://img.shields.io/badge/Open_Portal-F58025?style=for-the-badge&logo=vercel&logoColor=white" alt="Rider Portal"></a></div> |
 
 <br/>
@@ -257,7 +271,7 @@ npm run emulators
 npm test
 ```
 
-The tests use a private database on your computer: 126 checks for orders, money, database rules, grading, voice, roads and live trucks. `scripts/virtual-assam.mjs` fills that database with a **virtual Assam**: real towns and real roads, with invented farms, kitchens and drivers that move by themselves.
+The tests use a private database on your computer: 134 checks for orders, money, database rules, grading, voice, roads, highway trips and live trucks. `scripts/virtual-assam.mjs` fills that database with a **virtual Assam**: real towns and real roads, with invented farms, kitchens and drivers that move by themselves.
 
 ## Where the project stands
 
@@ -265,7 +279,8 @@ KhetFlow is a working prototype.
 - Online payments run in test mode. Pay on delivery works.
 - Loans and insurance through KhetScore are planned. No bank or insurer is connected yet.
 - A Heap Pass is an estimate from photos. It cannot see rot hidden inside a piece.
-- The driver's place is shared only while a job is on and the app is open on the screen.
+- The driver's place is shared only while a job is on and the app is open on the screen. Arrival alerts also need the app to be open.
+- KhetFlow cannot check a bus licence automatically. An admin compares the number and the photo.
 
 ---
 

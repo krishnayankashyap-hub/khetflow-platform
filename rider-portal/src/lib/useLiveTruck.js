@@ -17,12 +17,19 @@ export default function useLiveTruck({ uid, rider, orders, run, roads }) {
   const send = useCallback((coords) => {
     last.current = { at: Date.now(), coords };
     const now = latest.current;
-    const eta = Object.fromEntries(now.jobs.map((o) => {
+    const eta = {};
+    const drop = {};
+    now.jobs.forEach((o) => {
       const path = o.runId && now.run?.id === o.runId ? now.run.pathText : '';
       const road = path || o.routeText ? unpackRoute(path || o.routeText) : now.roads?.[o.id] || [];
-      return [o.id, minutesTo(coords, o.status === S.PICKED_UP ? o.destCoords : o.farmCoords, road, path ? now.run.pathMin : o.estimatedMinutes)];
-    }));
-    setDoc(doc(db, 'live', uid), { lat: coords[0], lon: coords[1], at: serverTimestamp(), eta, name: now.rider?.riderName || '', vehicle: now.rider?.vehicleType || '', viewers: [...new Set(now.jobs.flatMap((o) => [o.farmerId, o.businessId]))].slice(0, 40) }).catch(() => {});
+      const minutes = path ? now.run.pathMin : o.estimatedMinutes;
+      // With a second vehicle, this one brings the sacks only to the stop where they change over.
+      const shared = o.relay?.state === 'planned';
+      const last = shared ? o.relay.stop.coords : o.destCoords;
+      eta[o.id] = minutesTo(coords, o.status === S.PICKED_UP ? last : o.farmCoords, road, minutes);
+      if (!shared) drop[o.id] = o.status === S.PICKED_UP ? eta[o.id] : path ? minutesTo(coords, last, road, minutes) : eta[o.id] + (o.estimatedMinutes || 0);
+    });
+    setDoc(doc(db, 'live', uid), { lat: coords[0], lon: coords[1], at: serverTimestamp(), eta, drop, name: now.rider?.riderName || '', vehicle: now.rider?.vehicleType || '', viewers: [...new Set(now.jobs.flatMap((o) => [o.farmerId, o.businessId]))].slice(0, 40) }).catch(() => {});
   }, [uid]);
 
   useEffect(() => {

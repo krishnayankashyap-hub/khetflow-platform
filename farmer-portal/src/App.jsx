@@ -10,10 +10,12 @@ import {
 import FarmerVoiceAssistant from './components/FarmerVoiceAssistant.jsx';
 import Home from './components/Home.jsx';
 import ProduceScanner from './components/ProduceScanner.jsx';
-import SellForm from './components/SellForm.jsx';
 import Mark from '../../shared/ui/Mark.jsx';
 import OrderBell, { SoundButton } from './components/OrderBell.jsx';
 import OrdersPanel from './components/OrdersPanel.jsx';
+import Arrivals from '../../shared/ui/Arrivals.jsx';
+import { clockTime } from '../../shared/live.js';
+import { vehicleOf, vehicleWord } from './lib/vehicle';
 import PriceDiscovery from './components/PriceDiscovery.jsx';
 import SupportPanel from './components/SupportPanel.jsx';
 import TrucksPanel from './components/TrucksPanel.jsx';
@@ -27,7 +29,7 @@ import { fetchRoadRoute, unpackRoute } from '../../shared/geoRouting.js';
 import TripMap from '../../shared/ui/TripMap.jsx';
 import useTruck from '../../shared/ui/useTruck.js';
 import { mandiBadge } from '../../shared/mandiBadge.js';
-import { farmerEarning, gradeText, isActiveOrder, isListingLive, normalizeOrder, ORDER_STATUS, statusLabel, USUAL_SACK_KG } from '../../shared/orderRules.js';
+import { farmerEarning, gradeText, isActiveOrder, isListingLive, normalizeOrder, ORDER_STATUS, sackCount, statusLabel, USUAL_SACK_KG } from '../../shared/orderRules.js';
 
 // ==================== 0. LANGUAGE SYSTEM ====================
 
@@ -579,12 +581,12 @@ const BOT_TRANSLATIONS = {
       { id: 'scan', text: "How to use AI Scan?" }
     ],
     answers: {
-      sell: "To sell: Go to 'My Produce', click + 'Add', upload a photo or use AI Scan to set your Grade B/C price and publish.",
+      sell: "Press 'AI Scan', choose the crop and the kilos per sack. For every sack, walk around the produce on the ground, then take 3 or 5 photos while you fill it. At the end, press 'Sell' and set your price.",
       score: "KhetScore is your digital credit profile starting at 300. Each completed delivery adds +25 pts, ₹1,000 earned adds +5 pts, and each unique crop adds +10 pts (up to 900).",
       loan: "Loans are planned but not open yet, because no bank partner is connected. A KhetScore of 650 or more will help when they start.",
       payment: "Payouts (90% net after 10% platform logistics fee) settle to Earned balance as soon as delivery is confirmed in the Earnings tab.",
       support: "Open the 'Support' tab and choose 'Report a problem'. KhetFlow replies there.",
-      scan: "Click 'AI Scan' on the dashboard and take or upload a photo. It marks each piece Grade B, Grade C or Reject. For a large pile, choose 'Big heap' and take 3 to 5 photos.",
+      scan: "For each sack: 1. Put its produce on the ground and walk around it for 8 seconds. 2. Fill the sack and take a photo at each line. 3. Go on with the next sack. The app grades every photo, and buyers see the report.",
       default: "Please pick one of the quick options below or contact our farmer helpline."
     }
   },
@@ -601,12 +603,12 @@ const BOT_TRANSLATIONS = {
       { id: 'scan', text: "AI स्कैन कैसे चलाएं?" }
     ],
     answers: {
-      sell: "'मेरी उपज' टैब में '+ Add' दबाएं या AI स्कैन से ग्रेड B/C फसल की कीमत तय करके लिस्टिंग डालें।",
+      sell: "'AI Scan' दबाएं, फसल और एक बोरी का किलो चुनें। हर बोरी के लिए ज़मीन पर रखी फसल के चारों ओर चलें, फिर भरते समय 3 या 5 फोटो लें। आखिर में 'बेचें' दबाकर अपना भाव रखें।",
       score: "खेत स्कोर आपकी डिजिटल क्रेडिट साख है (शुरुआत 300 से)। हर सफल QR डिलीवरी पर +25, हर ₹1,000 कमाई पर +5 और हर नई फसल पर +10 अंक जुड़ते हैं।",
       loan: "लोन की सुविधा अभी शुरू नहीं हुई है, क्योंकि कोई बैंक अभी जुड़ा नहीं है। शुरू होने पर 650 या ज़्यादा खेत स्कोर काम आएगा।",
       payment: "डिलीवरी की पुष्टि होते ही 90% राशि आपके 'कमाई' खाते में जुड़ जाती है।",
       support: "'सहायता' टैब खोलकर अपनी समस्या लिखें। खेतफ्लो वहीं जवाब देगा।",
-      scan: "डैशबोर्ड पर 'AI Scan' दबाकर फसल की फोटो लें, ग्रेड B और C अपने आप अलग हो जाएंगे।",
+      scan: "हर बोरी के लिए: 1. फसल ज़मीन पर रखें और 8 सेकंड चारों ओर चलें। 2. बोरी भरते हुए हर निशान पर फोटो लें। 3. फिर अगली बोरी करें। ऐप हर फोटो का ग्रेड देखता है और खरीदार को रिपोर्ट दिखती है।",
       default: "नीचे दिए गए विकल्प चुनें या हेल्पलाइन से संपर्क करें।"
     }
   },
@@ -623,12 +625,12 @@ const BOT_TRANSLATIONS = {
       { id: 'scan', text: "AI স্কেন কেনেকৈ কৰিম?" }
     ],
     answers: {
-      sell: "'মোৰ শস্য' টেবত '+ Add' বা AI স্কেন ব্যৱহাৰ কৰি গ্ৰেড B/C সামগ্ৰী প্ৰকাশ কৰক।",
+      sell: "'AI Scan' টিপক, শস্য আৰু এটা বস্তাৰ কিলো বাছক। প্ৰতিটো বস্তাৰ বাবে মাটিত থোৱা শস্যৰ চাৰিওফালে খোজ কাঢ়ক, তাৰ পিছত ভৰাওঁতে ৩ বা ৫ খন ফটো লওক। শেষত 'বিক্ৰী' টিপি আপোনাৰ দাম দিয়ক।",
       score: "খেত স্কোৰ ৩০০ৰ পৰা আৰম্ভ হয়। প্ৰতিটো সফল ডেলিভাৰীত +২৫ পইণ্ট, ₹১,০০০ উপাৰ্জনত +৫ পইণ্ট যোগ হয়।",
       loan: "ঋণৰ সুবিধা এতিয়াও আৰম্ভ হোৱা নাই, কাৰণ কোনো বেংক সংযুক্ত হোৱা নাই। আৰম্ভ হ'লে ৬৫০ বা অধিক খেত স্কোৰে সহায় কৰিব।",
       payment: "ডেলিভাৰী নিশ্চিত হ’লেই 'উপাৰ্জন' টেবত ধন জমা দেখা পাব।",
       support: "'সহায়' টেব খুলি আপোনাৰ সমস্যা লিখক। খেতফ্ল'ই তাতেই উত্তৰ দিব।",
-      scan: "'AI Scan' বুটাম টিপি ফটো লওক, গ্ৰেড B আৰু C স্বয়ংক্ৰিয়ভাৱে পৃথক হ’ব।",
+      scan: "প্ৰতিটো বস্তাৰ বাবে: ১. শস্য মাটিত থৈ ৮ ছেকেণ্ড চাৰিওফালে খোজ কাঢ়ক। ২. বস্তা ভৰাওঁতে প্ৰতিটো দাগত ফটো লওক। ৩. তাৰ পিছত পৰৱৰ্তী বস্তা। এপে প্ৰতিখন ফটো চায় আৰু গ্ৰাহকে ৰিপ’ৰ্ট দেখে।",
       default: "তলৰ যিকোনো এটা বিকল্প বাছনি কৰক।"
     }
   },
@@ -645,12 +647,12 @@ const BOT_TRANSLATIONS = {
       { id: 'scan', text: "AI ਸਕੈਨ ਕਿਵੇਂ ਕਰੀਏ?" }
     ],
     answers: {
-      sell: "'ਮੇਰੀ ਉਪਜ' ਵਿੱਚ '+ Add' ਦਬਾਓ ਜਾਂ AI ਸਕੈਨ ਨਾਲ ਗ੍ਰੇਡ B/C ਫਸਲ ਲਿਸਟ ਕਰੋ।",
+      sell: "'AI Scan' ਦਬਾਓ, ਫ਼ਸਲ ਅਤੇ ਇੱਕ ਬੋਰੀ ਦਾ ਕਿਲੋ ਚੁਣੋ। ਹਰ ਬੋਰੀ ਲਈ ਜ਼ਮੀਨ ’ਤੇ ਪਈ ਫ਼ਸਲ ਦੇ ਆਲੇ-ਦੁਆਲੇ ਚੱਲੋ, ਫਿਰ ਭਰਦੇ ਸਮੇਂ 3 ਜਾਂ 5 ਫੋਟੋਆਂ ਲਓ। ਅਖੀਰ ਵਿੱਚ 'ਵੇਚੋ' ਦਬਾ ਕੇ ਆਪਣਾ ਭਾਅ ਰੱਖੋ।",
       score: "ਖੇਤ ਸਕੋਰ 300 ਤੋਂ ਸ਼ੁਰੂ ਹੁੰਦਾ ਹੈ। ਹਰ ਸਫਲ ਡਿਲੀਵਰੀ +25 ਅੰਕ ਅਤੇ ਹਰ ₹1,000 ਕਮਾਈ +5 ਅੰਕ ਜੋੜਦੀ ਹੈ।",
       loan: "ਲੋਨ ਦੀ ਸਹੂਲਤ ਅਜੇ ਸ਼ੁਰੂ ਨਹੀਂ ਹੋਈ, ਕਿਉਂਕਿ ਕੋਈ ਬੈਂਕ ਅਜੇ ਜੁੜਿਆ ਨਹੀਂ। ਸ਼ੁਰੂ ਹੋਣ ਤੇ 650 ਜਾਂ ਵੱਧ ਸਕੋਰ ਕੰਮ ਆਵੇਗਾ।",
       payment: "ਡਿਲੀਵਰੀ ਪੂਰੀ ਹੁੰਦੇ ਹੀ 'ਕਮਾਈ' ਟੈਬ ਵਿੱਚ ਰਕਮ ਜੁੜ ਜਾਂਦੀ ਹੈ।",
       support: "'ਸਹਾਇਤਾ' ਟੈਬ ਖੋਲ੍ਹ ਕੇ ਆਪਣੀ ਸਮੱਸਿਆ ਲਿਖੋ। ਖੇਤਫਲੋ ਉੱਥੇ ਹੀ ਜਵਾਬ ਦੇਵੇਗਾ।",
-      scan: "ਡੈਸ਼ਬੋਰਡ ਤੇ 'AI Scan' ਦਬਾਓ ਅਤੇ ਫਸਲ ਦੀ ਫੋਟੋ ਲਓ।",
+      scan: "ਹਰ ਬੋਰੀ ਲਈ: 1. ਫ਼ਸਲ ਜ਼ਮੀਨ ’ਤੇ ਰੱਖੋ ਅਤੇ 8 ਸਕਿੰਟ ਆਲੇ-ਦੁਆਲੇ ਚੱਲੋ। 2. ਬੋਰੀ ਭਰਦੇ ਹੋਏ ਹਰ ਨਿਸ਼ਾਨ ’ਤੇ ਫੋਟੋ ਲਓ। 3. ਫਿਰ ਅਗਲੀ ਬੋਰੀ। ਐਪ ਹਰ ਫੋਟੋ ਦਾ ਗ੍ਰੇਡ ਵੇਖਦੀ ਹੈ ਅਤੇ ਖਰੀਦਦਾਰ ਨੂੰ ਰਿਪੋਰਟ ਦਿਸਦੀ ਹੈ।",
       default: "ਕਿਰਪਾ ਕਰਕੇ ਹੇਠਾਂ ਦਿੱਤੇ ਵਿਕਲਪਾਂ ਵਿੱਚੋਂ ਚੁਣੋ।"
     }
   },
@@ -667,12 +669,12 @@ const BOT_TRANSLATIONS = {
       { id: 'scan', text: "AI اسکین کیسے کریں؟" }
     ],
     answers: {
-      sell: "'میری پیداوار' میں جا کر '+ Add' دبائیں یا AI اسکین سے گریڈ B/C فصل شائع کریں۔",
+      sell: "'AI Scan' دبائیں، فصل اور ایک بوری کا کلو چنیں۔ ہر بوری کے لیے زمین پر رکھی فصل کے گرد چلیں، پھر بھرتے وقت 3 یا 5 فوٹو لیں۔ آخر میں 'بیچیں' دبا کر اپنا بھاؤ رکھیں۔",
       score: "کھیت اسکور 300 سے شروع ہوتا ہے۔ ہر کامیاب ڈلیوری پر +25 پوائنٹس ملتے ہیں۔",
       loan: "قرض کی سہولت ابھی شروع نہیں ہوئی کیونکہ کوئی بینک ابھی جڑا نہیں ہے۔ شروع ہونے پر 650 یا زیادہ اسکور کام آئے گا۔",
       payment: "ڈلیوری کی تصدیق کے بعد رقم 'آمدنی' ٹیب میں نظر آتی ہے۔",
       support: "'مدد' ٹیب کھول کر اپنا مسئلہ لکھیں۔ کھیت فلو وہیں جواب دے گا۔",
-      scan: "ڈیش بورڈ پر 'AI Scan' دبائیں اور فصل کی تصویر لیں۔",
+      scan: "ہر بوری کے لیے: 1. فصل زمین پر رکھیں اور 8 سیکنڈ گرد چلیں۔ 2. بوری بھرتے ہوئے ہر نشان پر فوٹو لیں۔ 3. پھر اگلی بوری۔ ایپ ہر فوٹو کا گریڈ دیکھتی ہے اور خریدار کو رپورٹ دکھتی ہے۔",
       default: "براہ کرم نیچے دیے گئے اختیارات میں سے ایک منتخب کریں۔"
     }
   },
@@ -689,46 +691,18 @@ const BOT_TRANSLATIONS = {
       { id: 'scan', text: "AI स्कैन कित्यूं चालै?" }
     ],
     answers: {
-      sell: "'मेरी फसल' में '+ Add' दबाओ या AI स्कैन तै फोटो खींच के भाव तय करो।",
+      sell: "'AI Scan' दबाओ, फसल अर एक बोरी का किलो चुणो। हर बोरी खातर धरती पै धरी फसल के चारों ओड़ चालो, फेर भरते बखत 3 या 5 फोटो ल्यो। आखिर म्ह 'बेचो' दबा के आपणा भाव धरो।",
       score: "खेत स्कोर 300 तै शुरू होवै सै। हर पक्की डिलीवरी पै +25 नंबर जुड़ै सैं।",
       loan: "लोन की सुविधा इब तक शुरू कोनी हुई, क्यूंके कोई बैंक जुड़्या कोनी। शुरू होण पै 650 तै ऊपर का स्कोर काम आवैगा।",
       payment: "डिलीवरी पक्की होते ए रुपये 'कमाई' टैब में दिख ज्यांगे।",
       support: "'सहायता' टैब खोलके अपणी समस्या लिखो। खेतफ्लो ओड़ै जवाब देगा।",
-      scan: "'AI Scan' दबा के फसल की फोटो खींचो, ग्रेड अपने आप बण ज्यागा।",
+      scan: "हर बोरी खातर: 1. फसल धरती पै धरो अर 8 सेकंड चारों ओड़ चालो। 2. बोरी भरते होए हर निशान पै फोटो ल्यो। 3. फेर अगली बोरी। ऐप हर फोटो का ग्रेड देखै सै अर खरीदार नै रिपोर्ट दिखै सै।",
       default: "नीचे दिये ऑप्शन चुनो या हेल्पलाइन पै बात करो।"
     }
   }
 };
 
 // ==================== 1. CROP INTELLIGENCE & DYNAMIC PRICING ENGINE ====================
-
-const CROP_CATEGORIES = {
-  Vegetables: ['Tomato', 'Potato', 'Onion', 'Carrot', 'Cabbage', 'Cauliflower', 'Spinach', 'Brinjal', 'Okra', 'Peas', 'Bottle Gourd', 'Bitter Gourd', 'Capsicum', 'Chilli', 'Ginger', 'Garlic'],
-  Fruits: ['Apple', 'Banana', 'Mango', 'Orange', 'Grapes', 'Papaya', 'Pomegranate', 'Guava', 'Watermelon', 'Muskmelon', 'Custard Apple', 'Pineapple', 'Strawberry'],
-  Millets: ['Pearl Millet (Bajra)', 'Sorghum (Jowar)', 'Finger Millet (Ragi)', 'Foxtail Millet', 'Kodo Millet', 'Little Millet', 'Barnyard Millet', 'Proso Millet']
-};
-
-function compressImageToDataUrl(file, maxWidth = 800, quality = 0.78) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Failed to read image file.'));
-    reader.onload = (ev) => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('Invalid image file.'));
-      img.onload = () => {
-        const scale = Math.min(1, maxWidth / (img.width || maxWidth));
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.round((img.width || maxWidth) * scale);
-        canvas.height = Math.round((img.height || maxWidth) * scale);
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL('image/jpeg', quality));
-      };
-      img.src = ev.target.result;
-    };
-    reader.readAsDataURL(file);
-  });
-}
 
 async function generateSHA256Seal(payloadObj) {
   const data = new TextEncoder().encode(JSON.stringify(payloadObj));
@@ -1477,7 +1451,7 @@ function ProtectedRoute({ children }) {
 // ==================== 5. MAIN DASHBOARD (CORPORATE B2B UI + COMPACT MOBILE MARKETPLACE) ====================
 
 // What the farmer is about to sell: sacks, and the weight of one sack.
-const EMPTY_LOT = { name: '', sacks: '', sackKg: USUAL_SACK_KG, price: '', grade: 'B', description: '', imagePreview: null, priceEditedByUser: false, heapPass: '', heapSacks: 0, mix: null };
+const EMPTY_LOT = { name: '', sacks: '', sackKg: USUAL_SACK_KG, price: '', grade: 'B', description: '', imagePreview: null, priceEditedByUser: false, heapPass: '', heapSacks: 0, mix: null, demo: false };
 
 const WIDE = window.matchMedia('(min-width: 768px)').matches;
 const PAGES = [['listings', Package], ['orders', ShoppingBag], ['transactions', IndianRupee], ['mandi', BarChart3], ['khetscore', CreditCard], ['transport', Truck], ['support', HelpCircle]];
@@ -1488,7 +1462,6 @@ function Dashboard() {
   const [user, setUser] = useState(null);
   const [farmerData, setFarmerData] = useState(null);
   const [view, setView] = useState('listings');
-  const [showAddForm, setShowAddForm] = useState(false);
   const [showCameraModal, setShowCameraModal] = useState(false);
   const [showPriceDiscovery, setShowPriceDiscovery] = useState(false);
   const [mandi, setMandi] = useState(null);
@@ -1522,10 +1495,11 @@ function Dashboard() {
   const [chatOpen, setChatOpen] = useState(false);
 
   const [searchTerm, setSearchTerm] = useState('');
+  // Admins can show single pieces for a demo. Real selling always goes through the Heap Pass.
+  const [demoPhotos, setDemoPhotos] = useState(false);
   const [allRates, setAllRates] = useState(false);
 
   const [newListing, setNewListing] = useState(EMPTY_LOT);
-  const [scanHeap, setScanHeap] = useState(false);
 
   // Everything on screen follows the database live. Money and score are only read, never written here.
   useEffect(() => {
@@ -1538,6 +1512,7 @@ function Dashboard() {
         const failed = (what) => (err) => { console.error(what, err); showNotice(`${what} could not be loaded. Please refresh.`, 'error'); };
         const rows = (snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt));
         stops = [
+          onSnapshot(doc(db, 'settings', 'app'), (s) => setDemoPhotos(s.data()?.singlePhoto === true), () => {}),
           onSnapshot(doc(db, 'farmers', u.uid), (s) => setFarmerData(s.data() || null), failed('Your profile')),
           onSnapshot(query(collection(db, 'listings'), where('farmerId', '==', u.uid)), (s) => setListings(rows(s).filter((l) => l.status !== 'removed')), failed('Your produce')),
           onSnapshot(query(collection(db, 'orders'), where('farmerId', '==', u.uid)), (s) => setOrders(rows(s).map(normalizeOrder)), failed('Your orders'))
@@ -1565,30 +1540,8 @@ function Dashboard() {
   const ratings = orders.filter((o) => o.rating);
   const liveListings = listings.filter(isListingLive);
 
-  const handleImageUpload = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (file.size > 5000000) {
-      showNotice('Image too large! Please choose an image smaller than 5MB.', 'error');
-      return;
-    }
-    try {
-      const compressed = await compressImageToDataUrl(file, 800, 0.78);
-      setNewListing(prev => ({ ...prev, imageFile: file, imagePreview: compressed }));
-    } catch (err) {
-      showNotice(err.message || 'Could not process image.', 'error');
-    }
-  };
-
-  const handleAddListing = (e) => {
-    e.preventDefault();
-    if (!newListing.price) setNewListing({ ...newListing, price: suggestedPrice(mandi, newListing.name, newListing.grade), priceEditedByUser: false });
-    else setNewListing({ ...newListing, priceEditedByUser: true });
-    setShowPriceDiscovery(true);
-  };
-
-  // Used by the form and by voice.
-  const publishListing = async ({ name, sacks, sackKg, price, grade, description = '', image = '', heapPass = '', heapSacks = 0, mix = null }) => {
+  // Only a scan leads here. The database refuses everything else.
+  const publishListing = async ({ name, sacks, sackKg, price, grade, description = '', image = '', heapPass = '', heapSacks = 0, mix = null, demo = false }) => {
     const size = Math.round(Number(sackKg));
     const count = Math.round(Number(sacks));
     const kg = count * size;
@@ -1619,7 +1572,8 @@ function Dashboard() {
       sackKg: size,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-      ...(heapPass ? { heapPass, mix } : {})
+      ...(heapPass ? { heapPass, mix } : {}),
+      ...(demo ? { demo: true } : {})
     };
     if (!heapPass) return void await addDoc(collection(db, 'listings'), lot);
     // A Heap Pass has one fixed place in the market, so the same heap cannot be listed twice.
@@ -1634,7 +1588,6 @@ function Dashboard() {
       await publishListing({ ...newListing, image: newListing.imagePreview || '' });
       showNotice('Your produce is now on sale.', 'success');
       setShowPriceDiscovery(false);
-      setShowAddForm(false);
       // A scan can give Grade B and Grade C sacks. The next one follows by itself.
       if (scannedItems.length > 0) openLots(scannedItems); else setNewListing(EMPTY_LOT);
     } catch (error) {
@@ -1692,21 +1645,19 @@ function Dashboard() {
   const openLots = ([lot, ...rest]) => {
     setNewListing({
       ...EMPTY_LOT, name: lot.name, grade: lot.grade, sacks: String(lot.sacks), sackKg: lot.sackKg, price: suggestedPrice(mandi, lot.name, lot.grade),
-      heapPass: lot.heapPass || '', heapSacks: lot.heapPass ? lot.sacks : 0, mix: lot.mix || null, imagePreview: lot.image,
-      description: lot.mix ? `Sold in sacks of ${lot.sackKg} kg, not sorted. Heap Pass: ${gradeText(lot)}, checked from ${lot.sacksChecked} random sacks.` : `Grade ${lot.grade} from a photo check. ${lot.grade === 'C' ? 'For purees, gravies and processing.' : 'Firm, for kitchen chopping.'}`
+      heapPass: lot.heapPass || '', heapSacks: lot.heapPass ? lot.sacks : 0, mix: lot.mix || null, demo: Boolean(lot.demo), imagePreview: lot.image,
+      description: lot.mix ? `Sold in sacks of ${lot.sackKg} kg, not sorted. Heap Pass: ${gradeText(lot)}. All ${lot.sacksChecked} sacks were checked while they were filled.` : `Grade ${lot.grade} from a photo check. ${lot.grade === 'C' ? 'For purees, gravies and processing.' : 'Firm, for kitchen chopping.'}`
     });
     setScannedItems(rest);
     setIsAutoFilled(true);
     setShowPriceDiscovery(true);
   };
-  const openScanner = (heap = false) => { setScannedItems([]); setScanHeap(heap); setShowCameraModal(true); };
-  const openForm = () => { setIsAutoFilled(false); setNewListing(EMPTY_LOT); setShowCameraModal(false); setView('listings'); setShowAddForm(true); };
+  const openScanner = () => { setScannedItems([]); setShowCameraModal(true); };
 
   const voiceActions = {
-    go: (next) => { setShowCameraModal(false); setShowPriceDiscovery(false); setShowAddForm(false); setView(next); window.scrollTo({ top: 0 }); },
+    go: (next) => { setShowCameraModal(false); setShowPriceDiscovery(false); setView(next); window.scrollTo({ top: 0 }); },
     showListing: (l, on) => changeListing(l, { status: on ? 'active' : 'paused' }),
     scan: () => openScanner(),
-    publish: (d) => publishListing({ name: d.crop, sacks: d.sacks, sackKg: d.sackKg, price: d.price, grade: d.grade }),
     order: (o, action) => callApi(auth, 'orders', { action, orderId: o.id }),
     removeListing: (l) => changeListing(l, { status: 'removed' }),
     setPrice: (l, price) => changeListing(l, { price, originalPrice: price })
@@ -1774,6 +1725,15 @@ function Dashboard() {
       )}
 
       <OrderBell orders={orders} lang={lang} notify={showNotice} />
+      <Arrivals orders={orders} side="farm" firestore={FIRESTORE} db={db} onOpen={() => voiceActions.go('orders')} words={(kind, o, minutes) => {
+        const v = vehicleWord(vehicleOf(o));
+        const stop = o.highway ? o.farmAddress : farmerData?.farmName || 'your farm';
+        const at = o.times?.pickup ? tx(lang, 'aboutAt', { t: clockTime(toMs(o.times.pickup)) }) : '';
+        const bring = o.highway ? `${tx(lang, 'bringTo', { n: sackCount(o.items) })} ${stop}` : '';
+        if (kind === 'found') return { title: tx(lang, 'rideFound', { v, crop: o.items.map((i) => cropIn(lang, i.name)).join(', ') }), body: [bring, at].filter(Boolean).join(', ') };
+        if (kind === 'moving') return null;
+        return { title: tx(lang, kind === 'here' ? 'rideNow' : 'rideSoon', { v, stop, n: minutes }), body: bring || o.riderName };
+      }} />
       {showProfile && (
         <ProfileDialog title={farmerData?.farmName || t('farmName')} profile={farmerData} onClose={() => setShowProfile(false)}
           fields={[['farmerName', t('yourName')], ['farmName', t('farmName')], ['phone', t('phone')], ['location', t('location'), 'Include the area and city, for example: Azara, Guwahati'], ['upiId', 'UPI ID', 'KhetFlow sends your payments here']]}
@@ -1803,13 +1763,11 @@ function Dashboard() {
       <main className="relative max-w-7xl mx-auto px-3 md:px-6 lg:px-8 py-3 md:py-6">
         {view === 'listings' && <>
           <WeatherWidget weather={weather} location={farmerData?.location} />
-          <Home lang={lang} t={t} weather={weather} listings={listings} orders={orders} earned={totalEarnings} pending={pendingEarnings} score={khetScore} onScan={() => openScanner()} onHand={openForm} onTrack={() => setShowTrackingList(true)} go={voiceActions.go}
+          <Home lang={lang} t={t} weather={weather} listings={listings} orders={orders} earned={totalEarnings} pending={pendingEarnings} score={khetScore} onScan={() => openScanner()} onTrack={() => setShowTrackingList(true)} go={voiceActions.go}
             lotActions={(l) => ({
               onPrice: () => setEditing({ kind: 'price', listing: l, value: l.price }), onStock: () => setEditing({ kind: 'stock', listing: l, value: l.sackKg ? 1 : 50 }), onToggle: () => changeListing(l, { status: l.status === 'active' ? 'paused' : 'active' }).catch(() => {}),
               onCode: () => { setSelectedListing(l); setSelectedOrderForQR(null); setShowQRModal(true); }, onRemove: () => setConfirmDeleteId(l.id)
-            })}>
-            {showAddForm && <SellForm lang={lang} t={t} crops={CROP_CATEGORIES} listing={newListing} setListing={setNewListing} onPhoto={handleImageUpload} onSubmit={handleAddListing} busy={uploading} onClose={() => setShowAddForm(false)} />}
-          </Home>
+            })} />
         </>}
 
         {/* --- MANDI RATES TAB --- */}
@@ -2107,7 +2065,7 @@ function Dashboard() {
       </main>
 
       {showCameraModal && (
-        <ProduceScanner lang={lang} wholeHeap={scanHeap} onClose={() => setShowCameraModal(false)} onManual={openForm} onComplete={(lots) => { setShowCameraModal(false); openLots(lots); }} />
+        <ProduceScanner lang={lang} demo={demoPhotos} onClose={() => setShowCameraModal(false)} onComplete={(lots) => { setShowCameraModal(false); openLots(lots); }} />
       )}
 
       {/* On phones the main pages are at the bottom, where the thumb is. */}

@@ -51,6 +51,9 @@ export const TRANSITIONS = {
   rider_release: { roles: ['rider', 'admin'], from: [S.ASSIGNED], to: S.READY },
   pickup: { roles: ['rider', 'farmer'], from: [S.ASSIGNED], to: S.PICKED_UP },
   deliver: { roles: ['rider', 'farmer'], from: [S.PICKED_UP], to: S.DELIVERED },
+  // Two vehicles share a trip: the second driver takes the sacks over, or the first one carries on alone.
+  handover: { roles: ['rider'], from: [S.PICKED_UP], to: S.PICKED_UP },
+  carry_on: { roles: ['rider', 'admin'], from: [S.PICKED_UP], to: S.PICKED_UP },
   confirm_receipt: { roles: ['business', 'admin'], from: [S.DELIVERED], to: S.COMPLETED },
   cancel: {
     roles: ['business', 'admin'],
@@ -142,8 +145,9 @@ export function buildTimeline(order) {
     { key: 'farmer_accept', label: 'Accepted by farmer', event: find('farmer_accept') },
     { key: 'mark_ready', label: 'Packed and ready', event: find('mark_ready') },
     { key: 'rider_accept', label: 'Rider assigned', event: [...events].reverse().find((e) => e.type === 'rider_accept') },
-    { key: 'pickup', label: 'Picked up from farm', event: find('pickup') },
-    { key: 'deliver', label: online ? 'Delivered' : 'Delivered and payment collected', event: find('deliver') },
+    { key: 'pickup', label: order?.highway ? `Picked up at the ${order.highway.from} stop` : 'Picked up from farm', event: find('pickup') },
+    ...(order?.relay ? [{ key: 'handover', label: `Changed vehicle at ${order.relay.stop.name}`, event: find('handover') }] : []),
+    { key: 'deliver', label: `${order?.highway ? `Handed over at the ${order.highway.to} stop` : 'Delivered'}${online ? '' : ' and payment collected'}`, event: find('deliver') },
     { key: 'confirm_receipt', label: 'Kitchen confirmed receipt', event: find('confirm_receipt') }
   ];
   if (order?.status === S.READY) {
@@ -262,7 +266,11 @@ export function normalizeOrder(order) {
 }
 
 export const farmerEarning = (order) => Math.round((Number(order.produceValue) || 0) * (1 - PLATFORM_FEE_RATE) * 100) / 100;
-export const riderEarning = (order) => Math.floor((Number(order.deliveryFee) || 0) * (1 - PLATFORM_FEE_RATE));
+// Drivers get 90% of what the kitchen paid. Older orders promised 90% of the full price, so that stays.
+export const riderEarning = (order) => order.riderPay ?? Math.floor((Number(order.soloFee ?? order.deliveryFee) || 0) * (1 - PLATFORM_FEE_RATE));
+// What one of the drivers gets, when two of them share the trip.
+export const payFor = (order, uid) => (order.relay ? (order.relay.first.riderId === uid ? order.relay.first.pay : order.relay.second.pay) : riderEarning(order));
+export const sackCount = (items = []) => items.reduce((n, i) => n + (i.sackKg ? Math.round(i.kg / i.sackKg) : 1), 0);
 export const orderCode = (id = '') => id.slice(0, 8).toUpperCase();
 
 // Orders that have waited too long in one step, so an admin should look.

@@ -21,5 +21,6 @@ export const storage = getStorage(app);
 // Local testing only: npm run dev with VITE_USE_EMULATORS=1 uses a private database on this computer.
 if (import.meta.env.DEV && import.meta.env.VITE_USE_EMULATORS) {
   connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
-  connectFirestoreEmulator(db, '127.0.0.1', 8085);
+  // A browser opens at most 6 connections to one address, so every app gets its own name for this computer.
+  connectFirestoreEmulator(db, `app${window.location.port}.localhost`, 8085);
 }

@@ -8,13 +8,16 @@ import { joinGrades } from '../../shared/gradeCheck.js';
 
 // The pieces that are easiest to see are checked. In a pile, that is a fair sample of what the photo shows.
 const MAX_CHECKED = 24;
+// A sack has six photos or more, so fewer pieces from each one are enough, and the farmer waits only half as long.
+const QUICK_CHECKED = 12;
 
-export async function lookAt(img, crop) {
-  const { pieces, crop: name } = await findPieces(img, crop);
+// quick: for a heap, where the share of good pieces matters and not the count.
+export async function lookAt(img, crop, { quick = false } = {}) {
+  const { pieces, crop: name } = await findPieces(img, crop, { enough: quick ? QUICK_CHECKED : Infinity });
   if (!pieces.length) throw new UserError('No crop found in this photo. Go closer, in good light, and try again.', 422, 'empty');
 
   const size = ({ box }) => (box[2] - box[0]) * (box[3] - box[1]);
-  const clear = pieces.map((_, i) => i).sort((a, b) => size(pieces[b]) * pieces[b].score - size(pieces[a]) * pieces[a].score).slice(0, MAX_CHECKED);
+  const clear = pieces.map((_, i) => i).sort((a, b) => size(pieces[b]) * pieces[b].score - size(pieces[a]) * pieces[a].score).slice(0, quick ? QUICK_CHECKED : MAX_CHECKED);
   const squares = clear.map((i) => squareAround(img, pieces[i].box));
   const own = await judgePieces(name, img, squares);
   // The sheet is only asked about pieces that our grader does not know, is not sure about, or calls bad

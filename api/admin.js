@@ -83,7 +83,7 @@ export default endpoint({
 
   // Records that KhetFlow has sent the money by bank or UPI. This does not move money itself.
   mark_paid: admin('mark_paid', async (who, b) => {
-    const side = b.side === 'rider' ? 'rider' : 'farmer';
+    const side = ['rider', 'firstRider'].includes(b.side) ? b.side : 'farmer';
     const reference = text(b.reference, 80);
     if (reference.length < 4) throw new UserError('Please enter the bank or UPI reference number.');
     const { ref } = await docIn('payouts', b.orderId, 'Payout');
@@ -93,8 +93,8 @@ export default endpoint({
       if (o?.complaintOpen) throw new UserError('This order has an open complaint. Resolve it before paying out.', 409);
       if (p[`${side}State`] !== 'due') throw new UserError('This payout is not due.', 409);
       tx.update(ref, { [`${side}State`]: 'paid', [`${side}Reference`]: reference, [`${side}PaidAt`]: Timestamp.now() });
-      const other = side === 'farmer' ? 'riderState' : 'farmerState';
-      if (p[other] !== 'due' && o?.payment?.state === PAYMENT_STATE.RELEASE_DUE) tx.update(orderRef, { 'payment.state': PAYMENT_STATE.RELEASED });
+      const others = ['farmer', 'rider', 'firstRider'].filter((x) => x !== side);
+      if (others.every((x) => p[`${x}State`] !== 'due') && o?.payment?.state === PAYMENT_STATE.RELEASE_DUE) tx.update(orderRef, { 'payment.state': PAYMENT_STATE.RELEASED });
       return p[`${side}Amount`];
     });
     return { target: ref.id, details: { side, reference, amount } };
@@ -127,6 +127,22 @@ export default endpoint({
       await Promise.all(live.docs.filter((d) => d.data().status === 'active').map((d) => d.ref.update({ status: 'paused' })));
     }
     return { target: ref.id, details: { role: b.role, ...change, reason } };
+  }),
+
+  // A bus may carry sacks only after someone at KhetFlow has seen its licence number and photo.
+  check_bus: admin('check_bus', async (who, b) => {
+    const { ref } = await docIn('riders', b.uid, 'Driver');
+    const { ref: papers, data } = await docIn('bus_papers', b.uid, 'Bus papers');
+    const good = b.good === true;
+    const reason = good ? '' : needReason(b);
+    await Promise.all([ref.update({ busCheck: good ? 'ok' : 'refused', busNote: reason }), papers.update({ state: good ? 'ok' : 'refused', reason, updatedAt: Timestamp.now() })]);
+    return { target: ref.id, details: { good, reason, licence: data.licence, vehicleNumber: data.vehicleNumber } };
+  }),
+
+  // The photo of single pieces is only for showing how the grading works. Real selling goes through the Heap Pass.
+  set_demo: admin('set_demo', async (who, b) => {
+    await db().collection('settings').doc('app').set({ singlePhoto: b.on === true, updatedAt: Timestamp.now() }, { merge: true });
+    return { target: 'settings/app', details: { singlePhoto: b.on === true } };
   }),
 
   set_listing: admin('set_listing', async (who, b) => {

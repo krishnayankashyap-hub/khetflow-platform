@@ -3,17 +3,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { Mic, Square } from 'lucide-react';
 import { callApi } from '../../../shared/api.js';
-import { splitSacks, USUAL_SACK_KG } from '../../../shared/orderRules.js';
 import { canActNow, understand } from '../../../shared/voiceIntent.js';
 import { auth } from '../firebase/config';
 import { browserSpeech, hasBrowserSpeech, openMic, recordSentence, speak } from '../lib/listen';
 import { cropIn, tx } from '../lib/text';
 import { useScreenOpen, voiceScreen } from '../lib/voiceScreen';
 
-const MAX_TURNS = 10;
 const SILENT_MS = 90_000;
-// "5 sacks", "5 sacks of 40 kilos" or just "200 kilos".
-const inSacks = (r, size = USUAL_SACK_KG) => (r.sacks > 0 ? { sacks: Math.round(r.sacks), sackKg: Math.min(100, Math.round(r.sackKg || size)) } : r.kg > 0 ? splitSacks(r.kg, size) : {});
 const rest = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export default function FarmerVoiceAssistant({ lang, setLang, actions, info }) {
@@ -112,29 +108,13 @@ export default function FarmerVoiceAssistant({ lang, setLang, actions, info }) {
 
     const isYes = async () => (await answer('confirm')).intent === 'yes';
 
-    const sell = async (first) => {
-      const draft = { crop: first.crop, ...inSacks(first), price: first.price, grade: first.grade || 'B' };
-      let quiet = 0;
-      for (let turn = 0; turn < MAX_TURNS && !signal.aborted; turn++) {
-        const need = !draft.crop ? 'crop' : !(draft.sacks > 0) ? 'sacks' : !(draft.price > 0) ? 'price' : 'confirm';
-        const name = draft.crop && cropIn(spoken, draft.crop);
-        const advice = draft.crop ? live.current.info.advice(draft.crop, draft.grade) : 0;
-        await say({ crop: 'askCrop', sacks: 'askSackCount', price: 'askPrice', confirm: 'confirm' }[need], { crop: name, sacks: draft.sacks, size: draft.sackKg, price: need === 'price' ? advice : draft.price, grade: draft.grade });
-        const r = await answer(need);
-        if (r.intent === 'stop') return;
-        if (r.intent === 'no') { await say('stopped'); return; }
-        if (r.intent === 'nothing' || r.intent === 'unknown') { quiet += 1; if (quiet >= 3) { await say('stopped'); return; } await say(r.intent === 'nothing' ? 'notHeard' : 'notKnown'); continue; }
-        quiet = 0;
-        if (r.intent === 'yes' && need === 'price') draft.price = advice;
-        else if (r.intent === 'yes' && need === 'confirm') {
-          setPhase('thinking');
-          await live.current.actions.publish({ ...draft, kg: draft.sacks * draft.sackKg });
-          await say('listed', { sacks: draft.sacks, crop: name });
-          return;
-        }
-        ['crop', 'price', 'grade'].forEach((k) => { if (r[k]) draft[k] = r[k]; });
-        Object.assign(draft, inSacks(r, draft.sackKg));
-      }
+    // Nothing is sold without a scan, so selling opens the camera. A crop that was named is already chosen there.
+    const sell = async (r) => {
+      live.current.actions.scan();
+      await rest(700);
+      if (r.crop) await voiceScreen()?.crop?.(r);
+      if (r.sackKg > 0) await voiceScreen()?.fill?.(r);
+      return say(r.crop ? 'sayStartHeap' : 'sayHeap');
     };
 
     // Commands for the screen that is open now, such as the scanner or the price.
@@ -169,7 +149,7 @@ export default function FarmerVoiceAssistant({ lang, setLang, actions, info }) {
         case 'weather': { a.go('listings'); const w = i.weather(); return w ? say('sayWeather', { temp: w.temp, rain: tx(spoken, w.rain ? 'rainYes' : 'rainNo') }) : say('sayHome'); }
         case 'language': spoken = r.lang; setLang(r.lang); return say('sayLang');
         case 'help': return say('sayHelp');
-        case 'scan': case 'capture': case 'heap': case 'few': a.scan(); if (r.intent === 'heap') { await rest(500); voiceScreen()?.heap?.(); } return say(r.intent === 'heap' ? 'sayHeap' : 'sayScan');
+        case 'scan': case 'capture': case 'heap': case 'few': a.scan(); return say('sayHeap');
         case 'close': a.go('listings'); return say('sayHome');
         case 'no': return say('stopped');
         // Talk that is not a command gets one short hint, and after that it is ignored.

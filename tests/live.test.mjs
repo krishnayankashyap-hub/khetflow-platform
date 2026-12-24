@@ -25,8 +25,8 @@ test('live: sends when the truck moves, once a minute when it stands, and not mo
 });
 
 test('live: an old place is marked, and only the own order gets its minutes', () => {
-  const data = { lat: 26.1, lon: 91.7, at: 5_000_000, eta: { a: 12 } };
-  assert.deepEqual(readLive(data, 'a', 5_010_000), { coords: [26.1, 91.7], minutes: 12, old: false, ageMs: 10_000 });
+  const data = { lat: 26.1, lon: 91.7, at: 5_000_000, vehicle: 'bus', eta: { a: 12 }, drop: { a: 40 } };
+  assert.deepEqual(readLive(data, 'a', 5_010_000), { coords: [26.1, 91.7], minutes: 12, dropMinutes: 40, vehicle: 'bus', old: false, ageMs: 10_000 });
   assert.equal(readLive(data, 'b', 5_010_000).minutes, null);
   assert.equal(readLive(data, 'a', 5_000_000 + LIVE_FRESH_MS + 1).old, true);
   assert.equal(readLive(null, 'a'), null);

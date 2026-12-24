@@ -1,5 +1,5 @@
 // Turns completed orders into the numbers behind the Insights graphs.
-import { farmerEarning, ORDER_STATUS, riderEarning } from '../../shared/orderRules.js';
+import { farmerEarning, ORDER_STATUS, payFor, riderEarning } from '../../shared/orderRules.js';
 
 // One fixed colour for each kind, checked for colour-blind viewers.
 export const COLOR = { farmer: '#1a8f63', business: '#2b6ed1', rider: '#e8871e', crop: '#a3459f' };
@@ -24,13 +24,16 @@ export function toRows(orders) {
       crop: i.name || 'Other', cropName: i.name || 'Other',
       sales: value + o.deliveryFee * share,
       farmerPay: farmerEarning({ produceValue: value }),
-      riderPay: riderEarning({ deliveryFee: o.soloFee ?? o.deliveryFee }) * share
+      riderPay: riderEarning(o) * share,
+      // When two drivers shared the trip, each gets their own part in the ranking.
+      ownPay: payFor(o, o.riderId) * share,
+      first: o.relay?.state === 'handed' ? { id: o.relay.first.riderId, name: o.relay.first.riderName || 'Unnamed rider', pay: o.relay.first.pay * share } : null
     };
   }));
 }
 
 // What "money" means for each kind of person.
-export const MONEY_OF = { farmer: 'farmerPay', business: 'sales', rider: 'riderPay', crop: 'value' };
+export const MONEY_OF = { farmer: 'farmerPay', business: 'sales', rider: 'ownPay', crop: 'value' };
 
 export function periodRange(period, now = Date.now()) {
   if (period === 'all') return { from: 0, before: null };
@@ -48,13 +51,17 @@ export function totals(rows) {
 
 export function rank(rows, kind, measure, max = 10) {
   const groups = new Map();
-  rows.forEach((r) => {
-    if (!r[kind]) return;
-    const g = groups.get(r[kind]) || { id: r[kind], name: r[`${kind}Name`], money: 0, kg: 0, ids: new Set() };
-    g.money += r[MONEY_OF[kind]];
+  const add = (r, id, name, money) => {
+    if (!id) return;
+    const g = groups.get(id) || { id, name, money: 0, kg: 0, ids: new Set() };
+    g.money += money;
     g.kg += r.kg;
     g.ids.add(r.orderId);
-    groups.set(r[kind], g);
+    groups.set(id, g);
+  };
+  rows.forEach((r) => {
+    add(r, r[kind], r[`${kind}Name`], r[MONEY_OF[kind]]);
+    if (kind === 'rider' && r.first) add(r, r.first.id, r.first.name, r.first.pay);
   });
   const list = [...groups.values()].map(({ ids, ...g }) => ({ ...g, orders: ids.size })).sort((a, b) => b[measure] - a[measure] || a.name.localeCompare(b.name));
   return { top: list.slice(0, max), count: list.length };

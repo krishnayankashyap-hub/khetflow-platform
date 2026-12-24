@@ -30,5 +30,22 @@ export function readLive(data, orderId, now = Date.now()) {
   if (!data || !Number.isFinite(data.lat) || !Number.isFinite(data.lon)) return null;
   const at = data.at?.toMillis?.() ?? (Number(data.at) || 0);
   const age = now - (at || now);
-  return { coords: [data.lat, data.lon], minutes: data.eta?.[orderId] ?? null, old: age > LIVE_FRESH_MS, ageMs: Math.max(0, age) };
+  return { coords: [data.lat, data.lon], minutes: data.eta?.[orderId] ?? null, dropMinutes: data.drop?.[orderId] ?? null, vehicle: data.vehicle || '', old: age > LIVE_FRESH_MS, ageMs: Math.max(0, age) };
 }
+
+// When a vehicle reaches the farmer (or the highway stop) and the kitchen. The live place counts first, the plan second.
+// { farm, kitchen }: each { at, minutes, live } or null when nothing is known yet.
+export function arrivals(order, truck, now = Date.now()) {
+  const plan = (t) => { const at = t?.toMillis?.() ?? (t?.seconds ? t.seconds * 1000 : 0); return at ? { at, minutes: Math.max(0, Math.round((at - now) / 60_000)), live: false } : null; };
+  const live = (minutes) => (truck && !truck.old && Number.isFinite(minutes) ? { at: now + minutes * 60_000, minutes, live: true } : null);
+  const toFarm = order.status === 'assigned';
+  const onBoard = order.status === 'picked_up';
+  // Until the second driver has the sacks, the first one cannot know when they reach the kitchen.
+  const shared = order.relay?.state === 'planned';
+  return {
+    farm: toFarm ? live(truck?.minutes) || plan(order.times?.pickup) : null,
+    handover: shared ? (onBoard ? live(truck?.minutes) : null) || plan(order.times?.handover) : null,
+    kitchen: (onBoard && !shared ? live(truck?.minutes) : null) || (toFarm && !shared ? live(truck?.dropMinutes) : null) || (toFarm || onBoard ? plan(order.times?.drop) : null)
+  };
+}
+export const clockTime = (ms) => new Date(ms).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });

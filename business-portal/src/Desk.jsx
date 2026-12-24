@@ -1,11 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import { signOut } from 'firebase/auth';
-import { collection, doc, onSnapshot, query, where } from 'firebase/firestore';
-import { ChevronDown, IndianRupee, LifeBuoy, MapPin, Package, Search, ShoppingCart, Store, UserRound } from 'lucide-react';
+import * as firestore from 'firebase/firestore';
+import { BellOff, BellRing, ChevronDown, IndianRupee, LifeBuoy, MapPin, Package, Search, ShoppingCart, Store, UserRound } from 'lucide-react';
+import { disableAlerts, enableAlerts } from '../../shared/alerts.js';
 import { callApi, fetchMandi, toMs } from '../../shared/api.js';
-import { isActiveOrder, isListingLive, normalizeOrder, toSacks } from '../../shared/orderRules.js';
+import { VEHICLE_NAMES } from '../../shared/highway.js';
+import { clockTime } from '../../shared/live.js';
+import { isActiveOrder, isListingLive, normalizeOrder, sackCount, toSacks } from '../../shared/orderRules.js';
 import { toast } from '../../shared/ui/kit.jsx';
+import Arrivals from '../../shared/ui/Arrivals.jsx';
 import Mark from '../../shared/ui/Mark.jsx';
+import { useAlertState } from '../../shared/ui/useAlerts.js';
 import Account from './Account.jsx';
 import Checkout from './Checkout.jsx';
 import { auth, db } from './firebase/config';
@@ -13,6 +18,28 @@ import Market from './Market.jsx';
 import Orders from './Orders.jsx';
 import Prices from './Prices.jsx';
 import Support from './Support.jsx';
+
+const { collection, doc, onSnapshot, query, where } = firestore;
+const STORE = { doc, onSnapshot };
+
+// The words of the "truck is coming" cards.
+function arrivalWords(kind, o, minutes) {
+  const v = VEHICLE_NAMES[o.vehicleType] || 'driver';
+  const what = `${o.items.map((i) => i.name).join(', ')}, ${sackCount(o.items)} ${sackCount(o.items) === 1 ? 'sack' : 'sacks'}`;
+  const where_ = o.highway ? o.deliveryAddress : 'your kitchen';
+  const at = o.times?.drop ? `About ${clockTime(toMs(o.times.drop))} at ${where_}` : `On the way to ${where_}`;
+  return {
+    found: { title: `A ${v} brings your sacks`, body: `${what}. ${at}` },
+    moving: { title: `Picked up: ${what}`, body: at },
+    soon: { title: o.highway ? `Your sacks reach ${o.highway.to} in ${minutes} min` : `Arriving in ${minutes} min`, body: o.highway ? `Collect ${what} at the ${where_}` : what },
+    here: { title: o.highway ? `The ${v} is at ${o.highway.to} now` : `The ${v} is at your kitchen`, body: `Tell your 4-digit code when you have ${what}` }
+  }[kind];
+}
+
+function Sound() {
+  const on = useAlertState() === 'on';
+  return <button type="button" className={`sound ${on ? 'on' : ''}`} aria-pressed={on} title={on ? 'Sound is on' : 'Turn on arrival sound'} aria-label={on ? 'Sound is on' : 'Turn on arrival sound'} onClick={() => (on ? disableAlerts() : enableAlerts())}>{on ? <BellRing size={18} /> : <BellOff size={18} />}</button>;
+}
 
 const NAV = [['market', 'Market', Store], ['orders', 'Orders', Package], ['prices', 'Mandi prices', IndianRupee], ['support', 'Help', LifeBuoy], ['account', 'Account', UserRound]];
 
@@ -82,6 +109,7 @@ export default function Desk({ user }) {
         <div className="top-in">
           <button type="button" className="logo" onClick={() => setPage('market')} aria-label="KhetFlow, go to the market"><Mark size={30} /><span>KhetFlow<small>for Business</small></span></button>
           <button type="button" className="place" onClick={() => setPage('account')}><MapPin size={18} /><span><small>Deliver to</small><b className="cut">{profile.address || 'Add your address'}</b></span><ChevronDown size={16} /></button>
+          <Sound />
           <button type="button" className="me" onClick={() => setPage('account')} aria-label="Account">{(profile.businessName || 'K')[0]}</button>
           <label className="seek"><Search size={19} /><input type="search" placeholder="Search onions, a farm or a town" aria-label="Search the market" value={search} onChange={(e) => seek(e.target.value)} /></label>
           <nav aria-label="Main">
@@ -90,6 +118,7 @@ export default function Desk({ user }) {
           </nav>
         </div>
       </header>
+      <Arrivals orders={orders} side="kitchen" firestore={STORE} db={db} words={arrivalWords} onOpen={showOrder} />
       <main className="main">
         {page === 'market' && <Market {...shared} />}
         {page === 'cart' && <Checkout {...shared} />}

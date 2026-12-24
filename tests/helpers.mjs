@@ -5,7 +5,9 @@ process.env.FIRESTORE_EMULATOR_HOST ||= '127.0.0.1:8085';
 process.env.FIREBASE_AUTH_EMULATOR_HOST ||= '127.0.0.1:9099';
 
 const realFetch = globalThis.fetch;
-export const outside = { roads: { first: 'ok', second: 'ok', asked: [] }, payments: {}, refunds: [], mandi: null, kitchens: null, mapAsked: 0 };
+// The highway from Boko to Khanapara, for tests about stops on the main road.
+const NH17 = [[25.9775, 91.234], [26.0477, 91.3857], [26.0935, 91.5339], [26.1149, 91.6142], [26.1555, 91.6625], [26.119, 91.8225]];
+export const outside = { roads: { first: 'ok', second: 'ok', asked: [], highway: false }, payments: {}, refunds: [], mandi: null, kitchens: null, mapAsked: 0 };
 
 // Outside services are replaced, so tests never touch the internet, Razorpay or real money.
 globalThis.fetch = async (url, init) => {
@@ -18,6 +20,13 @@ globalThis.fetch = async (url, init) => {
     if (outside.roads[road] === 'slow') return new Promise((_, no) => { init?.signal?.addEventListener('abort', () => no(new Error('stopped'))); });
     const pts = u.split('/driving/')[1].split('?')[0].split(';').map((p) => p.split(',').map(Number));
     const km = pts.slice(1).reduce((s, p, i) => s + Math.hypot((p[0] - pts[i][0]) * 100, (p[1] - pts[i][1]) * 111), 0) * 1.25;
+    if (outside.roads.highway) {
+      const [a, b] = [pts[0], pts.at(-1)];
+      const way = NH17.map(([lat, lon]) => [lon, lat]).filter(([lon]) => lon > Math.min(a[0], b[0]) + 0.001 && lon < Math.max(a[0], b[0]) - 0.001);
+      const path = [a, ...(a[0] < b[0] ? way : way.reverse()), b];
+      const long = path.slice(1).reduce((s, p, i) => s + Math.hypot((p[0] - path[i][0]) * 100, (p[1] - path[i][1]) * 111), 0);
+      return json({ routes: [{ distance: long * 1000, duration: long * 90, geometry: { coordinates: [a, ...path.slice(1).flatMap((p, i) => Array.from({ length: 8 }, (_, k) => path[i].map((v, n) => v + ((p[n] - v) * (k + 1)) / 8)))] }, legs: [] }] });
+    }
     const line = Array.from({ length: 41 }, (_, i) => pts[0].map((v, k) => v + ((pts.at(-1)[k] - v) * i) / 40));
     return json({ routes: [{ distance: km * 1000, duration: km * 120, geometry: { coordinates: line }, legs: [] }] });
   }

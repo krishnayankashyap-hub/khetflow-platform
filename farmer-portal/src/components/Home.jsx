@@ -66,10 +66,10 @@ function Box({ icon: Icon, tone, value, label, onClick }) {
   );
 }
 
-export default function Home({ lang, t, weather, listings, orders, earned, pending, score, onScan, onHand, onTrack, go, lotActions, children }) {
+export default function Home({ lang, t, weather, listings, orders, earned, pending, score, onScan, onTrack, go, lotActions }) {
   return (
     <div className="animate-in fade-in duration-300">
-      <div className={`${children ? 'hidden md:grid' : 'grid'} grid-cols-3 md:grid-cols-5 gap-2 md:gap-4 mb-3 md:mb-6`}>
+      <div className="grid grid-cols-3 md:grid-cols-5 gap-2 md:gap-4 mb-3 md:mb-6">
         <div className={`${box} md:hidden`}>
           <span className="w-6 h-6 rounded-lg grid place-items-center bg-amber-50 text-amber-500">{weather?.rain ? <CloudRain className="w-3.5 h-3.5 text-blue-500" /> : <Sun className="w-3.5 h-3.5" />}</span>
           <span className="block mt-1"><b className="block text-base font-black text-slate-900 leading-none num">{weather ? `${weather.temp}°C` : '…'}</b><span className="block text-slate-500 font-bold text-[10px] mt-0.5 truncate">{weather ? tx(lang, weather.rain ? 'rainSoon' : 'noRain') : ''}</span></span>
@@ -84,18 +84,15 @@ export default function Home({ lang, t, weather, listings, orders, earned, pendi
         <Box icon={TrendingUp} tone="bg-blue-50 text-blue-600" value={orders.length} label={t('orders')} onClick={() => go('orders')} />
       </div>
 
-      {children || (
-        <div id="produce" className="flex justify-between items-center gap-2 mb-3 md:mb-6 bg-white border border-slate-200/80 px-3 py-2 md:px-5 md:py-3 rounded-xl md:rounded-2xl shadow-sm">
-          <h2 className="text-sm md:text-xl font-black text-slate-900 truncate">{t('yourHarvest')}</h2>
-          <div className="flex items-center gap-1.5 md:gap-2.5 shrink-0">
-            <button type="button" onClick={onTrack} className="kb line !min-h-[40px] !px-3 !text-xs">{tx(lang, 'track')}</button>
-            <button type="button" onClick={onScan} className="kb !min-h-[40px] !px-3.5 !text-xs !hidden md:!inline-flex"><ScanLine className="w-4 h-4" />{tx(lang, 'scan')}</button>
-            <button type="button" onClick={onHand} className="kb !min-h-[40px] !px-3 !text-xs !bg-slate-900 hover:!bg-black"><Plus className="w-4 h-4" />{tx(lang, 'add')}</button>
-          </div>
+      <div id="produce" className="flex justify-between items-center gap-2 mb-3 md:mb-6 bg-white border border-slate-200/80 px-3 py-2 md:px-5 md:py-3 rounded-xl md:rounded-2xl shadow-sm">
+        <h2 className="text-sm md:text-xl font-black text-slate-900 truncate">{t('yourHarvest')}</h2>
+        <div className="flex items-center gap-1.5 md:gap-2.5 shrink-0">
+          <button type="button" onClick={onTrack} className="kb line !min-h-[40px] !px-3 !text-xs">{tx(lang, 'track')}</button>
+          <button type="button" onClick={onScan} className="kb !min-h-[40px] !px-3.5 !text-xs"><ScanLine className="w-4 h-4" />{tx(lang, 'scan')}</button>
         </div>
-      )}
+      </div>
 
-      {!listings.length ? !children && (
+      {!listings.length ? (
         <div className="panel p-8 md:p-10 text-center">
           <Package className="w-12 h-12 text-slate-300 mx-auto mb-2.5" /><h3 className="text-base md:text-lg font-black text-slate-900">{t('noListings')}</h3><p className="text-slate-500 font-medium mt-1 mb-4 text-sm">{tx(lang, 'noLotsHelp')}</p>
           <button type="button" onClick={onScan} className="kb"><ScanLine className="w-4 h-4" /> {tx(lang, 'scanBtn')}</button>

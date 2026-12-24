@@ -2,12 +2,12 @@
 
 ## 1. What the farmer does
 
-1. Presses **AI Scan** and takes one photo of a few items or a big heap.
+1. Presses **AI Scan**, chooses the crop and says how many kilos go into one sack.
 2. Sees the AI grades. They are locked. If the AI named the wrong crop, the farmer picks the right one and the AI grades again.
-3. Says how many sacks there are and how many kilos are in one sack. A whole heap goes through the Heap Pass, described at the end.
-4. Lists each batch with Price Discovery. The grade stays locked there too.
+3. Checks every sack with the Heap Pass, described at the end.
+4. Lists the heap with Price Discovery. The grade stays locked there too.
 
-If the AI cannot grade a photo, it cannot be listed from the scan. The farmer takes a closer photo or adds it by hand.
+If the AI cannot grade a photo, the farmer takes a closer one. Nothing can be listed by hand or by voice without a scan. The photo of single pieces is a demo that an admin turns on in the System page, and its listings are marked as demo.
 
 The lock is in the farmer app. The database does not check it yet, so it stops mistakes, not a determined cheat.
 
@@ -91,11 +91,12 @@ The small pictures in `tests/fixtures` are cut from the first three sets. `potat
 
 ## Heap Pass
 
-For a whole heap. The code is in `shared/heapPass.js` (maths), `api/_lib/heap.js` (server) and `HeapPass.jsx` (screens).
+The only way to sell. The code is in `shared/heapPass.js` (maths), `api/_lib/heap.js` (server) and `HeapPass.jsx` (screens).
 
-1. The farmer films a 15 second walk. The phone keeps the sharpest picture of each of 4 parts. This is only compared with the sacks.
-2. The farmer taps once per full sack. The server has picked one random sack in every part of the heap, and asks for a photo only when that sack is full.
-3. The report is the average of the checked sacks, with a margin that grows when few pieces were seen or the sacks differ.
+1. The produce of one sack lies on the ground. The farmer walks around it for 8 seconds, and the phone keeps the sharpest picture of each of 3 parts.
+2. The farmer takes a photo when the sack is one third, two thirds and completely full. If the first one differs from the ground by more than 15 points, or if more than 5% are rejects, the server asks for 5 photos instead of 3.
+3. The same again for the next sack. The ground and the filling count the same for each sack.
+4. The report is the average of all sacks, with a margin that grows when few pieces were seen or the sacks differ. It also shows each sack, the best and the weakest one.
 
-The result and the picked sacks stay on the server, the same photo cannot be sent twice, and the database refuses a listing that is heavier than the report or uses the same heap twice.
+The result stays on the server, the same photo cannot be sent twice, sacks that were done again are counted and shown, and the database refuses a listing that is heavier than the report or uses the same heap twice.
 Limits: it is an estimate from photos, it cannot see rot inside a piece, the weight is sacks times the weight that the farmer typed, and a farmer could still hold the camera over other produce.

@@ -15,7 +15,7 @@ export default function JobCard({ order: o, lang, busy, chosen, onPick, onTake, 
   const cod = o.payment.method === 'cod' && open;
   return (
     <article className={`job ${chosen ? 'on' : ''}`} onClick={onPick}>
-      <header><b className="job-pay num">{rupees(riderPay(o))}</b><span className="tagline num">{o.distanceKm} km</span><span className="tagline">{o.totalKg} kg</span><small className="num">#{orderCode(o.id).slice(0, 5)}</small></header>
+      <header><b className="job-pay num">{rupees(riderPay(o))}</b><span className="tagline num">{o.distanceKm} km</span><span className="tagline">{o.totalKg} kg</span>{o.highway && <span className="tagline road">{tx(lang, 'onRoadSell')}</span>}<small className="num">#{orderCode(o.id).slice(0, 5)}</small></header>
       <div className="job-way"><Place kind="from" name={o.farmName || 'Farm'} address={o.farmAddress} phone={o.farmerPhone} /><Place kind="to" name={o.businessName || 'Kitchen'} address={o.deliveryAddress} phone={o.businessPhone} /></div>
       <p className="job-goods">{o.items.map((i) => `${i.name}, ${amountText(i)}`).join('. ')}{cod && <span className="num">{tx(lang, 'collect')} <b>{rupees(o.totalAmount)}</b></span>}</p>
       {open && (

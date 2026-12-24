@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { signOut } from 'firebase/auth';
-import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
+import { collection, doc, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
 import { Activity, Banknote, BarChart3, ClipboardList, GraduationCap, Home, LifeBuoy, LogOut, MapPinned, Package, Sprout, Trash2, Truck, Users } from 'lucide-react';
 import { callApi } from '../../shared/api.js';
 import { isStuck, normalizeOrder } from '../../shared/orderRules.js';
@@ -43,16 +43,19 @@ export default function Console({ admin }) {
   const riders = useRows('riders', null);
   const listings = useRows('listings', null);
   const runs = useRows('runs', 'createdAt', 100);
+  const buses = useRows('bus_papers', null);
+  const [settings, setSettings] = useState({});
+  useEffect(() => onSnapshot(doc(db, 'settings', 'app'), (s) => setSettings(s.data() || {}), () => {}), []);
   const orders = useMemo(() => rawOrders?.map(normalizeOrder), [rawOrders]);
 
   const checkHealth = useCallback(() => callApi(auth, 'admin', { action: 'health' }).then((h) => setHealth(h.services)).catch((err) => setHealth({ error: err.message })), []);
   useEffect(() => { checkHealth(); const id = setInterval(checkHealth, 5 * 60_000); return () => clearInterval(id); }, [checkHealth]);
 
-  if (![orders, complaints, payouts, farmers, businesses, riders, listings, runs].every(Boolean)) return <Loading />;
+  if (![orders, complaints, payouts, farmers, businesses, riders, listings, runs, buses].every(Boolean)) return <Loading />;
   const act = async (action, data) => callApi(auth, 'admin', { action, ...data });
   const open = (where, id = '') => { setPage(where); setFocus(id); window.scrollTo(0, 0); };
-  const count = { complaints: complaints.filter((c) => c.status !== 'resolved').length, orders: orders.filter(isStuck).length, money: orders.filter((o) => o.payment?.state === 'REFUND_DUE').length + payouts.filter((p) => p.farmerState === 'due' || p.riderState === 'due').length };
-  const shared = { orders, complaints, payouts, farmers, businesses, riders, listings, runs, health, checkHealth, act, open, focus, setFocus };
+  const count = { complaints: complaints.filter((c) => c.status !== 'resolved').length, orders: orders.filter(isStuck).length, money: orders.filter((o) => o.payment?.state === 'REFUND_DUE').length + payouts.filter((p) => [p.farmerState, p.riderState, p.firstRiderState].includes('due')).length, people: buses.filter((b) => b.state === 'waiting').length };
+  const shared = { orders, complaints, payouts, farmers, businesses, riders, buses, settings, listings, runs, health, checkHealth, act, open, focus, setFocus };
   const Page = { home: Overview, live: LiveMap, insights: Insights, orders: Orders, complaints: Complaints, money: Money, people: People, listings: Listings, runs: Runs, grader: Grader, system: System, clean: CleanData, log: Log }[page];
 
   return (

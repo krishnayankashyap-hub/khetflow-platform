@@ -56,7 +56,7 @@ function Details({ lot, kg, setKg, less, mandi, onClose, onReport }) {
             <div><dt>{lot.mix ? 'What is inside' : 'Quality'}</dt><dd>{gradeText(lot)}</dd></div>
             <div><dt>Farm</dt><dd>{lot.farmName}, {lot.farmLocation}</dd></div>
           </dl>
-          {lot.mix && <><GradeShares mix={lot.mix} kg={lot.sackKg} /><p className="small muted">These sacks are not sorted. KhetFlow checked random sacks while the heap was being filled.</p></>}
+          {lot.mix && <><GradeShares mix={lot.mix} kg={lot.sackKg} /><p className="small muted">These sacks are not sorted. Every sack was checked on the ground and while it was filled.</p></>}
           {lot.heapPass && <button type="button" className="btn line" onClick={onReport}><PackageCheck size={17} /> See the Heap Pass report and photos</button>}
           <div className="details-buy"><span><small className="muted">{kg > 0 ? amountText({ kg, sackKg: lot.sackKg }) : 'Choose how much'}</small><b className="num">{kg > 0 ? rupees(kg * lot.price) : rupees(lot.sackKg ? sackPrice(lot) : lot.price)}</b></span><Stepper big lot={lot} kg={kg} setKg={setKg} /></div>
         </div>

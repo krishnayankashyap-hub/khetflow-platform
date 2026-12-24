@@ -29,6 +29,8 @@ export function locateOnRoute(route, point) {
 }
 
 const ROAD_FACTOR = 1.3;
+// A highway stop counts as passed when the road runs this close to it. Saved roads are a little simplified.
+const ON_ROAD_KM = 1.2;
 
 // How far along the road the truck is known to be: the last stop that is done.
 export function passedKm({ loads = [], doneStops = [] }) {
@@ -42,6 +44,9 @@ export function matchLoad(run, load) {
   if (drop.alongKm - pick.alongKm < 0.3) return null;
   // The truck has already driven past this farm.
   if (pick.alongKm < passedKm(run) - 0.5) return null;
+  // Highway sacks wait on the road itself. A vehicle that keeps to the main road takes nothing else.
+  if (load.highway) return pick.offKm <= ON_ROAD_KM && drop.offKm <= ON_ROAD_KM ? { detourKm: 0, pickAt: pick.alongKm, dropAt: drop.alongKm } : null;
+  if (run.mainRoadOnly) return null;
   const detourKm = Math.round((pick.offKm + drop.offKm) * 2 * ROAD_FACTOR * 10) / 10;
   if (detourKm > (run.maxDetourKm ?? DEFAULT_DETOUR_KM)) return null;
   return { detourKm, pickAt: pick.alongKm, dropAt: drop.alongKm };
@@ -88,7 +93,7 @@ export function planRun(run, loads) {
 // Lots a little too far off the road for the driver's own limit. They are shown, but never chosen for the driver.
 export function nearbyLoads(run, loads, reachKm = 30) {
   return loads
-    .filter((l) => l.kg <= run.freeKg && !matchLoad(run, l))
+    .filter((l) => !l.highway && l.kg <= run.freeKg && !matchLoad(run, l))
     .map((l) => ({ ...l, ...matchLoad({ ...run, maxDetourKm: reachKm }, l) }))
     .filter((l) => l.detourKm !== undefined)
     .sort((a, b) => a.detourKm - b.detourKm)
@@ -98,8 +103,8 @@ export function nearbyLoads(run, loads, reachKm = 30) {
 export function runStops(loads) {
   return loads
     .flatMap((l) => [
-      { type: 'pickup', at: l.pickAt, orderId: l.orderId, place: l.farmName, address: l.farmAddress, coords: l.farmCoords, kg: l.kg, crop: l.crop },
-      { type: 'drop', at: l.dropAt, orderId: l.orderId, place: l.businessName, address: l.deliveryAddress, coords: l.destCoords, kg: l.kg, crop: l.crop }
+      { type: 'pickup', at: l.pickAt, orderId: l.orderId, place: l.farmName, address: l.farmAddress, coords: l.farmCoords, kg: l.kg, crop: l.crop, handover: l.leg === 2, highway: Boolean(l.highway) },
+      { type: 'drop', at: l.dropAt, orderId: l.orderId, place: l.businessName, address: l.deliveryAddress, coords: l.destCoords, kg: l.kg, crop: l.crop, handover: l.leg === 1, highway: Boolean(l.highway) }
     ])
     .sort((a, b) => a.at - b.at || (a.type === 'pickup' ? -1 : 1));
 }
@@ -107,7 +112,7 @@ export function runStops(loads) {
 // Plan B: when nothing is on the driver's route, group the open loads into other routes worth driving.
 export function otherRoutes(loads, start, freeKg) {
   const groups = [];
-  loads.filter((l) => l.kg <= freeKg).forEach((l) => {
+  loads.filter((l) => l.kg <= freeKg && !l.highway).forEach((l) => {
     const group = groups.find((g) => haversineKm(g.from, l.farmCoords) < 6 && haversineKm(g.to, l.destCoords) < 6);
     if (group) group.loads.push(l);
     else groups.push({ from: l.farmCoords, to: l.destCoords, fromName: l.farmAddress, toName: l.deliveryAddress, loads: [l] });
