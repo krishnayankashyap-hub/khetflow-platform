@@ -34,6 +34,8 @@ const KNOWN_LOCALITIES = [
   ['jorabat', [26.0852, 91.8745]],
   ['sonapur', [26.1130, 91.9815]],
   ['mirza', [26.1039, 91.5468]],
+  ['chaygaon', [26.0550, 91.3703]],
+  ['lalmati', [26.1118, 91.7885]],
   ['amingaon', [26.1846, 91.6685]],
   ['north guwahati', [26.1886, 91.7160]],
   ['changsari', [26.2782, 91.6870]],
@@ -144,6 +146,20 @@ export function getQuickCoords(locationInput) {
   return matchFromList(text, CITY_FALLBACKS) || [...DEFAULT_HUB_COORDS];
 }
 
+// Many villages in India share a name. There is a Lalmati in Guwahati and three more in Madhya Pradesh, so the North East
+// is searched first, and the rest of India only when nothing is found there. Throws when the map service does not answer.
+const NORTH_EAST = '&viewbox=89.6,29.5,97.5,21.9&bounded=1';
+async function searchMap(text, headers = {}) {
+  for (const area of [NORTH_EAST, '']) {
+    const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=in${area}&q=${encodeURIComponent(text)}`, { signal: AbortSignal.timeout(4500), headers: { Accept: 'application/json', ...headers } });
+    if (!res.ok) throw new Error(`map service ${res.status}`);
+    const found = (await res.json())?.[0];
+    const coords = found && [Number(Number(found.lat).toFixed(5)), Number(Number(found.lon).toFixed(5))];
+    if (isValidCoords(coords)) return coords;
+  }
+  return null;
+}
+
 export async function geocodeLocation(locationInput, regionHint = 'Assam, India') {
   if (isValidCoords(locationInput)) return normalizeCoords(locationInput);
 
@@ -172,31 +188,11 @@ export async function geocodeLocation(locationInput, regionHint = 'Assam, India'
     ? cleaned
     : `${cleaned}, ${regionHint}`;
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 4500);
-  try {
-    const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=in&q=${encodeURIComponent(searchQuery)}`;
-    const res = await fetch(url, {
-      signal: controller.signal,
-      headers: { Accept: 'application/json' }
-    });
-    if (res.ok) {
-      const results = await res.json();
-      if (Array.isArray(results) && results.length > 0) {
-        const lat = Number(results[0].lat);
-        const lng = Number(results[0].lon);
-        if (Number.isFinite(lat) && Number.isFinite(lng)) {
-          const coords = [Number(lat.toFixed(5)), Number(lng.toFixed(5))];
-          memGeoCache.set(cacheKey, coords);
-          saveStoredGeoCache(cacheKey, coords);
-          return coords;
-        }
-      }
-    }
-  } catch {
-    // Graceful network fallback handled below
-  } finally {
-    clearTimeout(timer);
+  const coords = await searchMap(searchQuery).catch(() => null);
+  if (coords) {
+    memGeoCache.set(cacheKey, coords);
+    saveStoredGeoCache(cacheKey, coords);
+    return coords;
   }
 
   const fallback = matchFromList(cacheKey, CITY_FALLBACKS) || [...DEFAULT_HUB_COORDS];
@@ -213,19 +209,10 @@ export async function geocodeStrict(locationInput, headers = {}) {
   if (known) return known;
   const key = `strict:${text.toLowerCase()}`;
   if (memGeoCache.has(key)) return [...memGeoCache.get(key)];
-  try {
-    const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=in&q=${encodeURIComponent(text)}`;
-    const res = await fetch(url, { signal: AbortSignal.timeout(5000), headers: { Accept: 'application/json', ...headers } });
-    const found = res.ok ? (await res.json())[0] : null;
-    if (found) {
-      const coords = [Number(Number(found.lat).toFixed(5)), Number(Number(found.lon).toFixed(5))];
-      memGeoCache.set(key, coords);
-      return coords;
-    }
-  } catch {
-    // The map service did not answer: fall through to the city list
-  }
-  return matchFromList(text, CITY_FALLBACKS);
+  const coords = await searchMap(text, headers).catch(() => null);
+  if (coords) memGeoCache.set(key, coords);
+  // Nothing found, or no answer: the city is better than nothing.
+  return coords || matchFromList(text, CITY_FALLBACKS);
 }
 
 export function haversineKm(pointA, pointB) {

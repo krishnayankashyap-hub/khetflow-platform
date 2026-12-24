@@ -7,7 +7,7 @@ process.env.FIREBASE_AUTH_EMULATOR_HOST ||= '127.0.0.1:9099';
 const realFetch = globalThis.fetch;
 // The highway from Boko to Khanapara, for tests about stops on the main road.
 const NH17 = [[25.9775, 91.234], [26.0477, 91.3857], [26.0935, 91.5339], [26.1149, 91.6142], [26.1555, 91.6625], [26.119, 91.8225]];
-export const outside = { roads: { first: 'ok', second: 'ok', asked: [], highway: false }, payments: {}, refunds: [], mandi: null, kitchens: null, mapAsked: 0 };
+export const outside = { roads: { first: 'ok', second: 'ok', asked: [], highway: false }, payments: {}, refunds: [], mandi: null, kitchens: null, mapAsked: 0, places: null };
 
 // Outside services are replaced, so tests never touch the internet, Razorpay or real money.
 globalThis.fetch = async (url, init) => {
@@ -30,7 +30,7 @@ globalThis.fetch = async (url, init) => {
     const line = Array.from({ length: 41 }, (_, i) => pts[0].map((v, k) => v + ((pts.at(-1)[k] - v) * i) / 40));
     return json({ routes: [{ distance: km * 1000, duration: km * 120, geometry: { coordinates: line }, legs: [] }] });
   }
-  if (u.includes('nominatim')) return json([]);
+  if (u.includes('nominatim')) return json(outside.places?.(new URL(u).searchParams) || []);
   if (u.includes('overpass-api.de')) { outside.mapAsked += 1; return outside.kitchens ? json({ elements: outside.kitchens.map((total) => ({ tags: { total: String(total) } })) }) : json({}, 504); }
   if (u.includes('api.razorpay.com')) {
     if (u.endsWith('/orders')) { const b = JSON.parse(init.body); return json({ id: `order_${b.receipt}`, amount: b.amount }); }

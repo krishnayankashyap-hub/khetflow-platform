@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { before, beforeEach, test } from 'node:test';
-import { listing, ok, order, outside, people, place, store } from './helpers.mjs';
+import { call, listing, ok, order, outside, people, place, store } from './helpers.mjs';
 import { findRoad } from '../api/_lib/roads.js';
-import { fetchRoadRoute, unpackRoute } from '../shared/geoRouting.js';
+import { fetchRoadRoute, geocodeStrict, unpackRoute } from '../shared/geoRouting.js';
 import { matchLoad, nearbyLoads, passedKm, planRun } from '../shared/milkRun.js';
 
 let p;
@@ -96,4 +96,32 @@ test('trip: the order carries its road, and the trip gets the road through its s
   assert.ok(unpackRoute((await saved()).pathText).length > 5);
   await assert.rejects(ok(p.rider2, 'runs', { action: 'path', runId }), /404/);
   await assert.rejects(ok(p.rider, 'runs', { action: 'road', points: [[26, 91], ['x', 1]] }), /400/);
+});
+
+// The map service knows a Rampur in Assam and a more famous one in the west of India.
+const ASSAM = { lat: '26.1000', lon: '91.4000' };
+const WEST = { lat: '22.2179', lon: '77.0537' };
+const twoRampurs = (q) => (q.get('bounded') ? (/rampur/i.test(q.get('q')) ? [ASSAM] : []) : [WEST, ASSAM]);
+
+test('places: a name that many villages share is looked for in the North East first', async () => {
+  outside.places = twoRampurs;
+  assert.deepEqual(await geocodeStrict('Rampur'), [26.1, 91.4]);
+  assert.deepEqual(await geocodeStrict('Harda, Madhya Pradesh'), [22.2179, 77.0537], 'the rest of India is still found');
+  outside.places = null;
+  assert.equal(await geocodeStrict('Nowhere at all'), null);
+});
+
+test('cart: Chaygaon to Lalmati has a sensible road and price, and a wrong place never gets a price', async () => {
+  const l = await listing(p.farmer, { farmLocation: 'Chaygaon, Kamrup, Assam', price: 19, sackKg: 50, quantity: 150, initialQuantity: 150 });
+  const ask = (address) => call(p.kitchen, 'orders', { action: 'quote', items: [{ listingId: l.id, kg: 50 }], address });
+  const [farm] = (await ask('Lalmati')).body.farms;
+  assert.ok(farm.distanceKm > 35 && farm.distanceKm < 70, `${farm.distanceKm} km`);
+  assert.ok(farm.soloFee < 800, `₹${farm.soloFee}`);
+  assert.equal(farm.highway.drops[0].fee, 60);
+  assert.ok(farm.highway.drops[0].landed.perKg < 21);
+  outside.places = () => [WEST];
+  const far = await ask('Some other Lal place');
+  assert.equal(far.status, 400);
+  assert.match(JSON.stringify(far.body), /too far/);
+  outside.places = null;
 });

@@ -1,7 +1,7 @@
 // Orders: pricing, stock and every status change. All changes run inside a database transaction.
 import crypto from 'node:crypto';
 import process from 'node:process';
-import { calculateDeliveryFee, calculatePooledFee, geocodeStrict } from '../../shared/geoRouting.js';
+import { calculateDeliveryFee, calculatePooledFee, geocodeStrict, haversineKm } from '../../shared/geoRouting.js';
 import { calculateKhetScore } from '../../shared/khetScore.js';
 import { highwayFee, stopsFor, stopText, timeAt } from '../../shared/highway.js';
 import { findRoad } from './roads.js';
@@ -16,6 +16,8 @@ import { db, event, FieldValue, text, Timestamp, UserError } from './server.js';
 
 const S = ORDER_STATUS;
 const MAX_LINES = 20;
+// Fresh produce does not ride further than this. A longer way means that the address was found in the wrong place.
+const FARTHEST_KM = 500;
 export const paymentsReady = () => Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET);
 export const paymentsTestMode = () => String(process.env.RAZORPAY_KEY_ID || '').startsWith('rzp_test_');
 
@@ -96,6 +98,7 @@ export async function quote({ items, address }) {
 
   const result = await Promise.all(Object.values(farms).map(async (farm) => {
     const farmCoords = await locate(farm.farmAddress, `${farm.farmName}'s address`);
+    if (haversineKm(farmCoords, destCoords) > FARTHEST_KM) throw new UserError(`This address looks too far from ${farm.farmName}. Please write the area and the city, for example "Lalmati, Guwahati".`, 400, 'address');
     const route = await findRoad([farmCoords, destCoords]);
     const kg = Math.round(farm.items.reduce((s, i) => s + i.kg, 0) * 10) / 10;
     const produceValue = Math.round(farm.items.reduce((s, i) => s + i.kg * i.pricePerKg, 0) * 100) / 100;
