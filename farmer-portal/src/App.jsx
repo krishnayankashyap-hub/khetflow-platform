@@ -1761,7 +1761,6 @@ function Dashboard() {
       </header>
 
       <main className="relative max-w-7xl mx-auto px-3 md:px-6 lg:px-8 py-3 md:py-6">
-        {orders.some((x) => x.simulated) && <p className="mb-3 rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs font-bold text-amber-900">Simulated trial data. Sample orders, not real sales.</p>}
         {view === 'listings' && <>
           <WeatherWidget weather={weather} location={farmerData?.location} />
           <Home lang={lang} t={t} weather={weather} listings={listings} orders={orders} earned={totalEarnings} pending={pendingEarnings} score={khetScore} onScan={() => openScanner()} onTrack={() => setShowTrackingList(true)} go={voiceActions.go}

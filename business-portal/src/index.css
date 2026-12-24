@@ -106,5 +106,4 @@
 .sack-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; } .sack-row button { padding: 6px 10px 6px 6px; border: 1.5px solid transparent; border-radius: 10px; font-size: 13px; font-weight: 650; background: var(--brand-soft); color: var(--brand-2); } .sack-row button[aria-pressed=true] { border-color: var(--brand); } .sack-row .mid { background: #fef3c7; color: #92400e; } .sack-row i { display: inline-grid; place-items: center; min-width: 20px; height: 20px; margin-right: 6px; border-radius: 6px; background: #fff; font-style: normal; font-size: 11.5px; color: var(--ink-2); }
 @media (max-width: 860px) { .sound { width: 38px; height: 38px; border-radius: 50%; background: rgb(255 255 255 / 16%); color: var(--sun); } .sound.on { background: rgb(255 255 255 / 16%); color: #6ee7b7; } .collect .link { font-size: 13px; } }
 
-.simulated { margin-bottom: 12px; font-size: 13.5px; }
 .samples { margin: -4px 0 12px; }
