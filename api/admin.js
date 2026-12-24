@@ -1,4 +1,5 @@
 // Admin actions. Every one is checked against the admins list and written to the audit log.
+import fs from 'node:fs';
 import process from 'node:process';
 import { normalizeOrder, PAYMENT_STATE, SCHEMA_VERSION } from '../shared/orderRules.js';
 import { cleanData, deleteItem } from './_lib/cleanup.js';
@@ -27,7 +28,23 @@ const needReason = (b) => {
   return r;
 };
 
+// Sample orders for showing the admin portal. They are a file on the server, never in the database, so they cannot mix with
+// real orders. The file holds names and is not in the repository, so it can be missing.
+function simulatedTrial() {
+  try {
+    const trial = JSON.parse(fs.readFileSync(new URL('./_private/simulated-trial.json', import.meta.url), 'utf8'));
+    return trial.orders.every((o) => o.simulated === true) ? trial : null;
+  } catch {
+    return null;
+  }
+}
+
 export default endpoint({
+  simulated_trial: async (user) => {
+    await requireRole(user, 'admin');
+    return { trial: simulatedTrial() };
+  },
+
   health: async (user) => {
     await requireRole(user, 'admin');
     const expired = await sweepExpired(25);

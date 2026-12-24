@@ -13,6 +13,9 @@
       "maxDuration": 60,
       "includeFiles": "{api/_models/**,node_modules/onnxruntime-node/bin/napi-v6/linux/x64/**}",
       "excludeFiles": "node_modules/onnxruntime-node/bin/napi-v6/{darwin,win32}/**"
+    },
+    "api/admin.js": {
+      "includeFiles": "api/_private/**"
     }
   }
 }

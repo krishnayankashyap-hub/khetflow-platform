@@ -144,7 +144,7 @@ export function buildTimeline(order) {
     ...(online ? [{ key: 'payment_verified', label: 'Payment verified', event: find('payment_verified') }] : []),
     { key: 'farmer_accept', label: 'Accepted by farmer', event: find('farmer_accept') },
     { key: 'mark_ready', label: 'Packed and ready', event: find('mark_ready') },
-    { key: 'rider_accept', label: 'Rider assigned', event: [...events].reverse().find((e) => e.type === 'rider_accept') },
+    ...(order?.selfDelivery ? [] : [{ key: 'rider_accept', label: 'Rider assigned', event: [...events].reverse().find((e) => e.type === 'rider_accept') }]),
     { key: 'pickup', label: order?.highway ? `Picked up at the ${order.highway.from} stop` : 'Picked up from farm', event: find('pickup') },
     ...(order?.relay ? [{ key: 'handover', label: `Changed vehicle at ${order.relay.stop.name}`, event: find('handover') }] : []),
     { key: 'deliver', label: `${order?.highway ? `Handed over at the ${order.highway.to} stop` : 'Delivered'}${online ? '' : ' and payment collected'}`, event: find('deliver') },
@@ -152,7 +152,7 @@ export function buildTimeline(order) {
   ];
   if (order?.status === S.READY) {
     const rider = steps.find((s) => s.key === 'rider_accept');
-    rider.event = undefined;
+    if (rider) rider.event = undefined;
   }
   const next = steps.findIndex((s) => !s.event);
   const closed = [S.CANCELLED, S.EXPIRED].includes(order?.status);

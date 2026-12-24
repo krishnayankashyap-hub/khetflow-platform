@@ -136,3 +136,13 @@ test('nearby: counts real kitchens once, keeps the answer, and never invents one
   assert.equal(outside.mapAsked, asked, 'the map is not asked again');
   assert.equal((await call(p.kitchen, 'nearby', { action: 'kitchens' })).status, 403);
 });
+
+test('simulated trial: only admins get it, everything is marked, and nothing is written to the database', async () => {
+  const count = async () => (await (await store()).collection('orders').count().get()).data().count;
+  const before_ = await count();
+  for (const who of [p.farmer, p.kitchen, p.rider]) assert.equal((await call(who, 'admin', { action: 'simulated_trial' })).status, 403);
+  const { trial } = await ok(p.admin, 'admin', { action: 'simulated_trial' });
+  // The file is private, so on GitHub there is none.
+  if (trial) assert.ok([...trial.orders, ...trial.farmers, ...trial.businesses, ...trial.listings, ...trial.payouts].every((x) => x.simulated === true && !x.email));
+  assert.equal(await count(), before_);
+});

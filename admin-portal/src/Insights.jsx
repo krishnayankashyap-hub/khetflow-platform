@@ -60,7 +60,7 @@ export default function Insights({ orders }) {
   return (
     <>
       <div className="page-head"><div><h1>Insights</h1><p>From completed orders{!sample && orders.length >= 300 ? ', among the newest 300' : ''}. Click a name, a circle or a flow to follow it.</p></div>
-        <button className={`btn ${sample ? '' : 'line'}`} aria-pressed={sample} onClick={() => { setSample(!sample); setFocus(null); reset(() => setPeriod(sample ? '30' : '90')); }}><Sparkles size={17} />{sample ? 'Show real data' : 'Show sample data'}</button></div>
+        <button className={`btn ${sample ? '' : 'line'}`} aria-pressed={sample} onClick={() => { setSample(!sample); setFocus(null); reset(() => setPeriod(sample ? '30' : '90')); }}><Sparkles size={17} />{sample ? 'Back to the orders' : 'Show sample data'}</button></div>
       {sample ? <div className="note warn"><b>Sample data.</b> These names and numbers are made up to show how the page works. They are not KhetFlow sales.</div>
         : few && <div className="note">There are only a few completed orders, so the graphs look quiet. Press <b>Show sample data</b> to see them in action.</div>}
       <div className="row wrap" style={{ gap: 18 }}>
@@ -80,7 +80,7 @@ export default function Insights({ orders }) {
 
       {shown.length > 0 && <>
         <section className="card pad">
-          <div className="row between wrap" style={{ marginBottom: 14 }}><div><h2>Who is on top</h2><p className="small muted">{about}, adding up over time</p></div><div className="chips" role="group" aria-label="Show">{KINDS.map(([id, label]) => <button key={id} className="chip" aria-pressed={kind === id} style={kind === id ? { background: COLOR[id], borderColor: COLOR[id], color: id === 'rider' ? '#14211b' : '#fff' } : undefined} onClick={() => setKind(id)}>{label}</button>)}</div></div>
+          <div className="row between wrap" style={{ marginBottom: 14 }}><div><h2>Who is on top</h2><p className="small muted">{about}, adding up over time</p></div><div className="chips" role="group" aria-label="Show">{KINDS.filter(([id]) => id !== 'rider' || rows.some((r) => r.rider)).map(([id, label]) => <button key={id} className="chip" aria-pressed={kind === id} style={kind === id ? { background: COLOR[id], borderColor: COLOR[id], color: id === 'rider' ? '#14211b' : '#fff' } : undefined} onClick={() => setKind(id)}>{label}</button>)}</div></div>
           {raceSeries.length > 0 && raceRows.some((r) => r[kind]) ? <Race key={`${sample}${period}${kind}${measure}${zoom?.from}${focus?.kind === kind ? '' : focus?.id}`} rows={raceRows} kind={kind} measure={measure} series={raceSeries} format={format} label={bucket} focus={focus} onPick={pick} /> : <Empty title="Nothing in this period" />}
         </section>
         <div className="split">

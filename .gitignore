@@ -37,3 +37,6 @@ dist-ssr
 firebase-debug.log
 firestore-debug.log
 firepit-log.txt
+
+# Names for the simulated trial stay on this computer
+demo-data/

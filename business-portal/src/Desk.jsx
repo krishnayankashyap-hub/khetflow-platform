@@ -120,6 +120,7 @@ export default function Desk({ user }) {
       </header>
       <Arrivals orders={orders} side="kitchen" firestore={STORE} db={db} words={arrivalWords} onOpen={showOrder} />
       <main className="main">
+        {orders.some((x) => x.simulated) && <p className="note warn simulated"><b>Simulated trial data.</b> Sample orders, not real sales.</p>}
         {page === 'market' && <Market {...shared} />}
         {page === 'cart' && <Checkout {...shared} />}
         {page === 'orders' && <Orders {...shared} openId={openOrder} setOpenId={setOpenOrder} />}

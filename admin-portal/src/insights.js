@@ -20,11 +20,12 @@ export function toRows(orders) {
       orderId: o.id, at: ms(o.createdAt), kg: i.kg, value, from: o.farmCoords || null, to: o.destCoords || null,
       farmer: o.farmerId, farmerName: o.farmName || o.farmerName || 'Unnamed farm',
       business: o.businessId, businessName: o.businessName || 'Unnamed kitchen',
-      rider: o.riderId || '', riderName: o.riderName || 'Unnamed rider',
+      rider: o.selfDelivery ? '' : o.riderId || '', riderName: o.riderName || 'Unnamed rider',
       crop: i.name || 'Other', cropName: i.name || 'Other',
       sales: value + o.deliveryFee * share,
-      farmerPay: farmerEarning({ produceValue: value }),
-      riderPay: riderEarning(o) * share,
+      // A farmer who delivers personally earns the delivery too.
+      farmerPay: farmerEarning({ produceValue: value }) + (o.selfDelivery ? riderEarning(o) * share : 0),
+      riderPay: o.selfDelivery ? 0 : riderEarning(o) * share,
       // When two drivers shared the trip, each gets their own part in the ranking.
       ownPay: payFor(o, o.riderId) * share,
       first: o.relay?.state === 'handed' ? { id: o.relay.first.riderId, name: o.relay.first.riderName || 'Unnamed rider', pay: o.relay.first.pay * share } : null

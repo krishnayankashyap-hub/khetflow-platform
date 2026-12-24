@@ -10,6 +10,7 @@ export default function DeleteButton({ act, kind, id, role, name, note, onDone }
     e.preventDefault();
     run(async () => { await act('delete_item', { kind, id, role, name, reason }); setOpen(false); onDone?.(); }, 'Deleted.');
   };
+  if (act.readOnly) return null;
   return (
     <>
       <button type="button" className="btn small line bad" onClick={(e) => { e.stopPropagation(); setReason(''); setOpen(true); }}>Delete</button>
