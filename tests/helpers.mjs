@@ -5,19 +5,24 @@ process.env.FIRESTORE_EMULATOR_HOST ||= '127.0.0.1:8085';
 process.env.FIREBASE_AUTH_EMULATOR_HOST ||= '127.0.0.1:9099';
 
 const realFetch = globalThis.fetch;
-export const outside = { payments: {}, refunds: [], mandi: null };
+export const outside = { roads: { first: 'ok', second: 'ok', asked: [] }, payments: {}, refunds: [], mandi: null, kitchens: null, mapAsked: 0 };
 
 // Outside services are replaced, so tests never touch the internet, Razorpay or real money.
 globalThis.fetch = async (url, init) => {
   const u = String(url);
   const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
-  if (u.includes('router.project-osrm.org')) {
+  const road = u.includes('router.project-osrm.org') ? 'first' : u.includes('routing.openstreetmap.de') ? 'second' : '';
+  if (road) {
+    outside.roads.asked.push(road);
+    if (outside.roads[road] === 'down') return json({}, 503);
+    if (outside.roads[road] === 'slow') return new Promise((_, no) => { init?.signal?.addEventListener('abort', () => no(new Error('stopped'))); });
     const pts = u.split('/driving/')[1].split('?')[0].split(';').map((p) => p.split(',').map(Number));
     const km = pts.slice(1).reduce((s, p, i) => s + Math.hypot((p[0] - pts[i][0]) * 100, (p[1] - pts[i][1]) * 111), 0) * 1.25;
     const line = Array.from({ length: 41 }, (_, i) => pts[0].map((v, k) => v + ((pts.at(-1)[k] - v) * i) / 40));
     return json({ routes: [{ distance: km * 1000, duration: km * 120, geometry: { coordinates: line }, legs: [] }] });
   }
   if (u.includes('nominatim')) return json([]);
+  if (u.includes('overpass-api.de')) { outside.mapAsked += 1; return outside.kitchens ? json({ elements: outside.kitchens.map((total) => ({ tags: { total: String(total) } })) }) : json({}, 504); }
   if (u.includes('api.razorpay.com')) {
     if (u.endsWith('/orders')) { const b = JSON.parse(init.body); return json({ id: `order_${b.receipt}`, amount: b.amount }); }
     if (u.endsWith('/refund')) { outside.refunds.push(u); return json({ id: 'rfnd_1' }); }

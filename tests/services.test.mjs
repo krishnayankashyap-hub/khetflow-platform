@@ -124,3 +124,15 @@ test('orders from the old app are upgraded and can be finished', async () => {
   await ok(p.rider, 'orders', { action: 'rider_accept', orderId: ref.id });
   assert.equal((await ok(p.admin, 'admin', { action: 'upgrade_old_data' })).orders, 0);
 });
+test('nearby: counts real kitchens once, keeps the answer, and never invents one', async () => {
+  outside.kitchens = null;
+  assert.equal((await ok(p.farmer, 'nearby', { action: 'kitchens' })).kitchens, null, 'no answer from the map means no number');
+  outside.kitchens = [71, 21];
+  const first = await ok(p.farmer, 'nearby', { action: 'kitchens' });
+  assert.deepEqual([first.kitchens, first.institutions, first.radiusKm], [71, 21, 8]);
+  const asked = outside.mapAsked;
+  outside.kitchens = [5, 5];
+  assert.equal((await ok(p.farmer, 'nearby', { action: 'kitchens' })).kitchens, 71);
+  assert.equal(outside.mapAsked, asked, 'the map is not asked again');
+  assert.equal((await call(p.kitchen, 'nearby', { action: 'kitchens' })).status, 403);
+});

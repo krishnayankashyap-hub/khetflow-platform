@@ -1,136 +1,230 @@
+// The first screen of the driver app. The driver says where they are going anyway, sees that road on the map,
+// and picks the lots that wait along it. If nothing is on the way, other jobs are one tap away.
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { LocateFixed, Navigation, Truck } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, List, LocateFixed, Navigation, Pencil, Plus, Truck, X } from 'lucide-react';
 import { callApi, rupees, toMs, whenText } from '../../../shared/api.js';
-import { spaceLeftKg, runStops, unpackRoute } from '../../../shared/milkRun.js';
+import { passedKm, peakLoadKg, runStops, spaceLeftKg, unpackRoute } from '../../../shared/milkRun.js';
 import { orderCode } from '../../../shared/orderRules.js';
 import { auth } from '../firebase/config';
-import { MAX_KG } from '../lib/riderPay';
+import { placeName, whereAmI } from '../lib/place';
+import { MAX_KG, riderPay } from '../lib/riderPay';
 import { tx } from '../lib/text';
-import RouteMap from './RouteMap.jsx';
+import TripMap from '../../../shared/ui/TripMap.jsx';
+import Stage, { Swipe } from './Stage.jsx';
 import './rider.css';
 
 const localTime = (ms) => { const d = new Date(ms); return new Date(ms - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16); };
+const HOUR = 3_600_000;
+const INSET = { top: 62, bottom: 18 };
+const sumPay = (loads) => loads.reduce((s, l) => s + (l.pay || 0), 0);
 
-function Load({ load, children, lang }) {
+// The driver's own dot on the map, only when the phone already allows it.
+function useMe(notify) {
+  const [me, setMe] = useState(null);
+  useEffect(() => { let on = true; whereAmI({ ask: false }).then((p) => on && p && setMe(p)).catch(() => {}); return () => { on = false; }; }, []);
+  const locate = useCallback(() => whereAmI().then(setMe).catch((err) => notify(err.message, 'error')), [notify]);
+  return [me, locate];
+}
+
+function Lot({ load, lang, on, onToggle, action }) {
+  const extra = load.detourKm > 0 ? `+${load.detourKm} ${tx(lang, 'extra')}` : tx(lang, 'onRoad');
   return (
-    <div className="load">
-      {children?.[0]}
-      <div className="grow"><h3>{load.crop}, {load.kg} kg</h3><p className="muted">{load.farmName} → {load.businessName}</p><p className="muted">{load.detourKm} km off your road{load.collect > 0 && `. ${tx(lang, 'collect')}: ${rupees(load.collect)}`}</p></div>
-      <span className="money num">{rupees(load.pay)}</span>
-      {children?.[1]}
-    </div>
+    <article className={`lot-card ${on ? 'on' : ''}`} onClick={onToggle}>
+      <header><b>{load.crop}, {load.amount || `${load.kg} kg`}</b><strong className="num">{rupees(load.pay)}</strong></header>
+      <p>{load.farmName} <ArrowRight size={12} /> {load.businessName}</p>
+      <footer><span className={`tagline ${load.detourKm > 12 ? 'far' : ''}`}>{extra}</span>{action || <button type="button" className="take" aria-pressed={on} aria-label={`${load.crop}, ${load.farmName}`} onClick={(e) => { e.stopPropagation(); onToggle(); }}>{on ? <><Check size={15} strokeWidth={3} /> {tx(lang, 'taken')}</> : <><Plus size={15} strokeWidth={2.6} /> {tx(lang, 'add')}</>}</button>}</footer>
+    </article>
   );
 }
 
-function Planner({ rider, lang, notify, onSingleJobs, onCreated }) {
+const Head = ({ from, to, children, side }) => <div className="trip-head"><div><h2>{from.split(',')[0]} <ArrowRight size={16} /> {to.split(',')[0]}</h2><p className="muted num">{children}</p></div>{side}</div>;
+const Space = ({ used, all, lang }) => <div className="space"><span className="bar"><i style={{ width: `${Math.min(100, (used / all) * 100)}%` }} /></span><small className="num">{used} / {all} kg {tx(lang, 'used')}</small></div>;
+
+function Planner({ rider, runs, openJobs, lang, notify, onAllJobs, onCreated }) {
   const max = MAX_KG[rider?.vehicleType] || 1500;
-  const [trip, setTrip] = useState(() => ({ from: '', to: '', freeKg: Math.min(200, max), departAt: localTime(Date.now() + 60 * 60_000), maxDetourKm: 6, acceptsPooled: true }));
+  const last = runs[0];
+  const [me, locateMe] = useMe(notify);
+  const [trip, setTrip] = useState(() => ({ from: '', to: '', fromCoords: null, freeKg: Math.min(last?.freeKg || 200, max), leave: 'now', departAt: localTime(Date.now() + HOUR), maxDetourKm: last?.maxDetourKm || 12, acceptsPooled: last ? last.acceptsPooled !== false : true }));
   const [plan, setPlan] = useState(null);
-  const [skip, setSkip] = useState({});
+  const [picked, setPicked] = useState({});
+  const [road, setRoad] = useState(null);
   const [busy, setBusy] = useState('');
-  const set = (k, v) => { setTrip((t) => ({ ...t, [k]: v })); setPlan(null); };
+  const [looked, setLooked] = useState(0);
+  const set = (k, v) => setTrip((t) => ({ ...t, [k]: v, ...(k === 'from' ? { fromCoords: null } : {}) }));
+
+  // Trips this driver makes often, newest first.
+  const usual = useMemo(() => [...new Map(runs.map((r) => [`${r.fromName}|${r.toName}`.toLowerCase(), r])).values()].slice(0, 3), [runs]);
 
   const run = async (name, fn) => { setBusy(name); try { await fn(); } catch (err) { notify(err.message, 'error'); } setBusy(''); };
-  const check = (t = trip) => run('check', async () => { setSkip({}); setPlan(await callApi(auth, 'runs', { action: 'preview', from: t.from, to: t.to, freeKg: Number(t.freeKg), maxDetourKm: t.maxDetourKm })); });
-  const locate = () => run('gps', async () => {
-    const pos = await new Promise((ok, no) => navigator.geolocation.getCurrentPosition(ok, () => no(new Error('Your location could not be read. Please type the place.')), { timeout: 8000 }));
-    const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&zoom=14&lat=${pos.coords.latitude}&lon=${pos.coords.longitude}`);
-    const a = (await res.json()).address || {};
-    set('from', [a.suburb || a.village || a.town || a.county, a.city || a.state_district, a.state].filter(Boolean).join(', '));
+  const check = (t = trip) => run('check', async () => {
+    const found = await callApi(auth, 'runs', { action: 'preview', from: t.from, to: t.to, fromCoords: t.fromCoords, freeKg: Number(t.freeKg), maxDetourKm: t.maxDetourKm });
+    setPicked(Object.fromEntries(found.loads.map((l) => [l.orderId, true])));
+    setRoad(null);
+    setPlan(found);
+    setLooked(0);
   });
-  const publish = () => run('publish', async () => {
-    const { runId } = await callApi(auth, 'runs', { action: 'create', ...trip, freeKg: Number(trip.freeKg), departAt: new Date(trip.departAt).getTime() });
-    const wanted = plan.loads.filter((l) => !skip[l.orderId]);
+  const here = () => run('gps', async () => {
+    const at = await whereAmI();
+    const name = await placeName(at).catch(() => '');
+    setTrip((t) => ({ ...t, from: name || 'My location', fromCoords: at }));
+  });
+  const choose = (from, to) => { const t = { ...trip, from, to, fromCoords: null }; setTrip(t); check(t); };
+
+  const offered = useMemo(() => (plan ? [...plan.loads, ...plan.near] : []), [plan]);
+  const taken = useMemo(() => offered.filter((l) => picked[l.orderId]), [offered, picked]);
+  const takenKey = taken.map((l) => l.orderId).join();
+  // With lots chosen, the road goes through their farms and kitchens.
+  useEffect(() => {
+    if (!plan || !taken.length) { setRoad(null); return undefined; }
+    let live = true;
+    setRoad((r) => ({ ...r, waiting: true }));
+    let timer;
+    let left = 4;
+    const points = [plan.trip.fromCoords, ...runStops(taken).map((s) => s.coords), plan.trip.toCoords];
+    const ask = async () => {
+      const r = await callApi(auth, 'runs', { action: 'road', points }).catch(() => ({ sure: false }));
+      if (!live) return;
+      if (r.sure || left-- <= 0) setRoad(r); else timer = setTimeout(ask, 3_000);
+    };
+    timer = setTimeout(ask, 350);
+    return () => { live = false; clearTimeout(timer); };
+    // takenKey stands for the chosen lots
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [plan, takenKey]);
+
+  const begin = () => run('begin', async () => {
+    const departAt = trip.leave === 'now' ? Date.now() : trip.leave === 'hour' ? Date.now() + HOUR : new Date(trip.departAt).getTime();
+    const { runId } = await callApi(auth, 'runs', { action: 'create', from: trip.from, to: trip.to, fromCoords: trip.fromCoords, freeKg: Number(trip.freeKg), maxDetourKm: Math.max(trip.maxDetourKm, ...taken.map((l) => Math.ceil(l.detourKm))), acceptsPooled: trip.acceptsPooled, departAt });
     let missed = 0;
-    for (const l of wanted) await callApi(auth, 'runs', { action: 'add', runId, orderId: l.orderId }).catch(() => { missed += 1; });
-    if (missed) notify(`${missed} load(s) were just taken by someone else.`, 'error');
+    for (const l of taken) await callApi(auth, 'runs', { action: 'add', runId, orderId: l.orderId }).catch(() => { missed += 1; });
+    if (trip.leave === 'now') await callApi(auth, 'runs', { action: 'start', runId }).catch(() => {});
+    if (missed) notify(`${missed} lot(s) were just taken by someone else.`, 'error');
     onCreated();
   });
-  const choose = (r) => { const t = { ...trip, from: r.fromName, to: r.toName }; setTrip(t); check(t); };
-  const wanted = plan?.loads.filter((l) => !skip[l.orderId]) || [];
 
-  return (
-    <div className="kf">
-      <form className="box" onSubmit={(e) => { e.preventDefault(); check(); }}>
-        <div><h2>{tx(lang, 'shareTitle')}</h2><p className="muted">{tx(lang, 'shareHelp')}</p></div>
-        <div className="two">
-          <label className="f">{tx(lang, 'from')}<input className="form-input" required minLength={3} maxLength={120} placeholder="Mirza, Kamrup" value={trip.from} onChange={(e) => set('from', e.target.value)} /></label>
-          <label className="f">{tx(lang, 'to')}<input className="form-input" required minLength={3} maxLength={120} placeholder="Paltan Bazar, Guwahati" value={trip.to} onChange={(e) => set('to', e.target.value)} /></label>
+  if (!plan) return (
+    <Stage key="ask" map={<TripMap height="100%" inset={INSET} me={me} onLocate={locateMe} tags={openJobs.filter((o) => o.farmCoords).slice(0, 30).map((o) => ({ id: o.id, coords: o.farmCoords, label: rupees(riderPay(o)), title: `${o.farmName} → ${o.businessName}` }))} onTag={onAllJobs} />}
+      foot={<><button type="button" className="btn-secondary" onClick={onAllJobs} title={tx(lang, 'freeNow')} aria-label={tx(lang, 'freeNow')}><List size={18} /> {tx(lang, 'jobs')}{openJobs.length > 0 && ` (${openJobs.length})`}</button><button form="ask-trip" className="btn-primary" disabled={Boolean(busy)}>{busy === 'check' ? tx(lang, 'roadWait') : <>{tx(lang, 'showRoad')} <ArrowRight size={18} /></>}</button></>}>
+      <h2>{tx(lang, 'tripTitle')}</h2>
+      <form id="ask-trip" className="kf ask" onSubmit={(e) => { e.preventDefault(); check(); }}>
+        <div className="ways">
+          <i className="way-line" aria-hidden="true" />
+          <label><span className="way-dot start" aria-hidden="true" /><input className="form-input" required minLength={3} maxLength={120} aria-label={tx(lang, 'from')} placeholder={tx(lang, 'from')} value={trip.from} onChange={(e) => set('from', e.target.value)} /></label>
+          <label><span className="way-dot end" aria-hidden="true" /><input className="form-input" required minLength={3} maxLength={120} aria-label={tx(lang, 'to')} placeholder={tx(lang, 'to')} value={trip.to} onChange={(e) => set('to', e.target.value)} /></label>
+          <button type="button" className="gps" disabled={busy === 'gps'} onClick={here} aria-label={tx(lang, 'gps')} title={tx(lang, 'gps')}><LocateFixed size={19} /></button>
         </div>
-        <button type="button" className="btn-secondary" style={{ justifySelf: 'start' }} disabled={busy === 'gps'} onClick={locate}><LocateFixed size={16} /> {tx(lang, 'gps')}</button>
-        <div className="two">
-          <label className="f">{tx(lang, 'space')}<input className="form-input" type="number" required min={5} max={max} value={trip.freeKg} onChange={(e) => set('freeKg', e.target.value)} /><input type="range" aria-label={tx(lang, 'space')} min={5} max={max} step={5} value={trip.freeKg} onChange={(e) => set('freeKg', e.target.value)} style={{ accentColor: '#0f766e' }} /></label>
-          <label className="f">{tx(lang, 'leave')}<input className="form-input" type="datetime-local" required value={trip.departAt} onChange={(e) => setTrip({ ...trip, departAt: e.target.value })} /></label>
-        </div>
-        <div className="f" style={{ display: 'grid', gap: '.4rem' }}><span style={{ fontWeight: 650, fontSize: '.92rem' }}>{tx(lang, 'detour')}</span><div className="chips">{[3, 6, 12, 25].map((n) => <button key={n} type="button" aria-pressed={trip.maxDetourKm === n} onClick={() => set('maxDetourKm', n)}>{n} km</button>)}</div></div>
-        <button className="btn-primary wide" disabled={Boolean(busy)}>{busy === 'check' ? '…' : tx(lang, 'check')}</button>
+        {usual.length > 0 && <div className="chips scroll" role="group" aria-label={tx(lang, 'usual')}>{usual.map((r) => <button key={r.id} type="button" disabled={Boolean(busy)} onClick={() => choose(r.fromName, r.toName)}>{r.fromName.split(',')[0]} <ArrowRight size={13} /> {r.toName.split(',')[0]}</button>)}</div>}
+        <label className="kg-row"><span>{tx(lang, 'space')}</span><input type="range" aria-label={tx(lang, 'space')} min={5} max={max} step={5} value={trip.freeKg} onChange={(e) => set('freeKg', e.target.value)} style={{ '--part': `${(trip.freeKg / max) * 100}%` }} /><input className="kg num" type="number" inputMode="numeric" required min={5} max={max} aria-label={tx(lang, 'space')} value={trip.freeKg} onChange={(e) => set('freeKg', e.target.value)} /></label>
+        <div className="switch3" role="group" aria-label={tx(lang, 'leave')}>{[['now', 'now'], ['hour', 'inHour'], ['time', 'pickTime']].map(([id, key]) => <button key={id} type="button" aria-pressed={trip.leave === id} onClick={() => set('leave', id)}>{tx(lang, key)}</button>)}</div>
+        {trip.leave === 'time' && <input className="form-input" type="datetime-local" aria-label={tx(lang, 'leave')} required value={trip.departAt} onChange={(e) => set('departAt', e.target.value)} />}
+        <details><summary>{tx(lang, 'options')} <ChevronDown size={16} className="turn" /></summary>
+          <p className="lead">{tx(lang, 'detour')}</p><div className="chips">{[3, 6, 12, 25].map((n) => <button key={n} type="button" aria-pressed={trip.maxDetourKm === n} onClick={() => set('maxDetourKm', n)}>{n} km</button>)}</div>
+          <label className="kf-check"><input type="checkbox" checked={trip.acceptsPooled} onChange={(e) => set('acceptsPooled', e.target.checked)} />{tx(lang, 'autoAdd')}</label>
+        </details>
       </form>
+    </Stage>
+  );
 
-      {plan && <>
-        <RouteMap route={unpackRoute(plan.trip.routeText)} stops={runStops(wanted)} />
-        {plan.loads.length > 0 ? (
-          <section className="box">
-            <div className="line"><h2>{tx(lang, 'found')}: {plan.loads.length}</h2><span className="money num">{rupees(wanted.reduce((s, l) => s + l.pay, 0))}</span></div>
-            <div><div className="bar"><i style={{ width: `${Math.min(100, (plan.usedKg / trip.freeKg) * 100)}%` }} /></div><p className="muted">{plan.usedKg} of {trip.freeKg} kg {tx(lang, 'used')}, {plan.trip.distanceKm} km</p></div>
-            <div>{plan.loads.map((l) => <Load key={l.orderId} load={l} lang={lang}>{[<input key="c" type="checkbox" aria-label={`Take ${l.crop}`} checked={!skip[l.orderId]} onChange={(e) => setSkip({ ...skip, [l.orderId]: !e.target.checked })} />]}</Load>)}</div>
-            {plan.tooHeavy.length > 0 && <p className="muted">{plan.tooHeavy.length} more load(s) are on your way but do not fit in the free space.</p>}
-          </section>
-        ) : (
-          <section className="box">
-            <div className="say warn"><b>{tx(lang, 'none')}</b><br />{tx(lang, 'noneHelp')}</div>
-            {plan.tooHeavy.length > 0 && <p className="muted">{plan.tooHeavy.length} load(s) are on your way but need more than {trip.freeKg} kg.</p>}
-            {plan.otherRoutes.length > 0 && <div><h2 style={{ marginBottom: '.3rem' }}>{tx(lang, 'planB')}</h2>{plan.otherRoutes.map((r) => <div key={r.orderIds[0]} className="load"><div className="grow"><h3>{r.fromName} → {r.toName}</h3><p className="muted">{r.orderIds.length} load(s), {r.kg} kg, {r.tripKm} km. {r.emptyKm} {tx(lang, 'empty')}</p></div><div style={{ textAlign: 'right' }}><span className="money num">{rupees(r.pay)}</span><p className="muted num">{rupees(r.payPerKm)}/km</p></div><button className="btn-secondary" disabled={Boolean(busy)} onClick={() => choose(r)}>{tx(lang, 'useRoute')}</button></div>)}</div>}
-            <button className="btn-secondary" onClick={onSingleJobs}>{tx(lang, 'singleJobs')}</button>
-          </section>
-        )}
-        <label className="kf-check" style={{ background: '#fff' }}><input type="checkbox" checked={trip.acceptsPooled} onChange={(e) => setTrip({ ...trip, acceptsPooled: e.target.checked })} />{tx(lang, 'autoAdd')}</label>
-        <button className="btn-primary wide" disabled={Boolean(busy)} onClick={publish}>{busy === 'publish' ? '…' : `${tx(lang, 'publish')}${wanted.length ? ` (${wanted.length})` : ''}`}</button>
+  const sure = plan.trip.routeSource === 'osrm';
+  const own = sure ? unpackRoute(plan.trip.routeText) : [];
+  const through = road?.sure ? unpackRoute(road.routeText) : [];
+  const stops = runStops(taken);
+  const onWay = [...offered, ...plan.tooHeavy];
+  const others = openJobs.filter((o) => !onWay.some((l) => l.orderId === o.id)).length;
+  const toggle = (id) => {
+    const lot = offered.find((l) => l.orderId === id);
+    if (!lot) return notify(tx(lang, 'noSpace'), 'error');
+    if (!picked[id] && peakLoadKg([...taken, lot]) > Number(trip.freeKg)) return notify(tx(lang, 'noSpace'), 'error');
+    return setPicked((p) => ({ ...p, [id]: !p[id] }));
+  };
+  const km = through.length ? road.distanceKm : plan.trip.distanceKm;
+  const minutes = through.length ? road.durationMin : plan.trip.durationMin;
+  const note = !sure ? tx(lang, 'roadBad') : road?.waiting ? tx(lang, 'roadWait') : '';
+  const seen = [...plan.loads, ...plan.near];
+  const other = plan.otherRoutes || [];
+  return (
+    <Stage key="plan" map={<TripMap height="100%" inset={INSET} road={through.length ? through : own} plain={through.length ? own : []} start={plan.trip.fromCoords} end={plan.trip.toCoords} me={me} note={note}
+      tags={onWay.map((l) => ({ id: l.orderId, coords: l.farmCoords, label: rupees(l.pay), on: taken.includes(l), title: `${l.farmName} → ${l.businessName}` }))} onTag={(id) => { const i = seen.findIndex((l) => l.orderId === id); if (i >= 0) setLooked(i); toggle(id); }}
+      stops={stops.filter((s) => s.type === 'drop').map((s) => ({ ...s }))} />}
+      foot={<>{others > 0 && <button type="button" className="btn-secondary" onClick={onAllJobs} title={tx(lang, 'otherJobs')} aria-label={`${tx(lang, 'otherJobs')} (${others})`}><List size={18} /> {others}</button>}<button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={begin}>{busy === 'begin' ? '…' : <><Truck size={19} /> {tx(lang, trip.leave === 'now' ? 'startTrip' : 'publish')}{taken.length > 0 && <b className="num">{rupees(sumPay(taken))}</b>}</>}</button></>}>
+      <Head from={trip.from} to={trip.to} side={<button type="button" className="round" onClick={() => setPlan(null)} aria-label={tx(lang, 'change')} title={tx(lang, 'change')}><Pencil size={17} /></button>}>{km} km, {minutes} min{taken.length > 0 && km > plan.trip.distanceKm && `, +${Math.round((km - plan.trip.distanceKm) * 10) / 10} ${tx(lang, 'extra')}`}</Head>
+      {!sure && <button type="button" className="btn-secondary wide" disabled={Boolean(busy)} onClick={() => check()}>{busy === 'check' ? '…' : tx(lang, 'retry')}</button>}
+      {seen.length > 0 ? <>
+        <p className="swipe-title"><b>{plan.loads.length > 0 ? tx(lang, 'found') : tx(lang, 'nearRoad')}</b><span className="num">{seen.length}</span></p>
+        <Swipe index={looked}>{seen.map((l) => <Lot key={l.orderId} load={l} lang={lang} on={Boolean(picked[l.orderId])} onToggle={() => toggle(l.orderId)} />)}</Swipe>
+        <Space used={peakLoadKg(taken)} all={Number(trip.freeKg)} lang={lang} />
+      </> : <>
+        <div className="say warn"><b>{tx(lang, 'none')}</b><br />{tx(lang, 'noneHelp')}</div>
+        {other.length > 0 && <><p className="swipe-title"><b>{tx(lang, 'planB')}</b></p><Swipe>{other.map((r) => <article key={r.orderIds[0]} className="lot-card" onClick={() => choose(r.fromName, r.toName)}><header><b>{r.fromName.split(',')[0]} <ArrowRight size={13} /> {r.toName.split(',')[0]}</b><strong className="num">{rupees(r.pay)}</strong></header><p className="num">{r.orderIds.length} lot(s), {r.kg} kg, {r.tripKm} km</p><footer><span className="tagline">{r.emptyKm} {tx(lang, 'empty')}</span><button type="button" className="take" disabled={Boolean(busy)}>{tx(lang, 'see')} <ArrowRight size={15} /></button></footer></article>)}</Swipe></>}
       </>}
-    </div>
+      {plan.tooHeavy.length > 0 && <p className="muted small">{plan.tooHeavy.length} lot(s) on your way need more free space.</p>}
+    </Stage>
   );
 }
 
-function ActiveRun({ run, orders, openJobs, lang, notify, onPickup, onDeliver }) {
+function ActiveRun({ here, run, orders, openJobs, lang, notify, onAllJobs, onPickup, onDeliver }) {
   const [more, setMore] = useState([]);
   const [busy, setBusy] = useState('');
+  const [me, locateMe] = useMe(notify);
+  const loads = useMemo(() => run.loads || [], [run.loads]);
   const jobsKey = openJobs.map((o) => o.id).sort().join();
   const load = useCallback(() => callApi(auth, 'runs', { action: 'matches', runId: run.id }).then((r) => setMore([...r.loads, ...r.tooHeavy.map((l) => ({ ...l, tooHeavy: true }))])).catch(() => {}), [run.id]);
-  useEffect(() => { load(); }, [load, jobsKey, run.orderIds?.length]);
-  const stops = useMemo(() => runStops(run.loads || []).map((s) => ({ ...s, done: (run.doneStops || []).includes(`${s.orderId}:${s.type}`) })), [run]);
-  const left = spaceLeftKg({ ...run, loads: run.loads || [] });
+  useEffect(() => { load(); }, [load, jobsKey, run.orderIds?.length, run.doneStops?.length]);
+
+  // The server works out the road through the stops and saves it with the trip.
+  const wanted = [...(run.orderIds || [])].sort().join();
+  const hasPath = Boolean(run.pathText) && run.pathFor === wanted;
+  const [tries, setTries] = useState(0);
+  useEffect(() => {
+    if (!wanted || hasPath || tries > 5) return undefined;
+    let live = true;
+    let timer;
+    const again = () => { timer = setTimeout(() => live && setTries((n) => n + 1), 8_000); };
+    callApi(auth, 'runs', { action: 'path', runId: run.id }).then((r) => { if (live && !r.sure) again(); }).catch(() => live && again());
+    return () => { live = false; clearTimeout(timer); };
+  }, [wanted, hasPath, tries, run.id]);
+
+  const stops = useMemo(() => runStops(loads).map((s) => ({ ...s, done: (run.doneStops || []).includes(`${s.orderId}:${s.type}`) })), [loads, run.doneStops]);
+  const left = spaceLeftKg({ ...run, loads });
   const act = async (name, body, done) => { setBusy(name); try { await callApi(auth, 'runs', body); if (done) notify(done); } catch (err) { notify(err.message, 'error'); } setBusy(''); };
   const todo = stops.filter((s) => !s.done);
-  const maps = () => {
-    const pts = todo.map((s) => s.coords.join(','));
-    const end = todo.length ? pts.pop() : run.toCoords.join(',');
+  const next = todo[0];
+  const orderOf = (s) => orders.find((x) => x.id === s?.orderId);
+  const canDo = (s) => { const o = orderOf(s); return Boolean(o) && (s.type === 'pickup' ? o.status === 'assigned' : o.status === 'picked_up'); };
+  const doStop = (s) => (s.type === 'pickup' ? onPickup : onDeliver)(orderOf(s));
+  const maps = (only) => {
+    const pts = (only ? [only] : todo).map((s) => s.coords.join(','));
+    const end = pts.length ? pts.pop() : run.toCoords.join(',');
     window.open(`https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=${end}${pts.length ? `&waypoints=${encodeURIComponent(pts.slice(0, 9).join('|'))}` : ''}`, '_blank', 'noopener');
   };
+  const own = run.routeSource === 'osrm' ? unpackRoute(run.routeText) : [];
+  const path = hasPath ? unpackRoute(run.pathText) : [];
+  const fresh = more.filter((l) => l.pickAt >= passedKm(run) - 0.5);
+  const add = (l) => act(l.orderId, { action: 'add', runId: run.id, orderId: l.orderId }, tx(lang, 'added'));
+  const place = stops.indexOf(next) + 1;
   return (
-    <div className="kf">
-      <section className="box">
-        <div className="line top"><div className="grow"><p className="muted">{tx(lang, 'yourRun')}</p><h2>{run.fromName} → {run.toName}</h2><p className="muted">{whenText(run.departAt)}, {run.distanceKm} km</p></div><span className="money num">{rupees((run.loads || []).reduce((s, l) => s + (l.pay || 0), 0))}</span></div>
-        <div><div className="bar"><i style={{ width: `${100 - (left / run.freeKg) * 100}%` }} /></div><p className="muted">{Math.round((run.freeKg - left) * 10) / 10} of {run.freeKg} kg {tx(lang, 'used')}</p></div>
-        <RouteMap route={unpackRoute(run.routeText)} stops={stops} />
-        <div className="line">{run.status === 'open' && <button className="btn-primary" style={{ flex: 1 }} disabled={Boolean(busy)} onClick={() => act('start', { action: 'start', runId: run.id })}><Truck size={17} /> {tx(lang, 'begin')}</button>}<button className="btn-secondary" style={{ flex: 1 }} onClick={maps}><Navigation size={16} /> {tx(lang, 'openMaps')}</button></div>
-      </section>
-      <section className="box"><h2>{tx(lang, 'stops')}</h2>{!stops.length ? <p className="muted">{tx(lang, 'noneHelp')}</p> : <div>{stops.map((s, i) => {
-        const o = orders.find((x) => x.id === s.orderId);
-        const can = o && (s.type === 'pickup' ? o.status === 'assigned' : o.status === 'picked_up');
-        return <div key={`${s.orderId}${s.type}`} className={`stop ${s.done ? 'done' : ''}`}><b className={`n ${s.type}`}>{s.done ? '✓' : i + 1}</b><div><h3>{tx(lang, s.type)}: {s.place}</h3><p className="muted">{s.crop}, {s.kg} kg. {s.address} (#{orderCode(s.orderId)})</p>{o && s.type === 'pickup' && !s.done && !can && <p className="muted">The farmer is still packing.</p>}</div>{can && !s.done && <button className="btn-primary" onClick={() => (s.type === 'pickup' ? onPickup : onDeliver)(o)}>{tx(lang, s.type)}</button>}</div>;
-      })}</div>}</section>
-      <section className="box"><h2>{tx(lang, 'more')}</h2>{!more.length ? <p className="muted">{tx(lang, 'none')}. We ring you when one appears.</p> : <div>{more.map((l) => <Load key={l.orderId} load={l} lang={lang}>{[null, l.tooHeavy ? <span key="t" className="muted">Needs more space</span> : <button key="a" className="btn-primary" disabled={Boolean(busy)} onClick={() => act(l.orderId, { action: 'add', runId: run.id, orderId: l.orderId }, 'Added to your Milk Run.')}>{tx(lang, 'add')}</button>]}</Load>)}</div>}</section>
-      <button className="btn-secondary" style={{ color: '#b91c1c' }} disabled={Boolean(busy)} onClick={() => window.confirm('Cancel this Milk Run? Loads you have not picked up go back to other riders.') && act('cancel', { action: 'cancel', runId: run.id }, 'Milk Run cancelled.')}>{tx(lang, 'cancelRun')}</button>
-    </div>
+    <Stage key={run.id} map={<TripMap height="100%" inset={INSET} road={path.length ? path : own} plain={path.length ? own : []} start={run.fromCoords} end={run.toCoords} stops={stops} me={here ? null : me} trucks={here ? [{ id: 'me', coords: here }] : []} onLocate={here ? undefined : locateMe}
+      tags={fresh.filter((l) => !l.tooHeavy).map((l) => ({ id: l.orderId, coords: l.farmCoords, label: `+${rupees(l.pay)}`, title: `${l.farmName} → ${l.businessName}` }))} onTag={(id) => { const l = fresh.find((x) => x.orderId === id); if (l && window.confirm(`${tx(lang, 'add')}: ${l.crop}, ${l.kg} kg, ${rupees(l.pay)}?`)) add(l); }}
+      note={wanted && !hasPath ? tx(lang, tries > 5 ? 'roadBad' : 'roadWait') : ''} />}
+      foot={run.status === 'open' ? <button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={() => act('start', { action: 'start', runId: run.id })}><Truck size={18} /> {tx(lang, 'begin')}</button>
+        : next ? <><button type="button" className="btn-secondary" onClick={() => maps(next)}><Navigation size={18} /> {tx(lang, 'navigate')}</button>{canDo(next) && <button type="button" className="btn-primary" onClick={() => doStop(next)}>{tx(lang, next.type)}</button>}</> : null}>
+      <Head from={run.fromName} to={run.toName} side={<strong className="money num">{rupees(sumPay(loads))}</strong>}>{hasPath ? run.pathKm : run.distanceKm} km, {hasPath ? run.pathMin : run.durationMin} min, {whenText(run.departAt)}</Head>
+      {stops.length > 0 && <div className="dots" aria-hidden="true">{stops.map((s) => <i key={`${s.orderId}${s.type}`} className={s.done ? 'done' : s === next ? 'now' : ''} />)}</div>}
+      {next ? (
+        <div className="next"><b className={`n ${next.type}`}>{place}</b><div><small>{tx(lang, 'nextStop')}</small><h3>{tx(lang, next.type)}: {next.place}</h3><p className="muted">{next.crop}, {next.kg} kg. {next.address.split(',').slice(0, 2).join(',')}</p>{next.type === 'pickup' && orderOf(next) && !canDo(next) && <p className="wait-farmer">The farmer is still packing.</p>}</div></div>
+      ) : <div className="say">{tx(lang, 'none')}. {tx(lang, 'ringYou')}</div>}
+      {fresh.length > 0 && <><p className="swipe-title"><b>{tx(lang, 'more')}</b><span className="num">{fresh.length}</span></p><Swipe>{fresh.map((l) => <Lot key={l.orderId} load={l} lang={lang} action={l.tooHeavy ? <span className="muted small">Needs more space</span> : <button type="button" className="take" disabled={Boolean(busy)} onClick={() => add(l)}><Plus size={15} strokeWidth={2.6} /> {tx(lang, 'add')}</button>} />)}</Swipe></>}
+      <Space used={Math.round((run.freeKg - left) * 10) / 10} all={run.freeKg} lang={lang} />
+      {stops.length > 0 && <details className="all-stops"><summary>{tx(lang, 'stops')} ({stops.length}) <ChevronDown size={16} className="turn" /></summary>{stops.map((s, i) => <div key={`${s.orderId}${s.type}`} className={`stop ${s.done ? 'done' : ''}`}><b className={`n ${s.type}`}>{s.done ? <Check size={14} strokeWidth={3} /> : i + 1}</b><div><h3>{s.place}</h3><p className="muted small">{s.crop}, {s.kg} kg. #{orderCode(s.orderId).slice(0, 5)}</p></div>{canDo(s) && !s.done && s !== next && <button type="button" className="btn-secondary" onClick={() => doStop(s)}>{tx(lang, s.type)}</button>}</div>)}<button type="button" className="btn-secondary wide" onClick={() => maps()}><Navigation size={16} /> {tx(lang, 'openMaps')}</button></details>}
+      <div className="quiet"><button type="button" onClick={onAllJobs}><List size={16} /> {tx(lang, 'jobs')}</button><button type="button" className="bad" disabled={Boolean(busy)} onClick={() => window.confirm('Cancel this trip? Lots you have not picked up go back to other riders.') && act('cancel', { action: 'cancel', runId: run.id }, 'Trip cancelled.')}><X size={16} /> {tx(lang, 'cancelRun')}</button></div>
+    </Stage>
   );
 }
 
-export default function MilkRun({ runs, orders, openJobs, rider, lang, notify, onSingleJobs, onPickup, onDeliver }) {
+export default function MilkRun({ here, runs, orders, openJobs, rider, lang, notify, onAllJobs, onPickup, onDeliver }) {
   const current = runs.find((r) => ['open', 'active'].includes(r.status));
-  const past = runs.filter((r) => r.status === 'completed').sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt)).slice(0, 5);
-  return (
-    <div className="kf">
-      {current ? <ActiveRun key={current.id} {...{ run: current, orders, openJobs, lang, notify, onPickup, onDeliver }} /> : <Planner {...{ rider, lang, notify, onSingleJobs }} onCreated={() => notify('Your route is shared.')} />}
-      {!current && past.length > 0 && <section className="box"><h2>{tx(lang, 'done')}</h2>{past.map((r) => <div key={r.id} className="line"><span className="grow">{r.fromName} → {r.toName}<br /><span className="muted">{whenText(r.departAt)}, {r.orderIds.length} load(s)</span></span><span className="money num">{rupees(r.loads.reduce((s, l) => s + (l.pay || 0), 0))}</span></div>)}</section>}
-    </div>
-  );
+  const sorted = useMemo(() => [...runs].sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt)), [runs]);
+  return current
+    ? <ActiveRun key={current.id} {...{ here, run: current, orders, openJobs, lang, notify, onAllJobs, onPickup, onDeliver }} />
+    : <Planner key={sorted.length ? 'known' : 'new'} {...{ rider, runs: sorted, openJobs, lang, notify, onAllJobs }} onCreated={() => notify(tx(lang, 'tripOn'))} />;
 }

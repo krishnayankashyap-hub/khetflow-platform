@@ -65,7 +65,9 @@ for (const c of [...crops, 'all']) {
 }
 
 if (flag === '--save') {
-  const heads = [['general', learn(rows)], ...crops.map((c) => [c, learn(rows.filter((r) => r.crop === c))])];
+  // The weights that tell rotten from damaged are kept as they are.
+  const kept = Object.entries(shipped().heads).filter(([name]) => name.startsWith('rot:') && crops.includes(name.slice(4)));
+  const heads = [['general', learn(rows)], ...crops.map((c) => [c, learn(rows.filter((r) => r.crop === c))]), ...kept];
   const total = widths[0] + widths[1];
   const [mean, sd] = [new Float32Array(total), new Float32Array(total)];
   const at = (r, j) => (j < widths[0] ? r.x[0][j] : r.x[1][j - widths[0]]);

@@ -2,9 +2,9 @@
 // with KhetFlow's own learned weights. It answers only for crops that it has learned.
 import { Buffer } from 'node:buffer';
 import fs from 'node:fs';
-import jpeg from 'jpeg-js';
 import { graderKey } from '../../shared/gradeCheck.js';
 import { chanceBad, exam, fit, groupLookalikes } from './learner.js';
+import { openPhoto, cut, toInput } from './picture.js';
 import { db, FieldValue, Timestamp, UserError } from './server.js';
 
 const SIDE = 224;
@@ -13,6 +13,8 @@ const SPREAD = [0.229, 0.224, 0.225];
 // Below this, the grader says that it is not sure. On photos it had never seen, it was right about 98% of
 // the time above this line, for about 7 of every 10 pieces. See docs/GRADING.md.
 export const SURE = 0.75;
+// From here on, a piece that it is not sure about is shown as damaged, for the farmer to look at.
+const LIKELY = 0.6;
 export const MIN_EACH = 25;
 export const PASS_MARK = 0.9;
 const MAX_SAMPLES = 600;
@@ -46,20 +48,9 @@ export function shipped() {
   return base;
 }
 
-export function readPiece(dataUrl) {
-  if (typeof dataUrl !== 'string' || dataUrl.length > 90_000 || !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(dataUrl)) throw new UserError('This photo could not be read.');
-  let img;
-  try {
-    img = jpeg.decode(Buffer.from(dataUrl.slice(23), 'base64'), { useTArray: true, maxResolutionInMP: 1, maxMemoryUsageInMB: 64 });
-  } catch {
-    throw new UserError('This photo could not be read.');
-  }
-  if (img.width !== SIDE || img.height !== SIDE) throw new UserError('This photo has the wrong size.');
-  const N = SIDE * SIDE;
-  const x = new Float32Array(3 * N);
-  for (let c = 0; c < 3; c++) for (let i = 0; i < N; i++) x[c * N + i] = (img.data[i * 4 + c] / 255 - MEAN[c]) / SPREAD[c];
-  return x;
-}
+const asInput = (rgb) => toInput(rgb, MEAN, SPREAD);
+// One piece as a 224 x 224 photo.
+export const readPiece = (dataUrl) => asInput(cut(openPhoto(dataUrl, { maxChars: 90_000, side: SIDE }), [0, 0, SIDE, SIDE], SIDE));
 
 // What the two models see in each piece: surface texture, colour and shape, as 4,160 numbers.
 export async function look(pieces) {
@@ -111,7 +102,14 @@ const learn = (rows, labels) => { const parts = rows.map(split); return [0, 1].m
 
 async function taughtCrops() {
   if (Date.now() - taught.at < 5 * 60_000) return taught.crops;
-  const snap = await db().collection('grader').get();
+  let snap;
+  try {
+    snap = await db().collection('grader').get();
+  } catch (err) {
+    // The built-in crops must keep working when the database does not answer.
+    console.error('Taught crops could not be loaded', err.message);
+    return taught.crops;
+  }
   const crops = new Map();
   snap.forEach((d) => {
     const g = d.data();
@@ -125,26 +123,24 @@ async function taughtCrops() {
 }
 export const forgetTaught = () => { taught = { at: 0, crops: new Map() }; };
 
-export async function knownCrops() {
-  return [...new Set([...Object.keys(shipped().heads).filter((c) => c !== 'general'), ...(await taughtCrops()).keys()])];
-}
+const verdict = (bad) => ({ good: bad <= LIKELY, sure: Math.max(bad, 1 - bad) >= SURE });
 
-const verdict = (bad) => ({ state: Math.max(bad, 1 - bad) < SURE ? 'unsure' : bad > 0.5 ? 'bad' : 'good', leans: bad > 0.5 ? 'bad' : 'good', sure: Math.round(Math.max(bad, 1 - bad) * 100) });
-
-// pieces: [{ crop, image }]. A crop that was never learned gets "untaught", never a guess.
-export async function inspect(pieces) {
+// Judges cut-out pieces of one crop. Gives null for a crop that was never learned, never a guess.
+export async function judgePieces(crop, img, squares) {
+  const key = graderKey(crop);
   const extra = await taughtCrops();
   const { heads } = shipped();
-  const keys = pieces.map((p) => graderKey(p.crop));
-  const can = keys.map((k) => extra.has(k) || Boolean(k && k !== 'general' && heads[k]));
-  const todo = pieces.map((_, i) => i).filter((i) => can[i]);
-  const out = pieces.map(() => ({ state: 'untaught' }));
-  const seen = todo.length ? await look(todo.map((i) => readPiece(pieces[i].image))) : [];
-  todo.forEach((i, j) => {
-    const key = keys[i];
-    const f = seen[j];
-    out[i] = verdict(extra.has(key) ? judge(extra.get(key), unpack(pack(f))) : (judge(heads[key], f) + judge(heads.general, f)) / 2);
-  });
+  if (!squares.length || !(extra.has(key) || (key && key !== 'general' && heads[key]))) return null;
+  const inputs = squares.map((square) => asInput(cut(img, square, SIDE)));
+  const out = [];
+  // For some crops it has also learned to tell rotten from damaged but edible.
+  const rot = heads[`rot:${key}`];
+  for (let i = 0; i < inputs.length; i += 8) {
+    (await look(inputs.slice(i, i + 8))).forEach((f) => {
+      const v = verdict(extra.has(key) ? judge(extra.get(key), unpack(pack(f))) : (judge(heads[key], f) + judge(heads.general, f)) / 2);
+      out.push({ ...v, rotten: !v.good && Boolean(rot) && judge(rot, f) > 0.5 });
+    });
+  }
   return out;
 }
 

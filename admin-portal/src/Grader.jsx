@@ -8,7 +8,7 @@ import { Empty, Field, Loading, toast, useAction } from '../../shared/ui/kit.jsx
 import { auth, db } from './firebase/config';
 
 // Crops that come with the app, with the result of the exam in docs/GRADING.md.
-const BUILT_IN = { tomato: 0.99, lime: 0.99, banana: 0.99, potato: 0.96, apple: 0.96 };
+const BUILT_IN = { onion: 0.99, tomato: 0.99, lime: 0.99, banana: 0.99, potato: 0.95, apple: 0.94 };
 const NEEDED = 25;
 const BEST = 60;
 const ask = (action, data) => callApi(auth, 'inspect', { action, ...data });
@@ -42,7 +42,7 @@ function Marker({ photo, onSave, onSkip, busy }) {
 }
 
 export default function Grader() {
-  const [crop, setCrop] = useState('onion');
+  const [crop, setCrop] = useState('brinjal');
   const [taught, setTaught] = useState(null);
   const [lessons, setLessons] = useState([]);
   const [counts, setCounts] = useState({ good: 0, bad: 0 });
@@ -93,7 +93,7 @@ export default function Grader() {
 
   return (
     <>
-      <div className="page-head"><div><h1>Teach the grader</h1><p>KhetFlow&apos;s own grader checks each piece after the AI scanner. It only judges crops that it has learned.</p></div>{state && <span className={`badge ${state === 'on' ? 'good' : 'bad'}`}>{state === 'on' ? 'Grader is working' : 'Grader is not working'}</span>}</div>
+      <div className="page-head"><div><h1>Teach the grader</h1><p>KhetFlow&apos;s own grader checks the pieces in every farmer photo. It only judges crops that it has learned.</p></div>{state && <span className={`badge ${state === 'on' ? 'good' : 'bad'}`}>{state === 'on' ? 'Grader is working' : 'Grader is not working'}</span>}</div>
       <section className="card table-wrap"><table><thead><tr><th>Crop</th><th>State</th><th className="r">Right when sure</th><th className="r">Pieces learned</th></tr></thead><tbody>
         {all.map((key) => { const t = taught[key]; const own = t?.live; return <tr key={key} className="click" onClick={() => setCrop(CROP_DATA[key] ? key : crop)}><td className="strong">{nameOf(key).replace(/^./, (c) => c.toUpperCase())}</td><td>{own ? <span className="badge good">Taught by you, live</span> : BUILT_IN[key] ? <span className="badge good">Built in, live</span> : <span className="badge warn">Needs more photos</span>}</td><td className="r num">{t && (own || !BUILT_IN[key]) ? pct(t.result.sure) : pct(BUILT_IN[key])}</td><td className="r num">{t && (own || !BUILT_IN[key]) ? `${t.result.good} good, ${t.result.bad} bad` : 'Open photo sets'}</td></tr>; })}
       </tbody></table></section>

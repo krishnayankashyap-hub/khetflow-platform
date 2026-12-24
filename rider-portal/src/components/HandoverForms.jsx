@@ -3,18 +3,16 @@ import { Html5QrcodeScanner } from 'html5-qrcode';
 import { Camera, X } from 'lucide-react';
 import { callApi, rupees } from '../../../shared/api.js';
 import { compressImageFile } from '../../../shared/imageTools.js';
-import { orderCode } from '../../../shared/orderRules.js';
+import { amountText, orderCode } from '../../../shared/orderRules.js';
 import { auth } from '../firebase/config';
 import { riderPay } from '../lib/riderPay';
 import { tx } from '../lib/text';
+import { Sheet } from './Dialogs.jsx';
 import './rider.css';
 
 const PHOTO = { maxSide: 900, quality: 0.7, maxChars: 110000 };
 const CHECKS = [['freshness', 'Fresh'], ['packaging', 'Packed well'], ['quantity', 'Weight is right'], ['noticeable_damage', 'No damage'], ['temperature_check', 'Kept cool'], ['color_check', 'Natural colour'], ['no_pests', 'No insects'], ['labeling_correct', 'Label is right']];
 
-function Sheet({ title, onClose, children }) {
-  return <div className="kf-veil"><div className="kf-sheet kf" role="dialog" aria-modal="true" aria-label={title}><div className="line"><h2>{title}</h2><button type="button" className="btn-secondary" aria-label="Close" onClick={onClose}><X size={18} /></button></div>{children}</div></div>;
-}
 
 export function PickupForm({ order, lang, notify, onClose, onDone }) {
   const [code, setCode] = useState('');
@@ -49,7 +47,7 @@ export function PickupForm({ order, lang, notify, onClose, onDone }) {
   return (
     <Sheet title={`${tx(lang, 'pickup')} #${orderCode(order.id)}`} onClose={onClose}>
       <form className="kf" onSubmit={submit}>
-        <p><b>{order.items.map((i) => `${i.name} ${i.kg} kg`).join(', ')}</b><br /><span className="muted">{order.farmName}, {order.farmAddress}</span></p>
+        <p><b>{order.items.map((i) => `${i.name}, ${amountText(i)}`).join(', ')}</b><br /><span className="muted">{order.farmName}, {order.farmAddress}</span></p>
         <label className="f">{tx(lang, 'code')} (farmer)<input className="form-input kf-code" inputMode="numeric" maxLength={4} autoComplete="off" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} /></label>
         {scan ? <div id="pickup-qr" /> : <button type="button" className="btn-secondary" onClick={() => setScan(true)}>Scan the farmer's QR instead</button>}
         <div><div className="line" style={{ marginBottom: '.5rem' }}><h3>Check the goods</h3>{!allChecked && <button type="button" className="btn-secondary" style={{ minHeight: 34, padding: '0 .8rem' }} onClick={() => setChecks(Object.fromEntries(CHECKS.map(([k]) => [k, true])))}>All are fine</button>}</div><div className="two" style={{ gap: '.5rem', gridTemplateColumns: '1fr 1fr' }}>{CHECKS.map(([k, label]) => <label key={k} className="kf-check"><input type="checkbox" checked={Boolean(checks[k])} onChange={(e) => setChecks({ ...checks, [k]: e.target.checked })} />{label}</label>)}</div></div>
@@ -75,7 +73,7 @@ export function DeliverForm({ order, lang, notify, onClose, onDone }) {
   return (
     <Sheet title={`${tx(lang, 'drop')} #${orderCode(order.id)}`} onClose={onClose}>
       <form className="kf" onSubmit={submit}>
-        <p><b>{order.items.map((i) => `${i.name} ${i.kg} kg`).join(', ')}</b><br /><span className="muted">{order.businessName}, {order.deliveryAddress}</span></p>
+        <p><b>{order.items.map((i) => `${i.name}, ${amountText(i)}`).join(', ')}</b><br /><span className="muted">{order.businessName}, {order.deliveryAddress}</span></p>
         {cod ? <div className="say warn"><p>{tx(lang, 'collect')}: <b style={{ fontSize: '1.4rem' }}>{rupees(order.totalAmount)}</b></p><div className="chips" style={{ marginTop: '.6rem' }}>{[['cash', 'Got cash'], ['upi', 'Got UPI']].map(([id, label]) => <button key={id} type="button" aria-pressed={mode === id} onClick={() => setMode(id)}>{label}</button>)}</div></div> : <div className="say">Already paid online. Do not take money from the kitchen.</div>}
         <label className="f">{tx(lang, 'code')} (kitchen)<input className="form-input kf-code" inputMode="numeric" maxLength={4} autoComplete="off" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} /></label>
         <div className="line" style={{ justifyContent: 'flex-start' }}><label className="btn-secondary" style={{ cursor: 'pointer' }}><Camera size={17} /> Delivery photo (optional)<input type="file" accept="image/*" capture="environment" hidden onChange={async (e) => { const f = e.target.files?.[0]; if (f) try { setPhoto(await compressImageFile(f, PHOTO)); } catch (err) { notify(err.message, 'error'); } }} /></label>{photo && <img src={photo} alt="Delivery" style={{ height: 52, borderRadius: 8 }} />}</div>

@@ -4,7 +4,7 @@ import { doc, updateDoc } from 'firebase/firestore';
 import { Field, useAction } from '../../shared/ui/kit.jsx';
 import { auth, db } from './firebase/config';
 
-export default function Account({ user, profile }) {
+export default function Account({ user, profile, go }) {
   const [form, setForm] = useState({ businessName: profile.businessName || '', ownerName: profile.ownerName || '', phone: profile.phone || '', address: profile.address || '', gstin: profile.gstin || '' });
   const [busy, run] = useAction();
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
@@ -18,15 +18,15 @@ export default function Account({ user, profile }) {
   return (
     <>
       <div className="page-head"><div><h1>Account</h1><p>These details are used for deliveries.</p></div><span className={`badge ${profile.verified ? 'good' : 'warn'}`}>{profile.verified ? 'Verified by KhetFlow' : 'Verification pending'}</span></div>
-      <form className="card pad stack" style={{ maxWidth: 560 }} onSubmit={save}>
+      <form className="card pad account-form" onSubmit={save}>
         <Field label="Business name"><input className="input" required maxLength={100} value={form.businessName} onChange={set('businessName')} /></Field>
         <Field label="Contact person"><input className="input" required maxLength={80} value={form.ownerName} onChange={set('ownerName')} /></Field>
         <Field label="Mobile number"><input className="input" required inputMode="tel" value={form.phone} onChange={set('phone')} /></Field>
         <Field label="Delivery address"><input className="input" required maxLength={300} value={form.address} onChange={set('address')} /></Field>
         <Field label="GSTIN (optional)"><input className="input" maxLength={15} value={form.gstin} onChange={set('gstin')} /></Field>
-        <button className="btn" disabled={busy}>Save changes</button>
+        <button className="btn span" disabled={busy}>Save changes</button>
       </form>
-      <button className="btn line" style={{ justifySelf: 'start' }} onClick={() => signOut(auth)}>Log out</button>
+      <div className="row wrap"><button className="btn line" onClick={() => go('support')}>Help and complaints</button><button className="btn line" onClick={() => signOut(auth)}>Log out</button></div>
     </>
   );
 }

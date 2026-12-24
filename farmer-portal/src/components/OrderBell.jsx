@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Bell, BellOff, BellRing, Check, MapPin, X } from 'lucide-react';
 import { disableAlerts, enableAlerts, stopRing } from '../../../shared/alerts.js';
 import { callApi, rupees, toMs } from '../../../shared/api.js';
-import { farmerEarning, FARMER_RESPONSE_MINUTES } from '../../../shared/orderRules.js';
+import { amountText, gradeText, farmerEarning, FARMER_RESPONSE_MINUTES } from '../../../shared/orderRules.js';
 import { clock, useCountdown } from '../../../shared/ui/kit.jsx';
 import { useAlertState, useRing } from '../../../shared/ui/useAlerts.js';
 import { auth } from '../firebase/config';
@@ -15,7 +15,7 @@ export function SoundButton({ lang, compact }) {
   const Icon = on ? BellRing : state === 'blocked' ? Bell : BellOff;
   return (
     <button type="button" onClick={() => (on ? disableAlerts() : enableAlerts())} aria-pressed={on} title={label} aria-label={label}
-      className={`flex items-center gap-1.5 rounded-lg border font-bold text-xs whitespace-nowrap ${compact ? 'p-1.5' : 'px-3 py-2'} ${on ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-amber-100 border-amber-300 text-amber-900'}`}>
+      className={`flex items-center gap-1.5 rounded-lg border font-bold text-xs whitespace-nowrap ${compact ? 'p-1.5 min-w-[42px] min-h-[42px] justify-center md:min-w-0 md:min-h-0' : 'px-3 py-2'} ${on ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-amber-100 border-amber-300 text-amber-900'}`}>
       <Icon className="w-4 h-4" />{!compact && label}
     </button>
   );
@@ -49,7 +49,7 @@ function BellCard({ order, lang, notify, more }) {
           <div className="min-w-0"><p className="text-sm font-bold text-emerald-100">{tx(lang, 'newOrder')}{more > 0 && ` (+${more})`}</p><h2 className="text-xl font-black leading-tight">{order.businessName}</h2><p className="text-sm text-emerald-100">{tx(lang, 'answerIn')} {clock(left)}</p></div>
         </div>
         <div className="p-5 space-y-3">
-          {order.items.map((i) => <div key={i.listingId} className="flex justify-between font-extrabold text-slate-900"><span>{i.name}, Grade {i.grade}</span><span className="tabular-nums">{i.kg} kg × {rupees(i.pricePerKg)}</span></div>)}
+          {order.items.map((i) => <div key={i.listingId} className="flex justify-between font-extrabold text-slate-900"><span>{i.name}, {i.mix ? 'whole sacks' : gradeText(i)}</span><span className="tabular-nums">{amountText(i)} × {rupees(i.pricePerKg)}</span></div>)}
           <div className="flex justify-between items-baseline bg-emerald-50 rounded-xl p-3"><span className="font-bold text-slate-700">{tx(lang, 'youEarn')}</span><span className="text-2xl font-black text-emerald-800 tabular-nums">{rupees(farmerEarning(order))}</span></div>
           <p className="text-sm font-medium text-slate-600 flex gap-1.5"><MapPin className="w-4 h-4 mt-0.5 shrink-0" />{tx(lang, 'deliverTo')}: {order.deliveryAddress} ({order.distanceKm} km)</p>
           <p className="text-sm font-bold text-slate-600">{tx(lang, order.payment.state === 'ESCROW_LOCKED' ? 'onlinePaid' : 'cod')}{order.payment.testMode && ' (test)'}</p>

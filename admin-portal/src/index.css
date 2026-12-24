@@ -1,5 +1,4 @@
 @import '../../shared/portal.css';
-.side { background: #161d2b; color: #c9d1df; } .side .brand i { background: #4669b8; } .side .brand small { color: #8f9bb1; } .side .nav:hover { background: #222c3f; } .side .nav[aria-current='page'] { background: #31405e; }
 .main { max-width: 1440px; }
 .split { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 16px; align-items: start; }
 .todo { display: flex; width: 100%; align-items: center; gap: 12px; padding: 13px 16px; border: 0; border-bottom: 1px solid var(--line-2); background: none; text-align: left; } .todo:last-child { border-bottom: 0; } .todo:hover { background: #f6f8f5; } .todo b { min-width: 34px; font-size: 19px; font-variant-numeric: tabular-nums; }
@@ -24,3 +23,6 @@
 .chip.mark-good[aria-pressed='true'] { background: #1a8f63; border-color: #1a8f63; } .chip.mark-bad[aria-pressed='true'] { background: #b3372c; border-color: #b3372c; }
 .marker { position: relative; justify-self: start; overflow: hidden; border-radius: 10px; cursor: crosshair; } .marker img { display: block; max-width: 100%; max-height: 62vh; } .mark { position: absolute; aspect-ratio: 1; transform: translate(-50%, -50%); padding: 0; border: 3px solid #fff; border-radius: 8px; background: none; box-shadow: 0 0 0 3px #1a8f63; } .mark.bad { box-shadow: 0 0 0 3px #b3372c; }
 .lessons { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 12px; } .lessons figure { margin: 0; } .lessons img { width: 100%; border-radius: 9px; display: block; } .lessons figcaption { display: flex; justify-content: space-between; align-items: center; margin-top: 5px; } .lessons figcaption button { border: 0; background: none; color: var(--ink-3); padding: 6px; cursor: pointer; } .plain { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+/* Live map */
+.live { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; } .live-list { overflow: hidden; } .live .todo b { font-weight: 650; } .live .todo[aria-pressed='true'] { background: var(--brand-soft); } .space { display: block; height: 6px; margin-top: 7px; border-radius: 3px; background: var(--line); overflow: hidden; } .space i { display: block; height: 100%; background: var(--brand); }
+@media (max-width: 980px) { .live { grid-template-columns: 1fr; } }

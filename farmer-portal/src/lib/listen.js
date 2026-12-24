@@ -58,18 +58,46 @@ export function recordSentence(mic, { onLevel, signal }) {
 
 const BROWSER_LANG = { en: 'en-IN', hi: 'hi-IN', hr: 'hi-IN', as: 'as-IN', pa: 'pa-Guru-IN', ur: 'ur-IN' };
 
-// Free fallback in Chrome and Safari for when the voice server is busy.
-export function browserSpeech(lang, signal) {
+export const hasBrowserSpeech = () => Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
+const HOLD_MS = 650;
+
+// The phone's own speech engine: free and quick. It hears words while they are spoken, so decide(text) can end
+// the sentence as soon as a keyword is clear. Resolves with the sentence, or '' when nobody spoke.
+export function browserSpeech(lang, signal, { decide, onWords } = {}) {
   const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!Speech) return Promise.reject(new Error('no-speech-support'));
+  if (!Speech) return Promise.reject(Object.assign(new Error('no-speech-support'), { code: 'no-engine' }));
   return new Promise((resolve, reject) => {
     const rec = new Speech();
     rec.lang = BROWSER_LANG[lang] || 'en-IN';
+    rec.interimResults = true;
+    rec.maxAlternatives = 1;
     let said = '';
-    rec.onresult = (e) => { said = e.results[0][0].transcript; };
-    rec.onerror = (e) => (['no-speech', 'aborted'].includes(e.error) ? resolve('') : reject(new Error(e.error)));
-    rec.onend = () => resolve(said);
-    signal.addEventListener('abort', () => rec.abort(), { once: true });
+    let hold = 0;
+    let ended = false;
+    const finish = (settle, value) => {
+      if (ended) return;
+      ended = true;
+      clearTimeout(hold);
+      clearTimeout(limit);
+      signal.removeEventListener('abort', stop);
+      settle(value);
+    };
+    const stop = () => { try { rec.abort(); } catch { /* already stopped */ } finish(resolve, ''); };
+    // Some engines never report the end.
+    const limit = setTimeout(() => { const text = said; try { rec.abort(); } catch { /* already stopped */ } finish(resolve, text); }, MAX_MS);
+    rec.onresult = (e) => {
+      said = Array.from(e.results, (r) => r[0].transcript).join(' ').trim();
+      onWords?.(said);
+      clearTimeout(hold);
+      if (decide?.(said)) hold = setTimeout(() => { const text = said; try { rec.abort(); } catch { /* already stopped */ } finish(resolve, text); }, HOLD_MS);
+    };
+    rec.onerror = (e) => {
+      if (['no-speech', 'aborted'].includes(e.error)) return finish(resolve, said);
+      if (e.error === 'not-allowed') return finish(reject, Object.assign(new Error(e.error), { name: 'NotAllowedError' }));
+      return finish(reject, Object.assign(new Error(e.error), { code: 'no-engine' }));
+    };
+    rec.onend = () => finish(resolve, said);
+    signal.addEventListener('abort', stop, { once: true });
     rec.start();
   });
 }

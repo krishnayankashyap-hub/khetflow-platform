@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import process from 'node:process';
 import { before, test } from 'node:test';
 import { call, CHECKLIST, codeFor, listing, ok, order, outside, people, PHOTO, place, requestId, store } from './helpers.mjs';
-import { buildTimeline } from '../shared/orderRules.js';
+import { amountText, buildTimeline, gradeText, splitSacks, toSacks } from '../shared/orderRules.js';
 
 let p;
 before(async () => { p = await people(); });
@@ -227,4 +227,42 @@ test('online payment: held only after a verified payment', async (t) => {
   const twice = await Promise.all([1, 2].map(() => call(p.admin, 'admin', { action: 'refund', orderId: r2.orderIds[0], reason: 'Paid after time was over' })));
   assert.equal(twice.filter((x) => x.status === 200).length, 1);
   assert.equal(outside.refunds.length, 1, 'refunded exactly once');
+});
+
+test('a heap in sacks: whole sacks only, the shares follow the order to the end, and no topping up', async () => {
+  const mix = { B: 90, C: 6, R: 4 };
+  const l = await listing(p.farmer, { quantity: 500, initialQuantity: 500, price: 17, sackKg: 50, mix, heapPass: 'pass1' });
+  for (const kg of [25, 60, 125]) assert.equal((await place(p.kitchen, l.id, kg)).body.code, 'sacks', `${kg} kg`);
+  const r = await place(p.kitchen, l.id, 150);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const id = r.body.orderIds[0];
+  assert.deepEqual(await qty(l), [350, 'active']);
+  const [item] = (await order(id)).items;
+  assert.deepEqual([item.sackKg, item.mix, item.heapPass, amountText(item), gradeText(item)], [50, mix, 'pass1', '3 sacks (150 kg)', '90% Grade B, 6% Grade C, 4% reject']);
+  const top = await call(p.farmer, 'orders', { action: 'restock', listingId: l.id, kg: 50 });
+  assert.equal(top.status, 409, 'unchecked produce cannot be added to a checked heap');
+  await toReady(id);
+  await ok(p.rider, 'orders', { action: 'rider_accept', orderId: id });
+  await carry(id);
+  await ok(p.kitchen, 'orders', { action: 'confirm_receipt', orderId: id, rating: 5 });
+  assert.equal((await order(id)).status, 'completed');
+});
+
+test('sorted sacks have no shares, and can be bought and topped up in whole sacks', async () => {
+  const l = await listing(p.farmer, { quantity: 100, initialQuantity: 100, sackKg: 20 });
+  const r = await place(p.kitchen, l.id, 40);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const [item] = (await order(r.body.orderIds[0])).items;
+  assert.deepEqual([item.sackKg, 'mix' in item, gradeText(item)], [20, false, 'Grade B']);
+  assert.equal((await call(p.farmer, 'orders', { action: 'restock', listingId: l.id, kg: 30 })).status, 400);
+  await ok(p.farmer, 'orders', { action: 'restock', listingId: l.id, kg: 40 });
+  assert.deepEqual(await qty(l), [100, 'active']);
+});
+
+test('sack helpers round to whole sacks and never pass the stock', () => {
+  assert.deepEqual([[200, 50], [90, 50], [40, 50], [35, 50], [3, 50], [60, 20], [0, 50]].map(([kg, size]) => { const s = splitSacks(kg, size); return [s.sacks, s.sackKg]; }), [[4, 50], [9, 10], [1, 40], [7, 5], [1, 3], [3, 20], [1, 1]]);
+  const l = { sackKg: 50, quantity: 200 };
+  assert.deepEqual([1, 50, 51, 130, 999].map((kg) => toSacks(kg, l)), [50, 50, 100, 150, 200]);
+  assert.equal(toSacks(37, { quantity: 100 }), 37);
+  assert.deepEqual([amountText({ kg: 50, sackKg: 50 }), amountText({ kg: 25 }), gradeText({ grade: 'C' })], ['1 sack (50 kg)', '25 kg', 'Grade C']);
 });

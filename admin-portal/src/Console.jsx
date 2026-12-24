@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { signOut } from 'firebase/auth';
 import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
-import { Activity, Banknote, BarChart3, ClipboardList, GraduationCap, Home, LifeBuoy, LogOut, Package, ShieldCheck, Sprout, Trash2, Truck, Users } from 'lucide-react';
+import { Activity, Banknote, BarChart3, ClipboardList, GraduationCap, Home, LifeBuoy, LogOut, MapPinned, Package, Sprout, Trash2, Truck, Users } from 'lucide-react';
 import { callApi } from '../../shared/api.js';
 import { isStuck, normalizeOrder } from '../../shared/orderRules.js';
 import { Loading, toast } from '../../shared/ui/kit.jsx';
+import Mark from '../../shared/ui/Mark.jsx';
 import { auth, db } from './firebase/config';
 import CleanData from './CleanData.jsx';
 import Complaints from './Complaints.jsx';
 import Grader from './Grader.jsx';
 import Insights from './Insights.jsx';
 import Listings from './Listings.jsx';
+import LiveMap from './LiveMap.jsx';
 import Log from './Log.jsx';
 import Money from './Money.jsx';
 import Orders from './Orders.jsx';
@@ -19,7 +21,7 @@ import People from './People.jsx';
 import Runs from './Runs.jsx';
 import System from './System.jsx';
 
-const NAV = [['home', 'Overview', Home], ['insights', 'Insights', BarChart3], ['orders', 'Orders', Package], ['complaints', 'Complaints', LifeBuoy], ['money', 'Money', Banknote], ['people', 'People', Users], ['listings', 'Listings', Sprout], ['runs', 'Milk Runs', Truck], ['grader', 'Teach the grader', GraduationCap], ['system', 'System', Activity], ['clean', 'Clean data', Trash2], ['log', 'Activity log', ClipboardList]];
+const NAV = [['home', 'Overview', Home], ['live', 'Live map', MapPinned], ['insights', 'Insights', BarChart3], ['orders', 'Orders', Package], ['complaints', 'Complaints', LifeBuoy], ['money', 'Money', Banknote], ['people', 'People', Users], ['listings', 'Listings', Sprout], ['runs', 'Milk Runs', Truck], ['grader', 'Teach the grader', GraduationCap], ['system', 'System', Activity], ['clean', 'Clean data', Trash2], ['log', 'Activity log', ClipboardList]];
 // The newest 300 of each kind are watched live, which keeps the free database plan within its limits.
 function useRows(name, order = 'createdAt', max = 300) {
   const [rows, setRows] = useState(null);
@@ -51,12 +53,12 @@ export default function Console({ admin }) {
   const open = (where, id = '') => { setPage(where); setFocus(id); window.scrollTo(0, 0); };
   const count = { complaints: complaints.filter((c) => c.status !== 'resolved').length, orders: orders.filter(isStuck).length, money: orders.filter((o) => o.payment?.state === 'REFUND_DUE').length + payouts.filter((p) => p.farmerState === 'due' || p.riderState === 'due').length };
   const shared = { orders, complaints, payouts, farmers, businesses, riders, listings, runs, health, checkHealth, act, open, focus, setFocus };
-  const Page = { home: Overview, insights: Insights, orders: Orders, complaints: Complaints, money: Money, people: People, listings: Listings, runs: Runs, grader: Grader, system: System, clean: CleanData, log: Log }[page];
+  const Page = { home: Overview, live: LiveMap, insights: Insights, orders: Orders, complaints: Complaints, money: Money, people: People, listings: Listings, runs: Runs, grader: Grader, system: System, clean: CleanData, log: Log }[page];
 
   return (
     <div className="shell">
       <nav className="side" aria-label="Main">
-        <div className="brand"><i><ShieldCheck size={18} /></i><span>KhetFlow<small>Admin</small></span></div>
+        <div className="brand"><Mark size={30} /><span>KhetFlow<small>Admin</small></span></div>
         {NAV.map(([id, label, Icon]) => <button key={id} className="nav" aria-current={page === id ? 'page' : undefined} onClick={() => open(id)}><Icon size={18} />{label}{count[id] > 0 && <span className="count num">{count[id]}</span>}</button>)}
         <div style={{ marginTop: 'auto' }}><p className="small cut" style={{ padding: '0 12px 6px' }}>{admin.name || 'Admin'}</p><button className="nav" onClick={() => signOut(auth)}><LogOut size={18} />Log out</button></div>
       </nav>

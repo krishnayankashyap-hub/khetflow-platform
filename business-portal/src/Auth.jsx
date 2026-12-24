@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { createUserWithEmailAndPassword, sendPasswordResetEmail, signInWithEmailAndPassword } from 'firebase/auth';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
-import { Leaf } from 'lucide-react';
+import { ShieldCheck, Truck, Wallet } from 'lucide-react';
+import Mark from '../../shared/ui/Mark.jsx';
 import { Field, toast, useAction } from '../../shared/ui/kit.jsx';
 import { auth, db } from './firebase/config';
 
@@ -57,12 +58,13 @@ export default function Auth() {
   return (
     <div className="auth">
       <section className="auth-pitch">
-        <div className="brand" style={{ padding: 0 }}><i><Leaf size={18} /></i> KhetFlow <small>for Business</small></div>
+        <div className="brand"><Mark size={34} light /> <span>KhetFlow<small>for Business</small></span></div>
         <h1>Buy Grade B and C produce straight from farms</h1>
+        <p className="pitch-big"><b>30 to 40% less</b><span>Grade B usually costs 30 to 40% less per kg than Grade A at the mandi, before delivery.</span></p>
         <ul>
-          <li><b>See the real cost.</b> Produce plus delivery per kg, next to the mandi price.</li>
-          <li><b>Share a truck.</b> Milk Runs already going your way charge less.</li>
-          <li><b>Confirm before it closes.</b> Your kitchen checks the goods and confirms every order.</li>
+          <li><ShieldCheck size={18} /> See what is in the sack before you buy</li>
+          <li><Truck size={18} /> Follow the truck to your kitchen</li>
+          <li><Wallet size={18} /> The farmer is paid only after you check the goods</li>
         </ul>
       </section>
       <section className="auth-form">

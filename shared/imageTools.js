@@ -66,21 +66,6 @@ export function captureVisibleFrame(video, options) {
   return sourceToJpeg(canvas, canvas.width, canvas.height, options);
 }
 
-// The AI reads positions correctly only on square images, so the photo is padded to a square.
-export async function padToSquare(dataUrl, maxSide = 1024) {
-  const img = await loadImage(dataUrl);
-  const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
-  const width = Math.round(img.naturalWidth * scale);
-  const height = Math.round(img.naturalHeight * scale);
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = Math.max(width, height);
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#808080';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(img, 0, 0, width, height);
-  return { image: canvas.toDataURL('image/jpeg', 0.88), width, height };
-}
-
 // Cuts each box (0 to 1000 across the photo) out as a small square picture for the KhetFlow grader.
 export async function cutPieces(dataUrl, boxes, side = 224, room = 1.15) {
   const img = await loadImage(dataUrl);

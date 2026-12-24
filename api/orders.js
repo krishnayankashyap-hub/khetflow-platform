@@ -1,7 +1,7 @@
 import { mandiPerKg, getMandi } from './_lib/mandi.js';
 import { placeOrders, quote, stepOrder, sweepExpired } from './_lib/orders.js';
 import { db, endpoint, event, photo, requireRole, spendDailyAllowance, text, Timestamp, UserError } from './_lib/server.js';
-import { normalizeOrder, ORDER_STATUS } from '../shared/orderRules.js';
+import { isWholeSacks, normalizeOrder, ORDER_STATUS } from '../shared/orderRules.js';
 import crypto from 'node:crypto';
 
 const sweepQuietly = () => sweepExpired().catch((err) => console.error('sweep failed', err.message));
@@ -57,6 +57,8 @@ export default endpoint({
       const l = (await tx.get(ref)).data();
       if (l?.farmerId !== actor.uid || l.status === 'removed') throw new UserError('Listing not found.', 404);
       if (l.hiddenByAdmin) throw new UserError('KhetFlow has hidden this listing. Please contact support.', 403);
+      if (l.heapPass) throw new UserError('This lot was checked with a Heap Pass. Make a new Heap Pass for new produce.', 409);
+      if (!isWholeSacks(kg, l.sackKg)) throw new UserError(`Please add whole sacks of ${l.sackKg} kg.`);
       const left = Math.max(0, Number(l.quantity) || 0) + kg;
       tx.update(ref, { quantity: left, initialQuantity: Math.max(left, Number(l.initialQuantity) || 0), status: 'active', updatedAt: Timestamp.now() });
     });

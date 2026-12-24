@@ -41,7 +41,7 @@ npm run build:all
 firebase deploy --only firestore:rules,hosting --project khetflow-38a6e
 ```
 
-Then open the admin portal → System → **Upgrade old data**, and check that every service shows the state you expect.
+New listings must be in whole sacks, so the rules and the apps go live in the same command. Then open the admin portal → System → **Upgrade old data**, and check that every service shows the state you expect.
 
 If the name `khetflow-admin` is taken, choose another one and change it in `.firebaserc` and in `SITES` in `api/_lib/server.js`.
 
@@ -51,6 +51,8 @@ If the name `khetflow-admin` is taken, choose another one and change it in `.fir
 | Groq voice | 100 requests a day for each of two speech models | Voice falls back to the phone's own speech recognition |
 | Groq grading | 100 photos a day | The farmer adds produce by hand |
 | Firestore Spark | 50,000 reads and 20,000 writes a day | The apps stop until the next day |
+| Live trucks | About 13 drivers sharing their place all day use up the free Firestore writes | See the line above |
+| Road services | Two free public services, without a promise that they are up | The app says that the road could not be loaded, and tries again |
 | Vercel Hobby | For personal, non-commercial use | A real business needs the Pro plan |
 
 ## Testing on your computer

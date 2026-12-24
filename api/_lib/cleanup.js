@@ -11,7 +11,7 @@ const PEOPLE = ['farmer', 'business', 'rider'];
 // Each choice on the clean-up page and the collections it empties.
 const GROUPS = {
   orders: ['orders', 'payouts', 'checkouts', 'order_requests', 'runs', 'transport_pools', 'transfers', 'verifications'],
-  listings: ['listings'],
+  listings: ['listings', 'heap_passes', 'heap_photos'],
   complaints: ['complaints', 'issues'],
   people: ['farmers', 'businesses', 'riders', 'usage']
 };
@@ -39,9 +39,9 @@ async function deletePerson(role, uid) {
     if (runs.docs.some((d) => ['open', 'active'].includes(d.data().status))) throw new UserError('This rider has an open Milk Run. It must be finished or cancelled first.', 409);
   }
   if (role === 'farmer') {
-    const listings = await db().collection('listings').where('farmerId', '==', uid).get();
+    const own = await Promise.all(GROUPS.listings.map((c) => db().collection(c).where('farmerId', '==', uid).get()));
     const writer = db().bulkWriter();
-    listings.forEach((d) => writer.delete(d.ref));
+    own.forEach((list) => list.forEach((d) => writer.delete(d.ref)));
     await writer.close();
   }
   await ref.delete();

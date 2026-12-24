@@ -24,6 +24,7 @@ const UNIT_KG = [
   [/^(quintal|quintals|kuintal|क्विंटल|कुंतल|কুইণ্টল|কুইন্টাল|ਕੁਇੰਟਲ|کوئنٹل)/, 100],
   [/^(ton|tons|tonne|tonnes|टन|টন|ਟਨ|ٹن)$/, 1000]
 ];
+const SACK = /^(sack|sacks|bag|bags|bori|boriya|boriyan|boriyaan|bora|bore|katta|katte|basta|बोरी|बोरियाँ|बोरियां|बोरिया|बोरा|बोरे|कट्टा|कट्टे|बैग|বস্তা|বস্তাত|বেগ|ব্যাগ|ਬੋਰੀ|ਬੋਰੀਆਂ|ਬੋਰੇ|ਬੈਗ|بوری|بوریاں|بورے|بیگ)/;
 const MONEY = /^(rs|₹|rupee|rupees|rupaye|rupaya|rupiya|rupay|rupees?\/kg|taka|toka|tokat|रुपये|रुपए|रुपया|रुपयों|रू|रु|টকা|টকাত|টকাৰ|টাকা|টাকায়|ਰੁਪਏ|ਰੁਪਏ|ਰੁਪਈਏ|روپے|روپیہ)/;
 
 const CROPS = {
@@ -54,13 +55,31 @@ const WORDS = {
   ready: has('ready packed taiyar taiyaar tayar pack तैयार पैक সাজু প্ৰস্তুত প্রস্তুত ਤਿਆਰ تیار'),
   remove: has('remove delete hata हटा मिटा আঁতৰ মচি মুছে ਹਟਾ ہٹا'),
   order: has('order orders ऑर्डर आर्डर অৰ্ডাৰ অর্ডার ਆਰਡਰ آرڈر'),
-  earnings: has('earning earnings income money payment kamai paisa upojon कमाई पैसा पैसे पेमेंट আয় উপাৰ্জন পইচা টাকাপয়সা ਕਮਾਈ ਪੈਸੇ کمائی پیسے'),
+  earnings: has('earn earning earnings income money payment kamai paisa upojon कमाई पैसा पैसे पेमेंट আয় উপাৰ্জন পইচা টাকাপয়সা ਕਮਾਈ ਪੈਸੇ کمائی پیسے'),
   score: has('score khetscore loan credit karz स्कोर लोन कर्ज স্ক\'ৰ স্কোৰ স্কোর ঋণ ਸਕੋਰ ਲੋਨ اسکور قرض'),
   truck: has('truck tempo transport vehicle gaadi gadi milk ट्रक गाड़ी टेंपो टेम्पो ট্ৰাক ট্রাক গাড়ী গাড়ি ਟਰੱਕ ਗੱਡੀ ٹرک گاڑی'),
   scan: has('scan camera photo स्कैन कैमरा फोटो স্কেন কেমেৰা ফটো ਸਕੈਨ ਕੈਮਰਾ اسکین کیمرہ'),
   complaint: has('complaint complain problem shikayat dikkat शिकायत दिक्कत समस्या অভিযোগ সমস্যা ਸ਼ਿਕਾਇਤ شکایت'),
   help: has('help madad मदद সহায় সাহায্য ਮਦਦ مدد')
 };
+// Keywords that move around the app. Short words must match whole, so that they do not fire inside other words.
+const whole = (words) => new RegExp(`(^|[^\\p{L}\\p{M}])(${words.replace(/ /g, '|')})(?=$|[^\\p{L}\\p{M}])`, 'u');
+const NAV = {
+  quiet: whole('stop bas bus ruko chup quiet sleep बस रुको रुक चुप থওক ৰখক ৰওক থামক মনে ਬੱਸ ਰੁਕੋ ਰੁਕ ਚੁੱਪ بس رکو رک چپ'),
+  close: whole('close back exit band bandh wapas vapas peeche piche बंद बन्द वापस वापिस पीछे পিছলৈ উভতি বন্ধ ਬੰਦ ਵਾਪਸ ਪਿੱਛੇ بند واپس پیچھے'),
+  next: whole('next publish submit continue aage aagey आगे पब्लिश जमा আগলৈ প্ৰকাশ আগবাঢ়ক পাব্লিচ ਅੱਗੇ ਪਬਲਿਸ਼ آگے شائع پبلش'),
+  again: whole('again retake dobara dubara phirse दोबारा दुबारा फिर আকৌ পুনৰ ਦੁਬਾਰਾ ਫਿਰ ਮੁੜ دوبارہ پھر'),
+  done: whole('finish finished done khatam khatm खत्म ख़त्म पूरा শেষ হ\'ল ਖ਼ਤਮ ਖਤਮ ਪੂਰਾ ختم پورا'),
+  heap: whole('heap pile dher dheri ढेर ढेरी দ\'ম দম ঢেৰ দ’ম ਢੇਰ ڈھیر'),
+  few: whole('few items thode थोड़े थोड़ा অলপ কেইটামান ਥੋੜ੍ਹੇ ਥੋੜੇ تھوڑے'),
+  photo: has('photo picture tasveer tasvir फोटो फ़ोटो तस्वीर ফটো ছবি ਫੋਟੋ ਤਸਵੀਰ فوٹو تصویر'),
+  take: whole('take click capture lo le lelo kheecho khicho khencho लो ले लें लीजिए खींचो खींच खींचें क्लिक खिंचो তোলক তোলা লওক ল\'ব ਖਿੱਚੋ ਖਿੱਚ ਲਓ ਲਵੋ لو لیں کھینچو کھینچیں کلک'),
+  home: has('home dashboard produce harvest crops fasal upaj listings फसल उपज होम माल শস্য খেতি উৎপাদন হোম ਫਸਲ ਉਪਜ ਹੋਮ فصل پیداوار ہوم'),
+  pause: has('pause hold rok रोक বন্ধ ৰখা ਰੋਕ روک'),
+  resume: has('resume start chalu चालू शुरू আৰম্ভ চলাওক ਚਾਲੂ ਸ਼ੁਰੂ چالو شروع'),
+  weather: has('weather mausam barish rain मौसम बारिश বতৰ বৰষুণ ਮੌਸਮ ਮੀਂਹ ਬਾਰਿਸ਼ موسم بارش')
+};
+const LANGUAGE_NAMES = [[/haryanvi|हरियाणवी|হাৰিয়ানভী|ਹਰਿਆਣਵੀ|ہریانوی/, 'hr'], [/hindi|हिंदी|हिन्दी|হিন্দী|হিন্দি|ਹਿੰਦੀ|ہندی/, 'hi'], [/english|angrezi|अंग्रेज़ी|अंग्रेजी|इंग्लिश|ইংৰাজী|ইংৰেজী|ਅੰਗਰੇਜ਼ੀ|انگریزی|انگلش/, 'en'], [/assamese|ax[ao]miya|asamiya|असमिया|অসমীয়া|অসমিয়া|ਅਸਾਮੀ|آسامی/, 'as'], [/punjabi|panjabi|पंजाबी|পাঞ্জাবী|ਪੰਜਾਬੀ|پنجابی/, 'pa'], [/urdu|उर्दू|উৰ্দু|ਉਰਦੂ|اردو/, 'ur']];
 
 export function normalizeSpeech(input = '') {
   let out = String(input).normalize('NFC').toLowerCase();
@@ -122,6 +141,13 @@ export function soundOf(word) {
   return out;
 }
 
+// Last chance for a misheard command, such as "ओर्दर" for "ऑर्डर". Only long, distinct words are used.
+const BY_SOUND = Object.entries({
+  orders: 'order ऑर्डर অৰ্ডাৰ ਆਰਡਰ', scan: 'camera कैमरा স্কেন কেমেৰা ਕੈਮਰਾ', transport: 'transport ट्रक ट्रांसपोर्ट ট্ৰাক ਟਰੱਕ', complaint: 'complaint शिकायत অভিযোগ ਸ਼ਿਕਾਇਤ',
+  earnings: 'earnings উপাৰ্জন', score: 'score स्कोर স্কোৰ ਸਕੋਰ', next: 'publish पब्लिश পাব্লিচ ਪਬਲਿਸ਼'
+}).flatMap(([intent, words]) => words.split(' ').map((w) => [soundOf(w), intent])).filter(([sound]) => sound.length >= 3);
+const misheard = (s) => BY_SOUND.find(([sound]) => s.split(' ').some((w) => soundOf(w) === sound))?.[1];
+
 export function findCrop(speech) {
   const s = normalizeSpeech(speech);
   const two = TWO_WORD_CROPS.find(([re]) => re.test(s));
@@ -130,7 +156,9 @@ export function findCrop(speech) {
   for (const [name, list] of Object.entries(CROPS)) {
     if (list.split(' ').some((c) => words.some((w) => (/^[a-z]+$/.test(c) || c.length < 3 ? w === c : w.startsWith(c.normalize('NFC')))))) return name;
   }
-  const heard = words.map((w) => (/^\d/.test(w) || WORD_VALUE.has(w) ? '' : soundOf(w))).filter((w) => w.length >= 3);
+  // "band" (close) sounds like "bhindi" (okra), so command words never count as a crop by sound.
+  const command = (w) => ['quiet', 'close', 'next', 'again', 'heap', 'take', 'done'].some((k) => NAV[k].test(w));
+  const heard = words.map((w) => (/^\d/.test(w) || WORD_VALUE.has(w) || command(w) ? '' : soundOf(w))).filter((w) => w.length >= 3);
   const byCrop = Object.entries(CROPS).find(([, list]) => list.split(' ').some((c) => heard.includes(soundOf(c)) && soundOf(c).length >= 3));
   return byCrop ? byCrop[0] : null;
 }
@@ -138,36 +166,63 @@ export function findCrop(speech) {
 function readAmounts(tokens) {
   let kg = null;
   let price = null;
+  let sacks = null;
   const loose = [];
   tokens.forEach((t, i) => {
     if (typeof t !== 'number') return;
     const next = tokens[i + 1];
     const prev = tokens[i - 1];
     const unit = typeof next === 'string' && unitOf(next);
-    if (unit && kg === null) kg = t * unit[1];
+    if (sacks === null && typeof next === 'string' && SACK.test(next)) sacks = t;
+    else if (unit && kg === null) kg = t * unit[1];
     else if ((typeof next === 'string' && MONEY.test(next)) || (typeof prev === 'string' && (MONEY.test(prev) || prev === 'at' || prev === '@'))) price ??= t;
     else loose.push(t);
   });
-  return { kg, price, loose };
+  // "5 sacks of 40 kilos" names the size of one sack. Without a number of sacks, kilos mean the whole weight.
+  return sacks !== null && kg !== null ? { sacks, sackKg: kg, kg: sacks * kg, price, loose } : { sacks, sackKg: null, kg, price, loose };
 }
 
 const readGrade = (s) => (/(grade|ग्रेड|গ্ৰেড|গ্রেড|ਗਰੇਡ|گریڈ) ?(c|सी|ছি|সি|ਸੀ|سی)(?=$|\s)/.test(s) ? 'C' : /(grade|ग्रेड|গ্ৰেড|গ্রেড|ਗਰੇਡ|گریڈ) ?(b|बी|বি|ਬੀ|بی)(?=$|\s)/.test(s) ? 'B' : null);
 
 // expect tells what the app just asked: 'crop', 'kg', 'price', 'confirm' or null.
+// 'sheet' means that a screen with a weight and a price is open.
 export function understand(speech, expect = null) {
   const s = normalizeSpeech(speech);
   if (!s) return { intent: 'nothing' };
   const tokens = toTokens(s);
   const crop = findCrop(s);
-  const { kg, price, loose } = readAmounts(tokens);
-  const slots = { crop, kg, price, grade: readGrade(s) };
-  const hasNumber = kg !== null || price !== null || loose.length > 0;
+  const { kg, price, loose, sacks, sackKg } = readAmounts(tokens);
+  const slots = { crop, kg, price, grade: readGrade(s), ...(sacks !== null ? { sacks, ...(sackKg ? { sackKg } : {}) } : {}) };
+  const hasNumber = kg !== null || price !== null || sacks !== null || loose.length > 0;
+
+  const wordCount = s.split(' ').length;
+  const language = !hasNumber && !crop && wordCount <= 7 && LANGUAGE_NAMES.find(([re]) => re.test(s))?.[1];
+  if (language) return { intent: 'language', lang: language };
+  if (!expect || expect === 'sheet') {
+    if (NAV.photo.test(s) && NAV.take.test(s)) return { intent: 'capture' };
+    if (wordCount <= 4 && !hasNumber && !crop) {
+      if (NAV.quiet.test(s)) return { intent: 'quiet' };
+      if (NAV.close.test(s)) return { intent: 'close' };
+      if (NAV.done.test(s) && !WORDS.order.test(s)) return { intent: 'done' };
+      if (NAV.next.test(s)) return { intent: 'next' };
+      if (NAV.heap.test(s)) return { intent: 'heap' };
+      if (NAV.few.test(s)) return { intent: 'few' };
+      if (NAV.again.test(s)) return { intent: 'again' };
+    }
+  }
+  if (expect === 'sheet') {
+    if (hasNumber && !crop) return { intent: 'fill', ...slots, price: price ?? (kg === null && sacks === null ? loose[0] : null) };
+    if (WORDS.no.test(s) && !crop) return { intent: 'no' };
+    if ((WORDS.yes.test(s) || WORDS.sell.test(s)) && !crop) return { intent: 'next' };
+    return understand(speech);
+  }
 
   if (['confirm', 'price'].includes(expect) && !hasNumber) {
     if (WORDS.no.test(s)) return { intent: 'no' };
     if (WORDS.yes.test(s) || WORDS.accept.test(s)) return { intent: 'yes' };
   }
   if (WORDS.no.test(s) && !hasNumber && !crop && s.split(' ').length <= 3) return { intent: 'no' };
+  if (expect === 'sacks' && sacks === null && kg === null && loose.length) return { intent: 'fill', ...slots, sacks: loose[0], price: price ?? loose[1] ?? null };
   if (expect === 'kg' && kg === null && loose.length) return { intent: 'fill', ...slots, kg: loose[0], price: price ?? loose[1] ?? null };
   if (expect === 'price' && price === null && (loose.length || kg !== null)) return { intent: 'fill', ...slots, kg: loose.length ? kg : null, price: loose[0] ?? kg };
   if (expect && (crop || hasNumber) && !WORDS.ask.test(s)) return { intent: 'fill', ...slots };
@@ -176,11 +231,14 @@ export function understand(speech, expect = null) {
   if (WORDS.accept.test(s) && WORDS.order.test(s)) return { intent: 'accept_order' };
   if (WORDS.ready.test(s) && !hasNumber) return { intent: 'mark_ready' };
   if (WORDS.remove.test(s) && crop) return { intent: 'remove_listing', crop };
+  if (crop && !hasNumber && !WORDS.sell.test(s) && !WORDS.ask.test(s) && NAV.pause.test(s)) return { intent: 'pause_listing', crop };
+  if (crop && !hasNumber && !WORDS.sell.test(s) && !WORDS.price.test(s) && (NAV.resume.test(s) || NAV.again.test(s))) return { intent: 'resume_listing', crop };
   if (crop && WORDS.price.test(s) && kg === null && !WORDS.sell.test(s)) {
     const value = price ?? loose[0] ?? null;
     return value !== null && !WORDS.ask.test(s) ? { intent: 'change_price', crop, price: value } : { intent: 'mandi', crop };
   }
   if (crop && (WORDS.sell.test(s) || hasNumber)) {
+    if (sacks !== null) return { intent: 'list', ...slots, price: price ?? loose[0] ?? null };
     return { intent: 'list', ...slots, kg: kg ?? loose[0] ?? null, price: price ?? (kg === null ? loose[1] : loose[0]) ?? null };
   }
   if (WORDS.score.test(s)) return { intent: 'score' };
@@ -190,10 +248,12 @@ export function understand(speech, expect = null) {
   if (WORDS.order.test(s)) return { intent: 'orders' };
   if (WORDS.price.test(s)) return { intent: 'mandi', crop };
   if (WORDS.earnings.test(s)) return { intent: 'earnings' };
+  if (NAV.weather.test(s)) return { intent: 'weather' };
   if (WORDS.sell.test(s)) return { intent: 'list', ...slots };
+  if (NAV.home.test(s) && !crop) return { intent: 'home' };
   if (WORDS.help.test(s)) return { intent: 'help' };
   if (crop) return { intent: 'list', ...slots };
-  return { intent: 'unknown' };
+  return { intent: (s.split(' ').length <= 5 && misheard(s)) || 'unknown' };
 }
 
 export function guessLanguage(textIn = '', fallback = 'en') {
@@ -206,3 +266,7 @@ export function guessLanguage(textIn = '', fallback = 'en') {
   if (/\b(mur|moi|bechibo|khujo|kiman|asene|toka)\b/i.test(textIn)) return 'as';
   return /[a-z]/i.test(textIn) ? 'en' : fallback;
 }
+
+// These need nothing more, so the app can act as soon as the keyword is heard, before the sentence ends.
+const AT_ONCE = new Set(['orders', 'earnings', 'score', 'transport', 'complaint', 'scan', 'capture', 'home', 'weather', 'quiet', 'close', 'next', 'again', 'heap', 'few', 'language', 'done']);
+export const canActNow = (result) => AT_ONCE.has(result.intent);

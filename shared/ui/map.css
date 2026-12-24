@@ -1,0 +1,16 @@
+/* ---------- The map ---------- */
+.tm { position: relative; height: clamp(230px, 40dvh, 380px); border-radius: 18px; overflow: hidden; background: #e9ece9; isolation: isolate; }
+.tm-map { position: absolute; inset: 0; z-index: 1; font-family: inherit; }
+/* Softer map colours, so the road stands out. */
+.tm-tiles { filter: saturate(.45) brightness(1.05) contrast(.94); }
+.tm-note { position: absolute; z-index: 3; left: 12px; top: 12px; margin: 0; padding: .5rem .8rem; border-radius: 10px; background: #0f172a; color: #fff; font-weight: 650; font-size: .85rem; box-shadow: 0 4px 14px rgb(15 23 42 / 25%); }
+.tm-tools { position: absolute; z-index: 3; right: 10px; top: 10px; display: grid; gap: 8px; } .tm-tools button { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; border: 1px solid #e2e8f0; background: #fff; color: #059669; box-shadow: 0 2px 8px rgb(15 23 42 / 14%); }
+.tm-start { width: 20px; height: 20px; border-radius: 50%; background: #fff; border: 5px solid #0f172a; box-shadow: 0 1px 5px rgb(0 0 0 / 35%); }
+.tm-end { width: 26px; height: 26px; border-radius: 50% 50% 50% 0; background: #e11d48; border: 3px solid #fff; transform: rotate(-45deg); box-shadow: -2px 3px 6px rgb(0 0 0 / 30%); position: relative; } .tm-end::after { content: ''; position: absolute; inset: 5px; border-radius: 50%; background: #fff; }
+.tm-me { width: 18px; height: 18px; border-radius: 50%; background: #2563eb; border: 3px solid #fff; box-shadow: 0 0 0 7px rgb(37 99 235 / 22%); }
+.tm-arrow { width: 12px; height: 12px; background: #fff; clip-path: polygon(50% 0, 100% 100%, 50% 72%, 0 100%); }
+.tm-stop { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 800; font-size: 13px; border: 2.5px solid #fff; background: #0f172a; box-shadow: 0 1px 6px rgb(0 0 0 / 35%); } .tm-stop.drop { background: #059669; } .tm-stop.done { background: #94a3b8; }
+.tm-tag-box { display: grid; justify-items: center; align-items: start; }
+.tm-tag { padding: 5px 10px; border-radius: 99px; background: #fff; color: #0f172a; border: 2px solid #0f172a; font-weight: 800; font-size: 13px; line-height: 1.25; white-space: nowrap; box-shadow: 0 2px 8px rgb(15 23 42 / 28%); position: relative; } .tm-tag::after { content: ''; position: absolute; left: 50%; bottom: -8px; margin-left: -5px; border: 5px solid transparent; border-top-color: #0f172a; border-bottom: 0; } .tm-tag.on { background: #059669; border-color: #059669; color: #fff; } .tm-tag.on::after { border-top-color: #059669; }
+.tm-truck { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: #0f172a; color: #fff; border: 3px solid #fff; box-shadow: 0 3px 12px rgb(0 0 0 / 38%); } .tm-truck svg { width: 20px; height: 20px; } .tm-truck.old { background: #64748b; }
+.leaflet-marker-icon.tm-moves { transition: transform 1s linear; } .leaflet-zoom-anim .tm-moves { transition: none; }

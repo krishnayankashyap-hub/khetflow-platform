@@ -5,6 +5,8 @@ export default {
   ],
   theme: {
     extend: {
+      // The same heavy look as before, one step softer.
+      fontWeight: { black: '800', extrabold: '750' },
       colors: {
         'khet-green': '#22c55e',
         'khet-dark': '#0f172a',

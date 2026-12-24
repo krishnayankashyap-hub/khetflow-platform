@@ -155,6 +155,32 @@ export function buildTimeline(order) {
   return steps.map((s, i) => ({ key: s.key, label: s.label, done: Boolean(s.event), current: !closed && i === next, at: s.event?.at || null, by: s.event?.byName || '' }));
 }
 
+// ---------- Everything is sold in sacks ----------
+
+export const SACK_SIZES = [5, 10, 20, 25, 40, 50];
+export const USUAL_SACK_KG = 50;
+
+// "90 kg" becomes sacks of one size: the size the farmer uses if it fits, else the biggest that fits.
+export function splitSacks(kg, prefer = USUAL_SACK_KG) {
+  const total = Math.round(Number(kg) || 0);
+  if (total < 5) return { sacks: 1, sackKg: Math.max(1, total) };
+  const size = [prefer, ...[...SACK_SIZES].reverse()].find((s) => s <= total && total % s === 0) || 5;
+  return { sackKg: size, sacks: Math.floor(total / size) };
+}
+export const sackPrice = (l) => Math.round(l.price * l.sackKg);
+
+// How much of one product, in the words that people use: whole sacks, or kg.
+export function amountText({ kg, sackKg }) {
+  if (!sackKg) return `${kg} kg`;
+  const n = Math.round(kg / sackKg);
+  return `${n} ${n === 1 ? 'sack' : 'sacks'} (${Math.round(kg * 10) / 10} kg)`;
+}
+// A sack is not sorted, so it shows its shares instead of one grade.
+export const gradeText = ({ grade, mix }) => (mix ? [['B', 'Grade B'], ['C', 'Grade C'], ['R', 'reject']].filter(([g]) => mix[g] > 0).map(([g, label]) => `${mix[g]}% ${label}`).join(', ') : `Grade ${grade}`);
+export const isWholeSacks = (kg, sackKg) => !sackKg || (kg > 0 && Math.abs(kg / sackKg - Math.round(kg / sackKg)) < 0.001);
+// Up to the next whole sack, but never more than there is.
+export const toSacks = (kg, { sackKg, quantity }) => (sackKg ? Math.min(Math.floor(quantity / sackKg + 1e-6), Math.max(1, Math.ceil(kg / sackKg - 1e-6))) * sackKg : kg);
+
 // ---------- Minimum order and landed cost ----------
 
 // An order from one farm needs 25 kg or Rs 500. If the farm has less left, buying all of it is allowed.

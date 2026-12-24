@@ -19,7 +19,7 @@
 [![Live Demo](https://img.shields.io/badge/🌐_Live_Demo-khetflow.com-2ea44f?style=for-the-badge&logo=googlechrome&logoColor=white)](https://khetflow.com)
 [![React](https://img.shields.io/badge/React-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)](#)
 [![Firebase](https://img.shields.io/badge/Firebase-ffca28?style=for-the-badge&logo=firebase&logoColor=black)](#)
-[![Groq AI](https://img.shields.io/badge/Groq_Qwen_3.8_Vision-F58025?style=for-the-badge&logo=meta&logoColor=white)](#)
+[![KhetFlow Grader](https://img.shields.io/badge/KhetFlow_Grader-own_AI-059669?style=for-the-badge)](docs/GRADING.md)
 
 </div>
 
@@ -71,16 +71,19 @@ This rejected produce doesn't just mean lost vegetables. It directly causes:
 
 **Strengthening Market Linkage and Price Discovery For Farmers**
 
-**Welcome to the KhetFlow repository!** To ensure clean evaluation of our architecture, we have separated our environments. Please select the portal you would like to view:
+**Welcome to the KhetFlow repository!** Everything is in one place, on the `main` branch.
 
-### 🌍 [1. View the KhetFlow Website Code](https://github.com/krishnayankashyap-hub/khetflow-platform/tree/main)
-*(Marketing, Landing Pages, and UI)*
+| Part | Folder | Open it |
+| :--- | :--- | :--- |
+| Website | [`src`](src) | [khetflow.com](https://khetflow.com) |
+| Farmer app | [`farmer-portal`](farmer-portal) | [Open](https://farmer-portal-yourproject.web.app) |
+| Kitchen app | [`business-portal`](business-portal) | [Open](https://business-portal-yourproject.web.app) |
+| Driver app | [`rider-portal`](rider-portal) | [Open](https://rider-portal-yourproject.web.app) |
+| Admin desk | [`admin-portal`](admin-portal) | For the KhetFlow team |
+| Server | [`api`](api) | Orders, payments, grading, roads |
+| Rules used by every app | [`shared`](shared) | Prices, order steps, Milk Run, design |
 
-### 💻 [2. View the KhetFlow Portals Code](https://github.com/krishnayankashyap-hub/khetflow-platform/tree/portals)
-*(Business Portal, Farmer Portal, and Rider Portal)*
-
-### 🚀 [3. Setup, keys and release steps](docs/GO-LIVE.md)
-*(Farmer, business, rider and admin portals with server-checked orders and payments)*
+More to read: [setup, keys and release steps](docs/GO-LIVE.md), [how the grading works and how good it is](docs/GRADING.md), [security](SECURITY.md).
 
 ---
 
@@ -117,33 +120,23 @@ This rejected produce doesn't just mean lost vegetables. It directly causes:
 ---
 
 ### <img src="https://raw.githubusercontent.com/Tarikul-Islam-Anik/Animated-Fluent-Emojis/master/Emojis/Smilies/Robot.png" alt="Robot" width="28" height="28" /> 2. AI-Powered Produce Grading Engine
-[![Powered by Groq](https://img.shields.io/badge/Powered_by-Groq_+_Qwen_3.8_Vision-F58025?style=for-the-badge&logo=meta&logoColor=white)](#)
+KhetFlow grades produce with **its own grader**, on its own server. It is free for farmers and keeps working when outside AI services are busy.
 
-KhetFlow uses advanced Computer Vision to instantly analyze and grade imperfect produce, completely eliminating subjective human bias.
+#### A few pieces: one photo
+1. **Finds and counts** every piece (D-FINE, an open model).
+2. **Grades** the clearest pieces as Grade B, Grade C or reject. Two open vision models (DINOv2 and MobileNetV4) look at each piece, and KhetFlow's own trained weights decide.
+3. **Locks the grade.** The farmer only says how many sacks there are.
 
-#### ✨ Mixed Batch AR Scanner
-Farmers simply capture **one image** of a mixed crate. Our AI instantly:
-- 🔍 **Detects** every single produce item in the frame.
-- 📍 **Maps** X/Y coordinates for precision tracking.
-- 📱 **Applies** AR overlay markers on the screen.
-- 📊 **Generates** instant inventory classification (e.g., 🟢 Grade B, 🔴 Grade C).
+An outside vision model gives a second opinion when it is free. Six crops are learned so far: onion, tomato, potato, banana, lime and apple. On an exam of 6,264 pictures the grader was right on **92.3%**, and on **98.3%** of the pictures it was sure about. These are open photo sets, not farms in Assam, so real use can be lower. The full results are in [docs/GRADING.md](docs/GRADING.md).
 
-*This dramatically reduces manual sorting time, establishes strict quality specifications for buyers, and increases listing efficiency.*
+#### A whole heap: the Heap Pass
+Nobody can see inside a heap from one photo. So the check happens while the sacks are filled:
 
-```javascript
-// KhetFlow AI Core: Batch Segregation Mapping
+| Step 1 | Step 2 | Step 3 |
+| :---: | :---: | :---: |
+| The farmer **walks around** the heap for 15 seconds | The app asks for a photo of **surprise sacks** that the server picked at random | Buyers get a **report with the photos**: for example 96% Grade B, give or take 5 |
 
-const payload = {
-  model: "qwen/qwen3.8-27b",
-  messages: [{
-    role: "user",
-    content: [
-      { text: "Analyze this crate of mixed produce. Map items with X/Y coordinates for AR overlay rendering." },
-      { image_url: { url: capturedFrame } }
-    ]
-  }]
-};
-```
+No sorting is needed. Kitchens see how much is Grade B, Grade C and reject before they buy.
 
 <br/>
 
@@ -151,17 +144,27 @@ const payload = {
 
 ### <img src="https://raw.githubusercontent.com/Tarikul-Islam-Anik/Animated-Fluent-Emojis/master/Emojis/Travel%20and%20places/Delivery%20Truck.png" alt="Delivery Truck" width="28" height="28" /> 3. AI-Driven “Milk Run” Logistics
 
-Transportation is one of the biggest financial burdens for small farmers, preventing them from accessing distant, higher-paying markets. **KhetFlow solves this using AI-optimized transport pooling.**
+Transportation is one of the biggest financial burdens for small farmers, preventing them from accessing distant, higher-paying markets. **KhetFlow fills the empty space in trucks that are already on the road.**
 
 <div align="center">
 
 | 📍 Step 1 | 📍 Step 2 | 📍 Step 3 | 📍 Step 4 |
 | :---: | :---: | :---: | :---: |
-| **Groups nearby farmers** dynamically | **Creates optimized pickup routes** | **Aggregates produce** efficiently | **Delivers directly** to B2B buyers |
+| The driver says **where they are going** and how much space is free | The map shows the **real road** and the sacks waiting along it, each with its pay | The driver picks lots, and the app orders **every stop** | Farmer and kitchen **see the truck** and its arrival time |
 
 </div>
 
+Goods change hands only with a 4-digit code: the farmer's code and a photo at pickup, the kitchen's code at delivery. New lots on the road ring during the trip. A lot that is too heavy for the free space cannot be added.
+
 > **🌱 Result:** Lower transportation costs, reduced fuel usage, faster delivery cycles, and significantly **higher farmer profit margins** through shared logistics coordination.
+
+<br/>
+
+---
+
+### Everything is sold by the sack
+
+Farmers sell and kitchens buy **whole sacks**. Every lot shows the price of one sack and how many kilos are in it, from 5 to 50 kg or the farmer's own size. The kitchen also sees the full cost per kilo with delivery, next to the mandi price.
 
 <br/>
 
@@ -201,8 +204,8 @@ This transforms informal farmers into financially visible participants, unlockin
 
 | <div align="center"><img src="https://raw.githubusercontent.com/Tarikul-Islam-Anik/Animated-Fluent-Emojis/master/Emojis/People/Man%20Farmer%20Medium-Dark%20Skin%20Tone.png" alt="Farmer" width="50" height="50" /><br/>**🧑🏽‍🌾 Farmer Portal**</div> | <div align="center"><img src="https://raw.githubusercontent.com/Tarikul-Islam-Anik/Animated-Fluent-Emojis/master/Emojis/Travel%20and%20places/Office%20Building.png" alt="Office" width="50" height="50" /><br/>**🏢 Business Portal**</div> | <div align="center"><img src="https://raw.githubusercontent.com/Tarikul-Islam-Anik/Animated-Fluent-Emojis/master/Emojis/Travel%20and%20places/Delivery%20Truck.png" alt="Truck" width="50" height="50" /><br/>**🚚 Agri-Logistics Portal**</div> |
 | :--- | :--- | :--- |
-| ✨ **AI Produce Uploads**<br/>📈 **KhetScore Dashboard**<br/>💰 **Earnings Tracking** | 🛒 **Bulk B2B Purchasing**<br/>⚡ **Dynamic Flash Sales**<br/>📊 **Live Market Rates** | 🗺️ **AI Milk-Run Routing**<br/>🤝 **Transport Pooling**<br/>📍 **Pickup Optimization** |
-| <div align="center"><a href="https://farmer-portal.khetflow.com"><img src="https://img.shields.io/badge/Open_Portal-00BF63?style=for-the-badge&logo=vercel&logoColor=white" alt="Farmer Portal"></a></div> | <div align="center"><a href="https://business-portal.khetflow.com"><img src="https://img.shields.io/badge/Open_Portal-0467DF?style=for-the-badge&logo=vercel&logoColor=white" alt="Business Portal"></a></div> | <div align="center"><a href="https://rider-portal.khetflow.com"><img src="https://img.shields.io/badge/Open_Portal-F58025?style=for-the-badge&logo=vercel&logoColor=white" alt="Rider Portal"></a></div> |
+| ✨ **Photo check and Heap Pass**<br/>🎙️ **Voice selling in 6 languages**<br/>📈 **KhetScore and earnings** | 🛒 **Buying by the sack**<br/>📋 **Heap Pass report and photos**<br/>🚚 **Live truck tracking** | 🗺️ **Milk Run on your own road**<br/>📦 **Fill the empty space**<br/>💰 **Pay shown before you accept** |
+| <div align="center"><a href="https://farmer-portal-yourproject.web.app"><img src="https://img.shields.io/badge/Open_Portal-00BF63?style=for-the-badge&logo=vercel&logoColor=white" alt="Farmer Portal"></a></div> | <div align="center"><a href="https://business-portal-yourproject.web.app"><img src="https://img.shields.io/badge/Open_Portal-0467DF?style=for-the-badge&logo=vercel&logoColor=white" alt="Business Portal"></a></div> | <div align="center"><a href="https://rider-portal-yourproject.web.app"><img src="https://img.shields.io/badge/Open_Portal-F58025?style=for-the-badge&logo=vercel&logoColor=white" alt="Rider Portal"></a></div> |
 
 <br/>
 
@@ -227,18 +230,42 @@ This transforms informal farmers into financially visible participants, unlockin
 | **Routing & Navigation** | ![React Router](https://img.shields.io/badge/React_Router_v6-CA4245?style=flat-square&logo=react-router&logoColor=white) | Protected authentication guards, multi-portal role isolation, and synchronized browser history. |
 | **Styling & Design System** | ![TailwindCSS](https://img.shields.io/badge/Tailwind_CSS_v4-38B2AC?style=flat-square&logo=tailwind-css&logoColor=white) ![PostCSS](https://img.shields.io/badge/PostCSS-DD3A0A?style=flat-square&logo=postcss&logoColor=white) ![Lucide](https://img.shields.io/badge/Lucide_Icons-F56565?style=flat-square) | Executive corporate B2B design, editorial marker highlighters (`hl-green`, `hl-amber`), and responsive bottom docks. |
 | **Backend & Cloud DB** | ![Firebase Auth](https://img.shields.io/badge/Firebase_Auth-FFCA28?style=flat-square&logo=firebase&logoColor=black) ![Cloud Firestore](https://img.shields.io/badge/Cloud_Firestore-FFCA28?style=flat-square&logo=firebase&logoColor=black) | Real-time WebSocket subscriptions, atomic increments, array unions, and email/10-digit phone authentication. |
-| **Cloud Hosting & Deployment** | ![Firebase Hosting](https://img.shields.io/badge/Firebase_Hosting-0288D1?style=flat-square&logo=firebase&logoColor=white) | Global edge CDN deployments with multi-target hosting configurations (`farmer-portal`, `business-portal`, `rider-portal`). |
-| **LPU AI Acceleration** | ![Groq Cloud](https://img.shields.io/badge/Groq_LPU_Inference-F58025?style=flat-square) | Sub-second ultra-low latency multimodal inference for live camera frame inspection. |
-| **Vision & Grading AI** | ![Qwen](https://img.shields.io/badge/Qwen_3.8--27B_Vision-6366F1?style=flat-square) | Mixed-batch produce detection, cosmetic asymmetry tagging, and Grade B vs. C segregation. |
-| **Multilingual Voice Engine** | ![Web Speech API](https://img.shields.io/badge/Web_Speech_API-4285F4?style=flat-square&logo=google&logoColor=white) | Natural conversational voice assistant in Assamese (অসমীয়া), Hindi (हिंदी), English, Punjabi, Urdu, and Haryanvi. |
-| **Cryptographic Handoffs** | ![Web Crypto](https://img.shields.io/badge/Web_Crypto_API-374151?style=flat-square) ![SHA-256](https://img.shields.io/badge/SHA--256_Seals-059669?style=flat-square) | Tamper-evident lot origin hashing, digital escrow release, and non-repudiation seals. |
+| **Cloud Hosting & Deployment** | ![Firebase Hosting](https://img.shields.io/badge/Firebase_Hosting-0288D1?style=flat-square&logo=firebase&logoColor=white) ![Vercel](https://img.shields.io/badge/Vercel-000000?style=flat-square&logo=vercel&logoColor=white) | The apps run on Firebase Hosting. The website and the server functions in `/api` run on Vercel. |
+| **Grading AI** | ![ONNX](https://img.shields.io/badge/ONNX_Runtime-005CED?style=flat-square&logo=onnx&logoColor=white) ![D-FINE](https://img.shields.io/badge/D--FINE-1E293B?style=flat-square) ![DINOv2](https://img.shields.io/badge/DINOv2-0467DF?style=flat-square) ![MobileNetV4](https://img.shields.io/badge/MobileNetV4-0F766E?style=flat-square) | Counting and grading on KhetFlow's own server, with weights trained by KhetFlow. The admin desk can teach it new crops. |
+| **Second Opinion** | ![Qwen](https://img.shields.io/badge/Qwen_Vision_on_Groq-6366F1?style=flat-square) | Helps with crops that are not learned yet. Grading of learned crops does not depend on it. |
+| **Multilingual Voice Engine** | ![Web Speech API](https://img.shields.io/badge/Web_Speech_API-4285F4?style=flat-square&logo=google&logoColor=white) | Hands-free selling by keywords in Assamese (অসমীয়া), Hindi (हिंदी), English, Punjabi, Urdu, and Haryanvi. The phone's own speech engine comes first, Whisper is the backup. |
+| **Cryptographic Handoffs** | ![Web Crypto](https://img.shields.io/badge/Web_Crypto_API-374151?style=flat-square) ![SHA-256](https://img.shields.io/badge/SHA--256_Seals-059669?style=flat-square) | Lot seals. Pickup and delivery are confirmed with one-time codes that the server checks. |
 | **QR Code Verification** | ![HTML5-QRCode](https://img.shields.io/badge/HTML5_QRCode_Scanner-10B981?style=flat-square) ![React-QR-Code](https://img.shields.io/badge/React_QR_Generator-0F766E?style=flat-square) | Zero-dependency camera scanning for farm crate seals, milk-run handoffs, and delivery proofs. |
-| **Logistics & GIS Telemetry** | ![OpenStreetMap](https://img.shields.io/badge/OpenStreetMap-7EBC6F?style=flat-square&logo=openstreetmap&logoColor=white) ![Leaflet.js](https://img.shields.io/badge/Leaflet.js_v1.9-199900?style=flat-square&logo=leaflet&logoColor=white) | Zero-API-key global cartography, waypoint clustering, vehicle tracking, and animated transit polylines. |
+| **Logistics & GIS Telemetry** | ![OpenStreetMap](https://img.shields.io/badge/OpenStreetMap-7EBC6F?style=flat-square&logo=openstreetmap&logoColor=white) ![Leaflet.js](https://img.shields.io/badge/Leaflet.js_v1.9-199900?style=flat-square&logo=leaflet&logoColor=white) | Real roads from two free route services, saved so they open at once, and trucks that move on the map. |
 | **Spatial Intelligence** | ![Overpass API](https://img.shields.io/badge/Overpass_API-1E293B?style=flat-square) ![Nominatim](https://img.shields.io/badge/Nominatim_OSM-0284C7?style=flat-square) | Real-time commercial kitchen (HORECA) node density queries and reverse corridor geocoding. |
 | **Agri-Market Pricing Engine** | ![Agmarknet](https://img.shields.io/badge/Agmarknet_API-15803D?style=flat-square) | Real-time wholesale mandi rates, modal price discovery, and corridor demand surge modeling. |
-| **Credit & Risk Engine** | ![KhetScore Engine](https://img.shields.io/badge/KhetScore_Proprietary-8B5CF6?style=flat-square) | Non-linear alternative credit scoring algorithm evaluating delivery consistency, volume, and crop diversity. |
+| **Credit & Risk Engine** | ![KhetScore Engine](https://img.shields.io/badge/KhetScore_Proprietary-8B5CF6?style=flat-square) | A score from completed sales: deliveries, volume, and crop diversity. |
 
 </div>
+
+---
+
+# Run it on your computer
+
+```bash
+npm install && for app in farmer business rider admin; do npm install --prefix $app-portal; done
+```
+```bash
+npm run emulators
+```
+```bash
+npm test
+```
+
+The tests use a private database on your computer: 126 checks for orders, money, database rules, grading, voice, roads and live trucks. `scripts/virtual-assam.mjs` fills that database with a **virtual Assam**: real towns and real roads, with invented farms, kitchens and drivers that move by themselves.
+
+## Where the project stands
+
+KhetFlow is a working prototype.
+- Online payments run in test mode. Pay on delivery works.
+- Loans and insurance through KhetScore are planned. No bank or insurer is connected yet.
+- A Heap Pass is an estimate from photos. It cannot see rot hidden inside a piece.
+- The driver's place is shared only while a job is on and the app is open on the screen.
 
 ---
 

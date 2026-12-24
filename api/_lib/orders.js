@@ -1,11 +1,12 @@
 // Orders: pricing, stock and every status change. All changes run inside a database transaction.
 import crypto from 'node:crypto';
 import process from 'node:process';
-import { calculateDeliveryFee, calculatePooledFee, fetchRoadRoute, geocodeStrict } from '../../shared/geoRouting.js';
+import { calculateDeliveryFee, calculatePooledFee, geocodeStrict } from '../../shared/geoRouting.js';
 import { calculateKhetScore } from '../../shared/khetScore.js';
-import { fitsRun, unpackRoute } from '../../shared/milkRun.js';
+import { findRoad } from './roads.js';
+import { fitsRun, packRoute, unpackRoute } from '../../shared/milkRun.js';
 import {
-  checkMinimumOrder, checkTransition, farmerEarning, FARMER_RESPONSE_MINUTES, landedCost, LISTING_STATUS, nextPaymentState,
+  checkMinimumOrder, checkTransition, farmerEarning, FARMER_RESPONSE_MINUTES, isWholeSacks, landedCost, LISTING_STATUS, nextPaymentState,
   normalizeOrder, ORDER_STATUS, PAYMENT_STATE, PAYMENT_WINDOW_MINUTES, PLATFORM_FEE_RATE, SCHEMA_VERSION, suggestBiggerOrder
 } from '../../shared/orderRules.js';
 import { getMandi, mandiPerKg } from './mandi.js';
@@ -51,6 +52,7 @@ function checkStock(snap, kg) {
   if (Number(l.quantity) < kg) {
     throw new UserError(`Only ${l.quantity} kg of ${l.name} is left.`, 409, 'stock', { listingId: snap.id, available: Number(l.quantity) });
   }
+  if (!isWholeSacks(kg, l.sackKg)) throw new UserError(`${l.name} is sold in whole sacks of ${l.sackKg} kg.`, 400, 'sacks');
   if (!l.farmerId || !(Number(l.price) > 0)) throw new UserError(`${l.name} cannot be ordered right now.`, 409, 'stock');
   return l;
 }
@@ -65,7 +67,7 @@ export async function quote({ items, address }) {
   snaps.forEach((snap, i) => {
     const l = checkStock(snap, lines[i].kg);
     const farm = (farms[l.farmerId] ||= { farmerId: l.farmerId, farmName: l.farmName || 'Farm', farmerName: l.farmerName || '', farmAddress: l.farmLocation || '', items: [], stockKg: 0 });
-    farm.items.push({ listingId: snap.id, name: l.name, grade: l.grade === 'C' ? 'C' : 'B', pricePerKg: Number(l.price), kg: lines[i].kg });
+    farm.items.push({ listingId: snap.id, name: l.name, grade: l.grade === 'C' ? 'C' : 'B', ...(l.heapPass ? { heapPass: l.heapPass } : {}), ...(l.sackKg ? { sackKg: Number(l.sackKg) } : {}), ...(l.mix ? { mix: l.mix } : {}), pricePerKg: Number(l.price), kg: lines[i].kg });
     farm.stockKg += Number(l.quantity);
   });
   const [destCoords, mandi, runSnap] = await Promise.all([
@@ -77,7 +79,7 @@ export async function quote({ items, address }) {
 
   const result = await Promise.all(Object.values(farms).map(async (farm) => {
     const farmCoords = await locate(farm.farmAddress, `${farm.farmName}'s address`);
-    const route = await fetchRoadRoute([farmCoords, destCoords]);
+    const route = await findRoad([farmCoords, destCoords]);
     const kg = Math.round(farm.items.reduce((s, i) => s + i.kg, 0) * 10) / 10;
     const produceValue = Math.round(farm.items.reduce((s, i) => s + i.kg * i.pricePerKg, 0) * 100) / 100;
     const soloFee = calculateDeliveryFee(route.distanceKm, kg);
@@ -89,7 +91,7 @@ export async function quote({ items, address }) {
     }).filter((o) => o && o.fee < soloFee).sort((a, b) => a.fee - b.fee);
     const pool = options[0] || null;
     return {
-      ...farm, kg, produceValue, farmCoords, destCoords, distanceKm: route.distanceKm, durationMin: route.durationMin, distanceIsEstimate: route.source !== 'osrm',
+      ...farm, kg, produceValue, farmCoords, destCoords, distanceKm: route.distanceKm, durationMin: route.durationMin, distanceIsEstimate: route.source !== 'osrm', routeText: route.source === 'osrm' ? packRoute(route.geometry) : '',
       soloFee,
       minimum: checkMinimumOrder({ kg, value: produceValue, farmStockKg: farm.stockKg }),
       landed: landedCost({ kg, produceValue, deliveryFee: soloFee, mandiPerKg: mandiAvg }),
@@ -159,7 +161,7 @@ export async function placeOrders(actor, body) {
         businessId: actor.uid, businessName: actor.name, deliveryAddress: q.address,
         farmerId: farm.farmerId, farmerName: farm.farmerName, farmName: farm.farmName, farmAddress: farm.farmAddress,
         riderId: '', riderName: '',
-        farmCoords: farm.farmCoords, destCoords: farm.destCoords, distanceKm: farm.distanceKm, estimatedMinutes: farm.durationMin,
+        farmCoords: farm.farmCoords, destCoords: farm.destCoords, distanceKm: farm.distanceKm, estimatedMinutes: farm.durationMin, routeText: farm.routeText,
         items: farm.items, totalKg: farm.kg, produceValue: farm.produceValue, deliveryFee, soloFee: farm.soloFee,
         totalAmount: Math.round((farm.produceValue + deliveryFee) * 100) / 100,
         landed: landedCost({ kg: farm.kg, produceValue: farm.produceValue, deliveryFee, mandiPerKg: farm.landed.mandiPerKg }),

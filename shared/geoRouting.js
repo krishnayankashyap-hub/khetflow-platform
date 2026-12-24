@@ -253,6 +253,62 @@ function dedupeSequentialWaypoints(waypoints) {
   return clean;
 }
 
+// Two free services that know the roads. The second one is asked when the first is slow or fails.
+const ROAD_SERVICES = ['https://router.project-osrm.org/route/v1/driving/', 'https://routing.openstreetmap.de/routed-car/route/v1/driving/'];
+const ASK_SECOND_AFTER_MS = 2_500;
+const GIVE_UP_AFTER_MS = 12_000;
+
+function readRoad(data) {
+  const route = data?.routes?.[0];
+  if (!(route?.geometry?.coordinates?.length >= 2)) throw new Error('no road');
+  return {
+    distanceKm: Number(Math.max(0.8, route.distance / 1000).toFixed(1)),
+    durationMin: Math.max(4, Math.round(route.duration / 60)),
+    geometry: route.geometry.coordinates.map(([lng, lat]) => [lat, lng]),
+    legs: Array.isArray(route.legs) ? route.legs.map((leg) => ({ distanceKm: Number(Math.max(0.4, leg.distance / 1000).toFixed(1)), durationMin: Math.max(2, Math.round(leg.duration / 60)) })) : [],
+    source: 'osrm'
+  };
+}
+
+// Gives null when neither service answers in time.
+async function askForRoad(coords) {
+  const stop = new AbortController();
+  const limit = setTimeout(() => stop.abort(), GIVE_UP_AFTER_MS);
+  const ask = async (base) => {
+    const res = await fetch(`${base}${coords}?overview=full&geometries=geojson&steps=false`, { signal: stop.signal });
+    if (!res.ok) throw new Error(`road service ${res.status}`);
+    return readRoad(await res.json());
+  };
+  let wake;
+  let timer;
+  const slow = new Promise((go) => { wake = go; timer = setTimeout(go, ASK_SECOND_AFTER_MS); });
+  const first = ask(ROAD_SERVICES[0]);
+  first.catch(() => wake());
+  let settled = false;
+  const second = slow.then(() => { if (settled) throw new Error('not needed'); return ask(ROAD_SERVICES[1]); });
+  try {
+    return await Promise.any([first, second]);
+  } catch {
+    return null;
+  } finally {
+    settled = true;
+    clearTimeout(limit);
+    clearTimeout(timer);
+    wake();
+    stop.abort();
+  }
+}
+
+// Keeps a road small enough to save. It is stored as text, "lat,lng;lat,lng", because Firestore cannot hold lists in lists.
+export const MAX_ROUTE_POINTS = 260;
+export function thinRoute(points, max = MAX_ROUTE_POINTS) {
+  if (points.length <= max) return points;
+  const step = (points.length - 1) / (max - 1);
+  return Array.from({ length: max }, (_, i) => points[Math.round(i * step)]);
+}
+export const packRoute = (points) => thinRoute(points).map(([a, b]) => `${a.toFixed(5)},${b.toFixed(5)}`).join(';');
+export const unpackRoute = (text = '') => text.split(';').filter(Boolean).map((p) => p.split(',').map(Number));
+
 export async function fetchRoadRoute(waypoints) {
   const clean = dedupeSequentialWaypoints(waypoints);
   if (clean.length === 0) {
@@ -280,34 +336,10 @@ export async function fetchRoadRoute(waypoints) {
     return memRouteCache.get(cacheKey);
   }
 
-  const coordString = clean.map((c) => `${c[1]},${c[0]}`).join(';');
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 6500);
-  try {
-    const url = `https://router.project-osrm.org/route/v1/driving/${coordString}?overview=full&geometries=geojson&steps=false`;
-    const res = await fetch(url, { signal: controller.signal });
-    if (res.ok) {
-      const data = await res.json();
-      const route = data?.routes?.[0];
-      if (route?.geometry?.coordinates?.length >= 2) {
-        const geometry = route.geometry.coordinates.map(([lng, lat]) => [lat, lng]);
-        const distanceKm = Number(Math.max(0.8, route.distance / 1000).toFixed(1));
-        const durationMin = Math.max(4, Math.round(route.duration / 60));
-        const legs = Array.isArray(route.legs)
-          ? route.legs.map((leg) => ({
-              distanceKm: Number(Math.max(0.4, leg.distance / 1000).toFixed(1)),
-              durationMin: Math.max(2, Math.round(leg.duration / 60))
-            }))
-          : [];
-        const result = { distanceKm, durationMin, geometry, legs, source: 'osrm' };
-        memRouteCache.set(cacheKey, result);
-        return result;
-      }
-    }
-  } catch {
-    // Offline/timeout fallback computed below
-  } finally {
-    clearTimeout(timer);
+  const found = await askForRoad(clean.map((c) => `${c[1]},${c[0]}`).join(';'));
+  if (found) {
+    memRouteCache.set(cacheKey, found);
+    return found;
   }
 
   // Fallback road circuity estimation if OSRM is temporarily unreachable
@@ -324,7 +356,6 @@ export async function fetchRoadRoute(waypoints) {
   const distanceKm = Number(Math.max(1.2, airKm).toFixed(1));
   const durationMin = Math.max(5, Math.round((distanceKm / 26) * 60));
   const fallbackResult = { distanceKm, durationMin, geometry: clean, legs, source: 'estimate' };
-  memRouteCache.set(cacheKey, fallbackResult);
   return fallbackResult;
 }
 
@@ -392,7 +423,10 @@ export async function estimateOrderLogistics(order) {
     isValidCoords(order.destCoords) ? Promise.resolve(normalizeCoords(order.destCoords)) : geocodeLocation(deliveryAddress)
   ]);
 
-  const route = await fetchRoadRoute([originCoords, destCoords]);
+  // The server saves the road with the order, so usually nothing has to be asked here.
+  const route = order.routeText
+    ? { geometry: unpackRoute(order.routeText), distanceKm: order.distanceKm, durationMin: order.estimatedMinutes, source: 'osrm' }
+    : await fetchRoadRoute([originCoords, destCoords]);
   const distanceKm = Number(order.distanceKm) > 0 ? Number(order.distanceKm) : route.distanceKm;
   const durationMin = Number(order.estimatedMinutes) > 0 ? Number(order.estimatedMinutes) : route.durationMin;
 

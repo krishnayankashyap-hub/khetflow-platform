@@ -15,10 +15,10 @@ export function SoundButton({ lang }) {
   const on = state === 'on';
   const label = tx(lang, on ? 'soundOn' : state === 'blocked' ? 'soundTap' : 'soundOff');
   const Icon = on ? BellRing : state === 'blocked' ? Bell : BellOff;
-  return <button type="button" className="btn-secondary" onClick={() => (on ? disableAlerts() : enableAlerts())} aria-pressed={on} aria-label={label} title={label} style={{ padding: '0.5rem 0.7rem', ...(on ? { background: '#ECFDF5', borderColor: '#A7F3D0' } : { background: '#FEF3C7', borderColor: '#FCD34D' }) }}><Icon size={17} color={on ? '#047857' : '#92400E'} /></button>;
+  return <button type="button" className={`round ${on ? 'on' : 'off'}`} onClick={() => (on ? disableAlerts() : enableAlerts())} aria-pressed={on} aria-label={label} title={label}><Icon size={20} /></button>;
 }
 
-function Card({ job, run, lang, notify, onSkip, onTaken }) {
+function Card({ job, run, small, lang, notify, onSkip, onTaken, onSee }) {
   const [until] = useState(() => Date.now() + RIDER_RING_SECONDS * 1000);
   const left = useCountdown(until);
   const [busy, setBusy] = useState(false);
@@ -31,6 +31,14 @@ function Card({ job, run, lang, notify, onSkip, onTaken }) {
       onTaken(job);
     } catch (err) { notify(err.message, 'error'); onSkip(); }
   };
+  // While the driver is planning a trip, a new job must not cover the screen.
+  if (small) return (
+    <div className="kf job-card" role="status">
+      <div className="grow"><p><b>{tx(lang, 'newJob')}: {rupees(riderPay(job))}</b></p><p className="muted">{(job.farmAddress || job.farmName).split(',')[0]} → {(job.deliveryAddress || job.businessName).split(',')[0]}, {job.distanceKm} km</p></div>
+      <button type="button" className="btn-secondary" onClick={onSkip}>{tx(lang, 'skip')}</button>
+      <button type="button" className="btn-primary" onClick={() => { onSkip(); onSee(job); }}>{tx(lang, 'see')}</button>
+    </div>
+  );
   return (
     <div className="kf-veil" role="alertdialog" aria-modal="true" aria-label={tx(lang, 'newJob')}>
       <div className="kf-sheet kf">
@@ -44,7 +52,7 @@ function Card({ job, run, lang, notify, onSkip, onTaken }) {
 }
 
 // Rings once for each new job. Skipped and missed jobs stay in the list, but do not ring again.
-export default function JobBell({ jobs, run, ready, lang, notify, onTaken }) {
+export default function JobBell({ jobs, run, small, ready, lang, notify, onTaken, onSee }) {
   const seen = useRef(null);
   const [queue, setQueue] = useState([]);
   useEffect(() => {
@@ -58,7 +66,7 @@ export default function JobBell({ jobs, run, ready, lang, notify, onTaken }) {
   }, [jobs, ready]);
   const job = queue.map((id) => jobs.find((j) => j.id === id)).find(Boolean);
   const drop = useCallback((id) => setQueue((q) => q.filter((x) => x !== id)), []);
-  return job ? <Ringing key={job.id} job={job} drop={drop} {...{ run, lang, notify, onTaken }} /> : null;
+  return job ? <Ringing key={job.id} job={job} drop={drop} {...{ run, small, lang, notify, onTaken, onSee }} /> : null;
 }
 
 function Ringing({ job, drop, onTaken, ...rest }) {

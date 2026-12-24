@@ -1,15 +1,16 @@
 // Milk Runs: a driver's route, free space and the loads that fit it.
-import { fetchRoadRoute, haversineKm } from '../shared/geoRouting.js';
-import { DEFAULT_DETOUR_KM, fitsRun, matchLoad, otherRoutes, packRoute, planRun, spaceLeftKg, unpackRoute } from '../shared/milkRun.js';
-import { normalizeOrder, ORDER_STATUS } from '../shared/orderRules.js';
+import { haversineKm, isValidCoords, normalizeCoords } from '../shared/geoRouting.js';
+import { DEFAULT_DETOUR_KM, fitsRun, matchLoad, nearbyLoads, otherRoutes, packRoute, planRun, runStops, spaceLeftKg, unpackRoute } from '../shared/milkRun.js';
+import { amountText, normalizeOrder, ORDER_STATUS } from '../shared/orderRules.js';
 import { locate, riderFee, stepOrder } from './_lib/orders.js';
-import { db, endpoint, number, requireRole, text, Timestamp, UserError } from './_lib/server.js';
+import { findRoad } from './_lib/roads.js';
+import { db, endpoint, number, requireRole, spendDailyAllowance, text, Timestamp, UserError } from './_lib/server.js';
 
 const VEHICLE_MAX_KG = { bike: 60, scooter: 60, auto: 500, tempo: 1500, van: 1500, car: 300, truck: 15000, bus: 3000 };
 const runs = () => db().collection('runs');
 
 const toLoad = (o) => ({
-  orderId: o.id, farmCoords: o.farmCoords, destCoords: o.destCoords, kg: o.totalKg, crop: o.items.map((i) => i.name).join(', '),
+  orderId: o.id, farmCoords: o.farmCoords, destCoords: o.destCoords, kg: o.totalKg, crop: o.items.map((i) => i.name).join(', '), amount: o.items.length === 1 ? amountText(o.items[0]) : `${o.totalKg} kg`,
   farmName: o.farmName || 'Farm', farmAddress: o.farmAddress || '', businessName: o.businessName || 'Kitchen', deliveryAddress: o.deliveryAddress || '',
   distanceKm: o.distanceKm || 0, pay: riderFee(o), paymentMethod: o.payment?.method || 'cod', collect: o.payment?.method === 'cod' ? o.totalAmount : 0
 });
@@ -33,6 +34,7 @@ function options(run, loads) {
   return {
     loads: plan.chosen, tooHeavy: plan.tooHeavy, usedKg: plan.usedKg, spaceLeftKg: Math.max(0, Math.round((run.freeKg - plan.usedKg) * 10) / 10),
     pay: plan.chosen.reduce((s, l) => s + l.pay, 0),
+    near: nearbyLoads(run, loads),
     otherRoutes: plan.chosen.length ? [] : otherRoutes(loads, run.fromCoords, run.freeKg)
   };
 }
@@ -43,9 +45,11 @@ async function readTrip(actor, body) {
   const max = VEHICLE_MAX_KG[actor.profile.vehicleType] || 15000;
   const freeKg = number(body.freeKg, { min: 5, max: 15000, name: 'free space in kg' });
   if (freeKg > max) throw new UserError(`A ${actor.profile.vehicleType} can carry at most ${max} kg. Please check the free space.`);
-  const [fromCoords, toCoords] = await Promise.all([locate(fromName, 'your start place'), locate(toName, 'your end place')]);
+  // With "use my location" the exact place is known, so it is not looked up by name again.
+  const here = isValidCoords(body.fromCoords) ? normalizeCoords(body.fromCoords) : null;
+  const [fromCoords, toCoords] = await Promise.all([here || locate(fromName, 'your start place'), locate(toName, 'your end place')]);
   if (haversineKm(fromCoords, toCoords) < 1) throw new UserError('The start and end are the same place. Please check them.');
-  const route = await fetchRoadRoute([fromCoords, toCoords]);
+  const route = await findRoad([fromCoords, toCoords]);
   return { fromName, toName, freeKg, fromCoords, toCoords, maxDetourKm: number(body.maxDetourKm ?? DEFAULT_DETOUR_KM, { min: 1, max: 40, name: 'detour' }), distanceKm: route.distanceKm, durationMin: route.durationMin, routeText: packRoute(route.geometry), routeSource: route.source };
 }
 
@@ -104,6 +108,30 @@ export default endpoint({
       throw err;
     }
     return { runId: ref.id };
+  },
+
+  // The road through the lots a driver is thinking of taking, before the trip starts.
+  road: async (user, body) => {
+    const actor = await requireRole(user, 'rider');
+    const points = Array.isArray(body.points) ? body.points : [];
+    if (points.length < 2 || points.length > 24 || !points.every(isValidCoords)) throw new UserError('This route could not be read.');
+    await spendDailyAllowance(actor.uid, 'road', 300);
+    const road = await findRoad(points);
+    return { routeText: packRoute(road.geometry), distanceKm: road.distanceKm, durationMin: road.durationMin, sure: road.source === 'osrm' };
+  },
+
+  // Works out the road through every stop of a trip and saves it, so the driver's phone only has to draw it.
+  // The app asks for it in the background after lots are added.
+  path: async (user, body) => {
+    const actor = await requireRole(user, 'rider');
+    const { ref, run } = await ownRun(actor, body.runId);
+    const pathFor = [...(run.orderIds || [])].sort().join();
+    if (!run.loads.length || run.pathFor === pathFor) return { sure: true };
+    await spendDailyAllowance(actor.uid, 'road', 300);
+    const road = await findRoad([run.fromCoords, ...runStops(run.loads).map((s) => s.coords), run.toCoords]);
+    if (road.source !== 'osrm') return { sure: false };
+    await ref.update({ pathText: packRoute(road.geometry), pathKm: road.distanceKm, pathMin: road.durationMin, pathFor });
+    return { sure: true };
   },
 
   start: async (user, body) => {

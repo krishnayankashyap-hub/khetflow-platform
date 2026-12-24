@@ -1,67 +1,101 @@
 # How KhetFlow grades and measures produce
 
-## 1. The KhetFlow grader
+## 1. What the farmer does
 
-Every piece gets two opinions:
+1. Presses **AI Scan** and takes one photo of a few items or a big heap.
+2. Sees the AI grades. They are locked. If the AI named the wrong crop, the farmer picks the right one and the AI grades again.
+3. Says how many sacks there are and how many kilos are in one sack. A whole heap goes through the Heap Pass, described at the end.
+4. Lists each batch with Price Discovery. The grade stays locked there too.
 
-1. **The AI scanner** (Qwen on Groq) finds each piece in the photo and gives it Grade B, C or Reject.
-2. **The KhetFlow grader** cuts each piece out of the sharp original photo and decides good or bad.
+If the AI cannot grade a photo, it cannot be listed from the scan. The farmer takes a closer photo or adds it by hand.
 
-If they agree, the grade stands. If they disagree, the **lower grade** is used and the farmer is asked to look. A second opinion can never raise a grade. If the AI scanner is busy, the farmer can use the KhetFlow grader alone, one piece at a time.
+The lock is in the farmer app. The database does not check it yet, so it stops mistakes, not a determined cheat.
 
-The grader is built from two open vision models (DINOv2-small and MobileNetV4-small) that turn a piece into 4,160 numbers. KhetFlow's own learned weights turn those numbers into a decision. For each crop, a crop expert and a general grader decide together. It runs on our own server function, with no outside service.
+It is free for farmers and works without any outside service.
 
-It answers only for crops that it has learned. On crops it was never taught, it did no better than a coin toss (53%), so for those it says "untaught" and never guesses.
+## 2. How a photo is read
+
+1. **Finding and counting.** An open model (D-FINE) runs on our own server. It looks at the whole photo, and for piles also at four overlapping quarters. Double counts, other crops and background are removed (`api/_lib/finder.js`).
+2. **Good or bad.** The KhetFlow grader checks up to 24 of the clearest pieces, for the crops it has learned (`api/_lib/quality.js`).
+3. **A bonus opinion.** One numbered sheet of cut-out pieces goes to an outside AI, for crops that are not learned yet and to tell damaged from rotten. If it is busy or over its free limit, learned crops are graded as usual, and other crops cannot be graded until later.
+
+When the grader is not sure, it uses its best guess. In a heap, only sure answers count when there are enough of them. If a sure grader and the outside AI disagree, the lower grade is used.
+
+### Counting results
+
+- On 30 photos counted by hand, 27 were exactly right. The rules were tuned on 11 of them.
+- On 8 fresh photos, 5 were good by eye. It struggled with green tomatoes among leaves, bunched carrots, and another vegetable lying in the same pile.
+- For a pile, the count is of visible pieces only. The weight comes from the number of sacks, never from the photo.
+
+## 3. The KhetFlow grader
+
+The grader is built from two open vision models (DINOv2-small and MobileNetV4-small) that turn a piece into 4,160 numbers. KhetFlow's own learned weights turn those numbers into a decision. For each crop, a crop expert and a general grader decide together.
+
+It answers only for crops that it has learned. On crops it was never taught, it was often wrong, so for those it never guesses.
 
 ### Results
 
-Tested on 6,037 pictures of 2,705 photos. The exam pictures come from days, farms or potatoes that were not in the learning photos.
+Tested on 6,264 pictures of 2,932 pieces. The exam pictures come from days, farms or potatoes that were not in the learning photos.
 
 | Crop | Right | Sure about | Right when sure |
 |---|---|---|---|
-| Tomato | 93.9% | 69% | 99.2% |
-| Lime | 93.5% | 80% | 99.8% |
-| Banana | 94.2% | 72% | 99.5% |
-| Potato | 90.7% | 81% | 95.6% |
-| Apple | 86.3% | 61% | 95.5% |
-| **All pictures** | **91.7%** | **71%** | **98.2%** |
+| Onion | 95.6% | 64% | 99.6% |
+| Tomato | 95.3% | 72% | 100% |
+| Banana | 94.3% | 73% | 99.5% |
+| Lime | 93.0% | 79% | 99.6% |
+| Potato | 91.4% | 82% | 95.0% |
+| Apple | 85.4% | 61% | 94.2% |
+| **All pictures** | **92.3%** | **72%** | **98.3%** |
 
 The crop rows use the middle distance. "All pictures" also includes near and far versions. "Right" gives good and bad pieces the same weight.
 
 ### What these numbers do not say
 
-- They are for **good or bad**, not for B against C against Reject. The AI scanner makes that split, and its accuracy has not been measured on enough photos.
+- They are for **good or bad**. For onions it also tells sprouted from rotten: right on 31 of 32 onions from photos it had not seen. For other crops that is left to the outside AI, and without it a bad piece is shown as Grade C.
 - They come from open photo sets, not from farms in Assam. Real use can be lower.
 - The potato photos are small pictures from a sorting line in Europe.
-- **Onion is not learned yet.** No onion photo set with a clear licence and labels was found.
+- The onion exam is small: 194 good and 33 bad onions from 56 photos, labelled by eye. See `GRADING-PHOTOS.md`.
+- On crops it was never taught it is still unreliable, so it does not judge them.
 - A photo cannot show rot inside a piece that looks fine.
+
+### On real market photos
+
+The learning photos show healthy tomatoes with their green stem, and small clean potatoes. On market photos, the first version called the stem scar of picked tomatoes and the dust on potatoes "damaged". 149 healthy pieces from three market photos (two of tomatoes, one of potatoes) were added to the lessons. On 77 healthy pieces from four other photos, sure mistakes fell from 4 to 0.
+
+The potato lessons had no sprouted potatoes, so the grader missed them. After learning from one sprouted potato, it called all 4 in another photo damaged (before: 1 of 4), with no more mistakes on healthy ones. Both photos are now part of the lessons. These are small numbers, so more real photos are needed.
 
 ### Why the exam is strict
 
 The potato set has 2,851 copies among its 4,145 pictures. With copies in the exam, the same method scored 97 to 99%. Without them it scored about 90%. The fruit photos were often taken with good pieces on one day and bad ones on another, so a model can learn the table and not the fruit. Copies are removed, and photos of one day, farm or piece are never split between learning and exam.
 
-## 2. Teaching a new crop
+## 4. Teaching a new crop
 
 Admin portal, **Teach the grader**: add photos, tap the good and bad pieces, and press **Teach and test it**. It needs 25 good and 25 bad pieces. In our tests with 50 of each, a new crop reached between 74% (tomato) and 96% (banana) on unseen days and farms, so more photos from more places are better. A crop goes live only if it is right at least 90% of the time when sure, on pieces kept out of learning, and if there are enough different pieces.
 
 To rebuild the built-in grader from a list of photos, use `scripts/train-grader.mjs`.
 
-## 3. Measuring a heap
-
-The farmer stands a stick of known length beside the heap and takes two photos, a quarter turn apart. Dragging dots onto the outline gives the shape. A model of the phone camera removes the effect of near and far parts, and the slices are added up into a volume. A bucket test gives the real kilograms per litre.
-
-On 400 **simulated** heaps with shaky hands and a badly placed stick, the volume was typically 6% off, and 9 of 10 were within 16%. The old length x width x height guess was typically 18% off, and 9 of 10 were within 51%. It has not been tested on real heaps yet. The app lists the lower end of the range and asks the farmer to weigh before delivery.
-
-Grades are sampled by zone. The inside of a heap holds about half of it, so inside photos count for half. The app asks for more photos until the result is fair.
-
-## 4. Credits
+## 5. Credits
 
 | Used for | Source | Licence |
 |---|---|---|
 | Potato photos | Štursa, Doležel, Ksiažek, *Potatoes Dataset*, [Zenodo 17494608](https://zenodo.org/records/17494608) | CC BY 4.0 |
 | Tomato photos | *Tomato Fruit Disease Dataset*, [tomatica on Hugging Face](https://huggingface.co/datasets/tomatica/tomato-fruit-disease) | CC BY 4.0 |
+| Market tomatoes and potatoes | *India, Koyambedu Market, Tomatoes 02* and *06* (McKay Savage), *Patates.jpg*, *Potato with sprouts.jpg* (ZooFari) and *Sprouted potatoes of salem.jpg* (Thamizhpparithi Maari), Wikimedia Commons | CC BY 2.0, public domain, CC BY-SA 4.0 |
+| Onion photos | 54 photos, listed in [GRADING-PHOTOS.md](GRADING-PHOTOS.md) | Creative Commons |
 | Apple, banana and lime photos | *Fruit Quality, Good vs Bad*, [Zenodo 17609211](https://zenodo.org/records/17609211), from FruitNet by Meshram and Patil | CC BY 4.0 |
+| Counting model | [D-FINE large, Objects365](https://huggingface.co/onnx-community/dfine_l_obj365-ONNX), from [ustc-community](https://huggingface.co/ustc-community/dfine-large-obj365). Weights stored as 8-bit numbers | Apache 2.0 |
 | Vision model | [DINOv2-small](https://huggingface.co/facebook/dinov2-small), Meta. Weights stored as 8-bit numbers | Apache 2.0 |
 | Vision model | [MobileNetV4-small](https://huggingface.co/timm/mobilenetv4_conv_small.e2400_r224_in1k), timm. Inner layers added as outputs | Apache 2.0 |
 
-The pictures in `tests/fixtures` are cut from the first three sets.
+The small pictures in `tests/fixtures` are cut from the first three sets. `potato-pile.jpg` (Patates.jpg) and `potato-sprouted.jpg` (Potato with sprouts.jpg) are public domain photos from Wikimedia Commons.
+
+## Heap Pass
+
+For a whole heap. The code is in `shared/heapPass.js` (maths), `api/_lib/heap.js` (server) and `HeapPass.jsx` (screens).
+
+1. The farmer films a 15 second walk. The phone keeps the sharpest picture of each of 4 parts. This is only compared with the sacks.
+2. The farmer taps once per full sack. The server has picked one random sack in every part of the heap, and asks for a photo only when that sack is full.
+3. The report is the average of the checked sacks, with a margin that grows when few pieces were seen or the sacks differ.
+
+The result and the picked sacks stay on the server, the same photo cannot be sent twice, and the database refuses a listing that is heavier than the report or uses the same heap twice.
+Limits: it is an estimate from photos, it cannot see rot inside a piece, the weight is sacks times the weight that the farmer typed, and a farmer could still hold the camera over other produce.

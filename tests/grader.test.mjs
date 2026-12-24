@@ -3,7 +3,10 @@ import fs from 'node:fs';
 import { before, test } from 'node:test';
 import { call, ok, people, store } from './helpers.mjs';
 import { chanceBad, exam, fit, groupLookalikes } from '../api/_lib/learner.js';
-import { graderKey, joinGrades } from '../shared/gradeCheck.js';
+import { openPhoto } from '../api/_lib/picture.js';
+import { judgePieces } from '../api/_lib/quality.js';
+import { readLetters } from '../api/_lib/sheet.js';
+import { graderKey, joinGrades, outOfTen } from '../shared/gradeCheck.js';
 
 const photo = (name) => `data:image/jpeg;base64,${fs.readFileSync(new URL(`fixtures/${name}.jpg`, import.meta.url)).toString('base64')}`;
 let seed = 4;
@@ -28,25 +31,61 @@ test('grader: the learner learns, and copies cannot cheat the exam', () => {
   assert.ok(cheat > 0.95 && fair < 0.75, `fair ${fair}, cheat ${cheat}`);
 });
 test('grader: two opinions never raise a grade', () => {
-  const says = (leans, state = leans) => ({ state, leans });
-  assert.deepEqual(joinGrades('B', says('good')), { grade: 'B', trust: 'double' });
-  assert.deepEqual(joinGrades('B', says('bad')), { grade: 'C', trust: 'look' });
-  assert.deepEqual(joinGrades('C', says('good')), { grade: 'C', trust: 'look' });
-  assert.deepEqual(joinGrades('R', says('good')), { grade: 'R', trust: 'look' });
-  assert.deepEqual(joinGrades('R', says('bad')), { grade: 'R', trust: 'double' });
-  assert.deepEqual(joinGrades('B', says('bad', 'unsure')), { grade: 'C', trust: 'look' });
-  assert.deepEqual(joinGrades('B', says('good', 'unsure')), { grade: 'B', trust: 'single' });
-  assert.deepEqual(joinGrades('B', { state: 'untaught' }), { grade: 'B', trust: 'single' });
+  const [good, bad] = [{ good: true, sure: true }, { good: false, sure: true }];
+  assert.deepEqual(joinGrades(good, null), { grade: 'B', look: false });
+  for (const good of [true, false]) {
+    assert.deepEqual(joinGrades({ good, sure: false }, null), { grade: good ? 'B' : 'C', look: true });
+    assert.deepEqual(joinGrades({ good, sure: false }, 'C'), { grade: 'C', look: false });
+  }
+  assert.deepEqual(joinGrades(bad, null), { grade: 'C', look: false });
+  assert.deepEqual(joinGrades(bad, 'R'), { grade: 'R', look: false });
+  assert.deepEqual(joinGrades({ ...bad, rotten: true }, null), { grade: 'R', look: false });
+  assert.deepEqual(joinGrades({ ...bad, rotten: true }, 'C'), { grade: 'R', look: false }, 'the lower grade wins');
+  assert.deepEqual(joinGrades(bad, 'B'), { grade: 'C', look: true });
+  assert.deepEqual(joinGrades(null, 'C'), { grade: 'C', look: false });
+  assert.deepEqual(joinGrades(undefined, null), { grade: null, look: false });
   assert.equal(graderKey('Kaji Nemu'), 'lime');
   assert.equal(graderKey('Red Onion'), 'onion');
 });
-test('grader: judges real photos of learned crops, and never guesses an unknown crop', async () => {
+test('scan: "out of 10" hides no damage and always adds up to 10', () => {
+  const list = (b, c, r, none = 0) => [...Array(b).fill('B'), ...Array(c).fill('C'), ...Array(r).fill('R'), ...Array(none).fill(null)].map((grade) => ({ grade }));
+  assert.deepEqual(outOfTen(list(8, 2, 0, 90)), { good: 8, damaged: 2, rotten: 0 });
+  assert.deepEqual(outOfTen(list(23, 0, 1)), { good: 9, damaged: 0, rotten: 1 });
+  assert.deepEqual(outOfTen(list(0, 12, 12)), { good: 0, damaged: 5, rotten: 5 });
+  assert.deepEqual(outOfTen([]), { good: 10, damaged: 0, rotten: 0 });
+  for (let i = 0; i < 300; i++) { const [b, c, r] = [0, 0, 0].map(() => Math.floor((rnd() + 0.5) * 20)); const o = outOfTen(list(b, c, r)); assert.equal(o.good + o.damaged + o.rotten, 10); assert.ok(o.good >= 0); }
+});
+test('scan: reads letters from the sheet and ignores nonsense', () => {
+  assert.deepEqual(readLetters('1G 2D 3:R 4 - g', 5), ['B', 'C', 'R', 'B', null]);
+  assert.deepEqual(readLetters('Sorry, I cannot help. 99G', 2), [null, null]);
+  assert.deepEqual(readLetters(undefined, 1), [null]);
+});
+test('scan: one photo gives counted and graded pieces', async () => {
+  const one = await ok(p.farmer, 'scan', { action: 'look', image: photo('potato-sprouted'), crop: 'Potato' });
+  assert.equal(one.count, 1);
+  assert.equal(one.pieces[0].grade, 'C', 'a sprouted potato is damaged');
+  assert.equal((await ok(p.farmer, 'scan', { action: 'look', image: photo('potato-sprouted') })).crop, 'potato', 'the crop is recognised');
+  const pile = await ok(p.farmer, 'scan', { action: 'look', image: photo('potato-pile'), crop: 'potato' });
+  assert.ok(pile.count >= 35 && pile.count <= 70, `${pile.count} potatoes`);
+  assert.ok(pile.checked > 0 && pile.checked <= 24);
+  assert.equal(pile.pieces.filter((x) => ['C', 'R'].includes(x.grade) && !x.look).length, 0, 'healthy potatoes are never surely damaged');
+  assert.ok(pile.pieces.every(({ box: [a, b, c, d] }) => a >= 0 && b >= 0 && c <= 1 && d <= 1 && c > a && d > b));
+});
+test('scan: a crop that was never learned is counted, but never guessed', async () => {
+  const r = await ok(p.farmer, 'scan', { action: 'look', image: photo('potato-pile'), crop: 'Cauliflower' });
+  assert.equal(r.crop, 'cauliflower');
+  assert.ok(r.count > 20);
+  assert.equal(r.checked, 0);
+  assert.ok(r.pieces.every((x) => x.grade === null));
+});
+test('scan: grades real photos of learned crops', async () => {
   const names = ['tomato', 'potato', 'apple'].flatMap((c) => ['good-1', 'good-2', 'bad-1', 'bad-2'].map((q) => `${c}-${q}`));
-  const { checks } = await ok(p.farmer, 'inspect', { action: 'check', pieces: names.map((n) => ({ crop: n.split('-')[0], image: photo(n) })) });
-  const right = checks.filter((c, i) => c.leans === names[i].split('-')[1]).length;
-  assert.ok(right >= 11, `${right} of 12: ${checks.map((c, i) => `${names[i]} ${c.leans} ${c.sure}`).join(', ')}`);
-  const other = await ok(p.farmer, 'inspect', { action: 'check', pieces: [{ crop: 'Onion', image: photo('apple-good-1') }, { crop: 'general', image: photo('apple-good-1') }] });
-  assert.deepEqual(other.checks, [{ state: 'untaught' }, { state: 'untaught' }]);
+  let right = 0;
+  for (const c of ['tomato', 'potato', 'apple']) {
+    const mine = names.filter((n) => n.startsWith(c));
+    for (const n of mine) { const [v] = await judgePieces(c, openPhoto(photo(n), { maxChars: 90_000 }), [[0, 0, 224, 224]]); right += v.good === n.includes('good'); }
+  }
+  assert.ok(right >= 11, `${right} of 12`);
 });
 test('grader: the self-test needs no login and shows no data', async () => {
   const r = await call(null, 'inspect', { action: 'selftest' });
@@ -54,18 +93,18 @@ test('grader: the self-test needs no login and shows no data', async () => {
   assert.equal(r.body.working, true);
   assert.deepEqual(Object.keys(r.body).sort(), ['firstRunMs', 'mark', 'ok', 'working']);
 });
-test('grader: only farmers check, only admins teach, bad photos are refused', async () => {
-  const pieces = [{ crop: 'tomato', image: photo('tomato-good-1') }];
-  assert.equal((await call(null, 'inspect', { action: 'check', pieces })).status, 401);
-  assert.equal((await call(p.kitchen, 'inspect', { action: 'check', pieces })).status, 403);
+test('scan: only farmers scan, only admins teach, bad photos are refused', async () => {
+  const image = photo('potato-sprouted');
+  assert.equal((await call(null, 'scan', { action: 'look', image })).status, 401);
+  assert.equal((await call(p.kitchen, 'scan', { action: 'look', image })).status, 403);
+  assert.equal((await call(p.farmer, 'scan', { action: 'look', crop: 'potato', image: 'data:image/jpeg;base64,AAAA' })).status, 400);
+  assert.equal((await call(p.farmer, 'scan', { action: 'look', crop: 'potato', image: 'https://example.com/a.jpg' })).status, 400);
   assert.equal((await call(p.farmer, 'inspect', { action: 'teach', crop: 'onion' })).status, 403);
   assert.equal((await call(p.farmer, 'inspect', { action: 'add_lessons', crop: 'onion', label: 'good', images: [photo('apple-good-1')] })).status, 403);
-  assert.equal((await call(p.farmer, 'inspect', { action: 'check', pieces: [{ crop: 'tomato', image: 'data:image/jpeg;base64,AAAA' }] })).status, 400);
-  assert.equal((await call(p.farmer, 'inspect', { action: 'check', pieces: [] })).status, 400);
 });
 test('grader: a new crop needs enough photos, and must pass before it goes live', async () => {
-  await ok(p.admin, 'inspect', { action: 'add_lessons', crop: 'Onion', label: 'good', images: [photo('potato-good-1')] });
-  assert.equal((await call(p.admin, 'inspect', { action: 'teach', crop: 'onion' })).status, 400);
+  await ok(p.admin, 'inspect', { action: 'add_lessons', crop: 'Brinjal', label: 'good', images: [photo('potato-good-1')] });
+  assert.equal((await call(p.admin, 'inspect', { action: 'teach', crop: 'brinjal' })).status, 400);
   // Fill in lessons directly: many copies of very few pieces must not pass, however often they are repeated.
   const db = await store();
   const one = (await db.collection('grader_lessons').limit(1).get()).docs[0].data();
@@ -73,8 +112,16 @@ test('grader: a new crop needs enough photos, and must pass before it goes live'
   const batch = db.batch();
   for (let i = 0; i < 60; i++) batch.set(db.collection('grader_lessons').doc(), { ...one, label: i % 2 ? 'good' : 'bad', features: i % 2 ? one.features : other });
   await batch.commit();
-  const { live, result } = await ok(p.admin, 'inspect', { action: 'teach', crop: 'onion' });
+  const { live, result } = await ok(p.admin, 'inspect', { action: 'teach', crop: 'brinjal' });
   assert.equal(result.different, 2);
   assert.equal(live, false);
-  assert.ok(!(await ok(p.farmer, 'inspect', { action: 'crops' })).crops.includes('onion'));
+  assert.equal(await judgePieces('brinjal', openPhoto(photo('potato-good-1'), { maxChars: 90_000 }), [[0, 0, 224, 224]]), null, 'still not used');
+});
+test('scan: onions are graded by our own grader, with no outside help', async () => {
+  const good = await ok(p.farmer, 'scan', { action: 'look', image: photo('onion-good'), crop: 'Onion' });
+  assert.deepEqual(good.pieces.map((x) => x.grade), ['B']);
+  const sprouted = await ok(p.farmer, 'scan', { action: 'look', image: photo('onion-sprouted'), crop: 'Onion' });
+  assert.deepEqual(sprouted.pieces.map((x) => x.grade), ['C']);
+  const rotten = await ok(p.farmer, 'scan', { action: 'look', image: photo('onion-rotten'), crop: 'Onion' });
+  assert.ok(rotten.pieces.some((x) => x.grade === 'R'), JSON.stringify(rotten.pieces.map((x) => x.grade)));
 });

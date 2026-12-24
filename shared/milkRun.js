@@ -2,19 +2,9 @@
 // in the driving direction, are matched to that space.
 import { haversineKm } from './geoRouting.js';
 
+export { MAX_ROUTE_POINTS, packRoute, thinRoute, unpackRoute } from './geoRouting.js';
+
 export const DEFAULT_DETOUR_KM = 6;
-export const MAX_ROUTE_POINTS = 160;
-
-// Keeps the route shape small enough to store.
-export function thinRoute(points, max = MAX_ROUTE_POINTS) {
-  if (points.length <= max) return points;
-  const step = (points.length - 1) / (max - 1);
-  return Array.from({ length: max }, (_, i) => points[Math.round(i * step)]);
-}
-
-// Firestore cannot store lists inside lists, so a route is saved as text: "lat,lng;lat,lng".
-export const packRoute = (points) => thinRoute(points).map(([a, b]) => `${a.toFixed(5)},${b.toFixed(5)}`).join(';');
-export const unpackRoute = (text = '') => text.split(';').filter(Boolean).map((p) => p.split(',').map(Number));
 
 // Nearest place on the route: how far off the road it is, and how many km along the route.
 export function locateOnRoute(route, point) {
@@ -40,11 +30,18 @@ export function locateOnRoute(route, point) {
 
 const ROAD_FACTOR = 1.3;
 
+// How far along the road the truck is known to be: the last stop that is done.
+export function passedKm({ loads = [], doneStops = [] }) {
+  return Math.max(0, ...loads.flatMap((l) => [doneStops.includes(`${l.orderId}:pickup`) ? l.pickAt : 0, doneStops.includes(`${l.orderId}:drop`) ? l.dropAt : 0]));
+}
+
 // Returns null when the load is not on the way.
 export function matchLoad(run, load) {
   const pick = locateOnRoute(run.route, load.farmCoords);
   const drop = locateOnRoute(run.route, load.destCoords);
   if (drop.alongKm - pick.alongKm < 0.3) return null;
+  // The truck has already driven past this farm.
+  if (pick.alongKm < passedKm(run) - 0.5) return null;
   const detourKm = Math.round((pick.offKm + drop.offKm) * 2 * ROAD_FACTOR * 10) / 10;
   if (detourKm > (run.maxDetourKm ?? DEFAULT_DETOUR_KM)) return null;
   return { detourKm, pickAt: pick.alongKm, dropAt: drop.alongKm };
@@ -86,6 +83,16 @@ export function planRun(run, loads) {
     } else tooHeavy.push({ ...load, ...match });
   });
   return { chosen, tooHeavy, usedKg: peakLoadKg(taken) };
+}
+
+// Lots a little too far off the road for the driver's own limit. They are shown, but never chosen for the driver.
+export function nearbyLoads(run, loads, reachKm = 30) {
+  return loads
+    .filter((l) => l.kg <= run.freeKg && !matchLoad(run, l))
+    .map((l) => ({ ...l, ...matchLoad({ ...run, maxDetourKm: reachKm }, l) }))
+    .filter((l) => l.detourKm !== undefined)
+    .sort((a, b) => a.detourKm - b.detourKm)
+    .slice(0, 8);
 }
 
 export function runStops(loads) {

@@ -83,7 +83,7 @@ export function ring(key, { seconds = 60, title = 'New order', body = '' } = {})
   rings.set(key, r);
   startSound(key, r);
   navigator.vibrate?.([400, 200, 400, 200, 400]);
-  document.title = `🔔 ${title}`;
+  document.title = `(1) ${title}`;
   if (state === 'on' && document.hidden && 'Notification' in window && Notification.permission === 'granted') {
     try { r.note = new Notification(title, { body, tag: key, requireInteraction: true }); r.note.onclick = () => { window.focus(); r.note.close(); }; } catch { /* phones need a service worker */ }
   }

@@ -1,21 +1,10 @@
-// The KhetFlow grader: checks single pieces for farmers, and lets admins teach it new crops.
-import { addLessons, inspect, knownCrops, selfTest, teach } from './_lib/quality.js';
-import { db, endpoint, log, requireRole, spendDailyAllowance, text, UserError } from './_lib/server.js';
-
-const DAILY_LIMIT = 150;
+// Lets admins teach the KhetFlow grader new crops. Farmers use it through api/scan.js.
+import { addLessons, selfTest, teach } from './_lib/quality.js';
+import { db, endpoint, log, requireRole, text, UserError } from './_lib/server.js';
 
 export default endpoint({
   async selftest() {
     return selfTest();
-  },
-  async crops() {
-    return { crops: await knownCrops() };
-  },
-  async check(user, { pieces }) {
-    await requireRole(user, 'farmer');
-    if (!Array.isArray(pieces) || !pieces.length || pieces.length > 24) throw new UserError('Send 1 to 24 pieces at a time.');
-    await spendDailyAllowance(user.uid, 'inspect', DAILY_LIMIT);
-    return { checks: await inspect(pieces.map((p) => ({ crop: text(p?.crop, 40), image: p?.image }))) };
   },
   async add_lessons(user, { crop, label, images }) {
     const admin = await requireRole(user, 'admin');

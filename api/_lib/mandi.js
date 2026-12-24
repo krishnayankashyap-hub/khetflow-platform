@@ -71,7 +71,7 @@ export async function getMandi(place = 'Assam') {
     const official = live[key];
     const gradeA = official ? official.perKg : c.gradeA;
     const share = (g) => Math.max(1, Math.round((gradeA * c[g]) / c.gradeA));
-    return { key, crop: c.crop, icon: c.icon, gradeA, gradeB: share('gradeB'), gradeC: share('gradeC'), official: Boolean(official), market: official?.market || '', date: official?.date || '' };
+    return { key, crop: c.crop, gradeA, gradeB: share('gradeB'), gradeC: share('gradeC'), official: Boolean(official), min: official?.min ?? null, market: official?.market || '', date: official?.date || '' };
   });
   return { state, source: current?.syncedAt ? 'agmarknet' : 'reference', syncedAt: current?.syncedAt || null, rates };
 }

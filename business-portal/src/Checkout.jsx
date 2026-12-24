@@ -1,61 +1,43 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Trash2, Truck } from 'lucide-react';
+import { ArrowRight, Banknote, ChevronDown, CreditCard, MapPin, Trash2, Truck, Users } from 'lucide-react';
 import { callApi, newRequestId, rupees, whenText } from '../../shared/api.js';
+import { sackPrice, toSacks } from '../../shared/orderRules.js';
 import { Empty, Field, toast, useAction } from '../../shared/ui/kit.jsx';
+import GradeShares from './GradeShares.jsx';
+import Stepper from './Stepper.jsx';
 import { auth } from './firebase/config';
 import { payCheckout } from './razorpay.js';
 
-function Quantity({ line, setKg }) {
-  const [typed, setTyped] = useState(null);
-  const save = (v) => { const kg = Math.min(line.listing.quantity, Math.max(0, Math.round(Number(v) * 10) / 10 || 0)); if (kg > 0) setKg(line.id, kg); setTyped(null); };
-  return (
-    <span className="qty">
-      <button type="button" aria-label="5 kg less" onClick={() => save(Math.max(1, line.kg - 5))}>−</button>
-      <input type="number" aria-label={`${line.listing.name} in kg`} value={typed ?? line.kg} onChange={(e) => setTyped(e.target.value)} onBlur={() => typed !== null && save(typed)} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
-      <button type="button" aria-label="5 kg more" onClick={() => save(line.kg + 5)}>+</button>
-    </span>
-  );
-}
-
 function FarmBlock({ farm, lines, setKg, pooled, setPooled }) {
   const cost = pooled && farm.pool ? farm.pool.landed : farm.landed;
-  const grow = (toKg) => {
-    const biggest = [...lines].sort((a, b) => (b.listing.quantity - b.kg) - (a.listing.quantity - a.kg))[0];
-    const others = lines.filter((l) => l.id !== biggest.id).reduce((s, l) => s + l.kg, 0);
-    setKg(biggest.id, Math.min(biggest.listing.quantity, toKg - others));
-  };
+  const biggest = [...lines].sort((a, b) => (b.listing.quantity - b.kg) - (a.listing.quantity - a.kg))[0];
+  const others = lines.filter((l) => l.id !== biggest?.id).reduce((s, l) => s + l.kg, 0);
+  // Sacks are never opened, so the suggestion goes up to whole sacks.
+  const reach = (toKg) => others + (biggest ? toSacks(Math.min(biggest.listing.quantity, toKg - others), biggest.listing) : 0);
+  const grow = (toKg) => setKg(biggest.id, reach(toKg) - others);
+  const tone = cost.level === 'good' ? 'good' : cost.level === 'unknown' ? '' : 'warn';
   return (
-    <section className="card pad stack">
-      <div className="row between wrap"><div><h2>{farm.farmName}</h2><p className="small muted">{farm.farmAddress} · {farm.distanceKm} km by road{farm.distanceIsEstimate ? ' (estimate)' : ''}</p></div><span className="muted num">{farm.kg} kg</span></div>
+    <section className="card farm-card">
+      <header><div className="grow"><h2 className="cut">{farm.farmName}</h2><p className="small muted cut">{(farm.farmAddress || '').split(',').slice(0, 2).join(',')}, {farm.distanceKm} km by road{farm.distanceIsEstimate ? ' (estimate)' : ''}</p></div><button type="button" className="icon-btn" aria-label={`Remove everything from ${farm.farmName}`} title="Remove" onClick={() => lines.forEach((l) => setKg(l.id, 0))}><Trash2 size={17} /></button></header>
       {lines.map((l) => (
-        <div key={l.id} className="row wrap between cart-line">
-          <div className="grow"><h3>{l.listing.name} <span className="badge">Grade {l.listing.grade}</span></h3><p className="small muted num">{rupees(l.listing.price)}/kg · {l.listing.quantity} kg available</p></div>
-          <Quantity line={l} setKg={setKg} />
-          <span className="strong num" style={{ minWidth: 82, textAlign: 'right' }}>{rupees(l.kg * l.listing.price)}</span>
-          <button type="button" className="icon-btn" aria-label={`Remove ${l.listing.name}`} onClick={() => setKg(l.id, 0)}><Trash2 size={17} /></button>
+        <div key={l.id} className="cart-line">
+          <div className="cart-pic">{l.listing.image ? <img src={l.listing.image} alt="" /> : null}</div>
+          <div className="grow"><h3 className="cut">{l.listing.name}{!l.listing.mix && <span className="muted">, Grade {l.listing.grade}</span>}</h3><p className="small muted num">{l.listing.sackKg ? `${rupees(sackPrice(l.listing))} / ${l.listing.sackKg} kg sack` : `${rupees(l.listing.price)}/kg`}</p>{l.listing.mix && <GradeShares mix={l.listing.mix} brief />}</div>
+          <div className="cart-set"><Stepper lot={l.listing} kg={l.kg} setKg={setKg} /><b className="num">{rupees(l.kg * l.listing.price)}</b></div>
         </div>
       ))}
-      <div className="landed" aria-label="Cost per kg">
-        <div><span>Produce</span><b>{rupees(cost.producePerKg)}</b></div>
-        <div><span>Delivery</span><b>{rupees(cost.deliveryPerKg)}</b></div>
-        <div><span>Your cost per kg</span><b>{rupees(cost.perKg)}</b></div>
-        {cost.mandiPerKg && <div><span>Mandi per kg</span><b>{rupees(cost.mandiPerKg)}</b></div>}
-      </div>
-      {!farm.minimum.ok && <div className="note bad row between wrap"><span>{farm.minimum.message}</span><button type="button" className="btn small" onClick={() => grow(farm.minimum.needKg)}>Set to {farm.minimum.needKg} kg</button></div>}
-      {farm.minimum.ok && cost.level === 'good' && <div className="note good">You pay {cost.savingPercent}% less than the mandi price, with delivery included.</div>}
-      {farm.minimum.ok && ['near', 'high'].includes(cost.level) && (
-        <div className="note warn row between wrap">
-          <span>{cost.level === 'high' ? 'With delivery, this costs more than the mandi price.' : 'With delivery, this is close to the mandi price.'}{farm.bigger && ` Buying ${farm.bigger.kg} kg brings it to ${rupees(farm.bigger.perKg)}/kg (${farm.bigger.savePercent}% less).`}</span>
-          {farm.bigger && <button type="button" className="btn small" onClick={() => grow(farm.bigger.kg)}>Change to {farm.bigger.kg} kg</button>}
-        </div>
+      {!farm.minimum.ok && <div className="note bad row between"><span>{farm.minimum.message}</span><button type="button" className="btn small" onClick={() => grow(farm.minimum.needKg)}>Set to {reach(farm.minimum.needKg)} kg</button></div>}
+      {farm.minimum.ok && ['near', 'high'].includes(cost.level) && farm.bigger && (
+        <div className="note warn row between"><span>Buy {farm.bigger.kg} kg and pay {rupees(farm.bigger.perKg)}/kg, {farm.bigger.savePercent}% less.</span><button type="button" className="btn small" onClick={() => grow(farm.bigger.kg)}>Change to {reach(farm.bigger.kg)} kg</button></div>
       )}
-      <fieldset className="stack tight" style={{ border: 0, padding: 0 }}>
-        <legend className="small strong" style={{ marginBottom: 6 }}>Delivery</legend>
-        {farm.pool && (
-          <label className="choice"><input type="radio" name={`d-${farm.farmerId}`} checked={pooled} onChange={() => setPooled(true)} /><span className="grow"><b>Milk Run: share a truck</b> <span className="badge good">Saves {rupees(farm.soloFee - farm.pool.fee)}</span><br /><span className="small muted">A {farm.pool.vehicleType || 'truck'} from {farm.pool.from} to {farm.pool.to} leaves {whenText(farm.pool.departAt)}</span></span><b className="num">{rupees(farm.pool.fee)}</b></label>
-        )}
-        <label className="choice"><input type="radio" name={`d-${farm.farmerId}`} checked={!pooled || !farm.pool} onChange={() => setPooled(false)} /><span className="grow"><b>Own delivery</b><br /><span className="small muted">A rider is found when the farmer has packed your order</span></span><b className="num">{rupees(farm.soloFee)}</b></label>
+      <fieldset className="ways">
+        <legend>Delivery</legend>
+        {farm.pool && <label className="way"><input type="radio" name={`d-${farm.farmerId}`} checked={pooled} onChange={() => setPooled(true)} /><Users size={18} /><b>Share a truck</b><span className="num price">{rupees(farm.pool.fee)}</span><small>{farm.pool.vehicleType || 'Truck'} from {farm.pool.from}, leaves {whenText(farm.pool.departAt)}</small><em>Saves {rupees(farm.soloFee - farm.pool.fee)}</em></label>}
+        <label className="way"><input type="radio" name={`d-${farm.farmerId}`} checked={!pooled || !farm.pool} onChange={() => setPooled(false)} /><Truck size={18} /><b>Own delivery</b><span className="num price">{rupees(farm.soloFee)}</span><small>A driver comes when the farmer has packed</small></label>
       </fieldset>
+      <details className="landed"><summary><span>With delivery <b className="num">{rupees(cost.perKg)}/kg</b></span>{cost.mandiPerKg > 0 && <span className={`badge ${tone}`}>{cost.savingPercent > 0 ? `${cost.savingPercent}% below mandi` : 'Not cheaper than mandi'}</span>}<ChevronDown size={17} className="turn" /></summary>
+        <dl><div><dt>Produce</dt><dd>{rupees(cost.producePerKg)}</dd></div><div><dt>Delivery</dt><dd>{rupees(cost.deliveryPerKg)}</dd></div><div><dt>Your cost</dt><dd>{rupees(cost.perKg)}</dd></div>{cost.mandiPerKg && <div><dt>Mandi</dt><dd>{rupees(cost.mandiPerKg)}</dd></div>}</dl>
+      </details>
     </section>
   );
 }
@@ -67,6 +49,7 @@ export default function Checkout({ lines, setKg, setCart, profile, payConfig, go
   const [quote, setQuote] = useState(null);
   const [problem, setProblem] = useState(null);
   const [pricing, setPricing] = useState(false);
+  const [editing, setEditing] = useState(!profile.address || !profile.phone);
   const [pooled, setPooled] = useState({});
   const [busy, run] = useAction();
   const request = useRef(newRequestId());
@@ -116,28 +99,30 @@ export default function Checkout({ lines, setKg, setCart, profile, payConfig, go
 
   return (
     <>
-      <div className="page-head"><div><h1>Cart</h1><p>One order is made for each farm.</p></div></div>
+      <div className="page-head"><h1>Cart</h1>{farms.length > 1 && <p className="muted">{farms.length} farms, so {farms.length} orders</p>}</div>
       <div className="checkout">
         <div className="stack">
           {problem && <div className="note bad">{problem.message}</div>}
-          {!quote && !problem && <div className="card pad row"><div className="spin" /> Working out distance, delivery and cost per kg…</div>}
-          {problem && <section className="card pad stack">{lines.map((l) => <div key={l.id} className="row between wrap"><h3 className="grow">{l.listing.name}</h3><Quantity line={l} setKg={setKg} /><button className="icon-btn" aria-label={`Remove ${l.listing.name}`} onClick={() => setKg(l.id, 0)}><Trash2 size={17} /></button></div>)}</section>}
+          {!quote && !problem && <div className="card pad row"><div className="spin" /> Working out the road and the delivery…</div>}
+          {problem && <section className="card pad stack">{lines.map((l) => <div key={l.id} className="row between wrap"><h3 className="grow">{l.listing.name}</h3><Stepper lot={l.listing} kg={l.kg} setKg={setKg} /></div>)}</section>}
           {farms.map((f) => <FarmBlock key={f.farmerId} farm={f} lines={lines.filter((l) => l.listing.farmerId === f.farmerId)} setKg={setKg} pooled={Boolean(pooled[f.farmerId])} setPooled={(v) => setPooled({ ...pooled, [f.farmerId]: v })} />)}
         </div>
-        <aside className="card pad stack summary">
-          <h2>Delivery and payment</h2>
-          <Field label="Delivery address" hint="Include the area and city"><input className="input" value={address} maxLength={200} onChange={(e) => setAddress(e.target.value)} /></Field>
-          <Field label="Mobile number for the rider" hint="Shown to the rider only after they take the job"><input className="input" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>
-          <div className="stack tight">
-            <label className="choice"><input type="radio" name="pay" checked={method === 'cod'} onChange={() => setMethod('cod')} /><span><b>Pay on delivery</b><br /><span className="small muted">Cash or UPI to the rider</span></span></label>
-            <label className="choice"><input type="radio" name="pay" disabled={!payConfig.online} checked={method === 'online'} onChange={() => setMethod('online')} /><span><b>Pay now</b> {payConfig.testMode && <span className="badge warn">Test mode</span>}<br /><span className="small muted">{!payConfig.online ? 'Not available yet' : payConfig.testMode ? 'UPI or card through Razorpay. No real money is taken.' : 'UPI, card or net banking through Razorpay'}</span></span></label>
+        <aside className="card summary">
+          {editing ? <div className="stack">
+            <Field label="Delivery address" hint="Include the area and city"><input className="input" value={address} maxLength={200} onChange={(e) => setAddress(e.target.value)} /></Field>
+            <Field label="Mobile number for the driver"><input className="input" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>
+            {address.trim().length >= 5 && phone.replace(/\D/g, '').length >= 10 && <button type="button" className="btn line small" onClick={() => setEditing(false)}>Done</button>}
+          </div> : <div className="row to"><MapPin size={19} /><div className="grow"><b className="cut">{address}</b><p className="small muted num">{phone}</p></div><button type="button" className="link" onClick={() => setEditing(true)}>Change</button></div>}
+          <div className="ways" role="radiogroup" aria-label="Payment">
+            <label className="way"><input type="radio" name="pay" checked={method === 'cod'} onChange={() => setMethod('cod')} /><Banknote size={18} /><b>On delivery</b><small>Cash or UPI to the driver</small></label>
+            <label className="way"><input type="radio" name="pay" disabled={!payConfig.online} checked={method === 'online'} onChange={() => setMethod('online')} /><CreditCard size={18} /><b>Pay now</b><small>{!payConfig.online ? 'Not available yet' : payConfig.testMode ? 'Test mode, no real money' : 'UPI, card or net banking'}</small></label>
           </div>
           <div className="bill num" aria-live="polite">
             <div><span>Produce</span><span>{rupees(produce)}</span></div>
-            <div><span><Truck size={15} style={{ verticalAlign: '-2px' }} /> Delivery</span><span>{rupees(delivery)}</span></div>
+            <div><span>Delivery</span><span>{rupees(delivery)}</span></div>
             <div className="total"><span>Total</span><span>{pricing ? '…' : rupees(produce + delivery)}</span></div>
           </div>
-          <button className="btn full" disabled={!ready || busy} onClick={order}>{busy ? 'Placing order…' : method === 'online' ? 'Place order and pay' : 'Place order'}</button>
+          <div className="pay-bar"><span className="phone-only"><small>Total</small><b className="num">{pricing ? '…' : rupees(produce + delivery)}</b></span><button className="btn full pay" disabled={!ready || busy || editing} onClick={order}>{busy ? 'Placing order…' : method === 'online' ? 'Place order and pay' : 'Place order'} <ArrowRight size={17} /></button></div>
         </aside>
       </div>
     </>

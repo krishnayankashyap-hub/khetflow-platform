@@ -1,33 +1,33 @@
 import { BrowserRouter, Routes, Route, useNavigate, Navigate } from 'react-router-dom';
 import { useState, useEffect, useRef, useMemo, useCallback, createContext, useContext } from 'react';
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged, signOut } from 'firebase/auth';
-import { doc, setDoc, collection, addDoc, updateDoc, query, where, serverTimestamp, onSnapshot } from 'firebase/firestore';
+import { doc, getDoc, setDoc, collection, addDoc, updateDoc, query, where, serverTimestamp, onSnapshot } from 'firebase/firestore';
 import { auth, db } from './firebase/config';
 import QRCode from 'react-qr-code';
-import { 
-  Leaf, Package, ShoppingBag, Clock, LogOut, Plus, Trash2, X, Download, 
-  QrCode, ChevronRight, UploadCloud, TrendingUp, MapPin, Phone, User, 
-  Zap, Check, IndianRupee, CloudRain, Sun, Wind, Droplets, Calendar, Globe,
-  Camera, Aperture, Wand2, ScanLine, Settings, AlertCircle, CreditCard, Landmark,
-  ShieldCheck, TrendingDown, Percent, Info, Sprout, Briefcase, MessageCircle, Send, HelpCircle, Bot, MessageSquare,
-  Truck, Users, ArrowRight, Timer, Search, BarChart3, Map, Navigation, CheckCircle2, Mail, PackageCheck, ArrowLeft, Mic
+import {
+  AlertCircle, BarChart3, Bot, Check, CheckCircle2, ChevronDown, ChevronRight, CloudRain, CreditCard, Download, Droplets, Globe, HelpCircle, IndianRupee, Info, Landmark, LogOut, Mail, MapPin, Menu, Package, Phone, QrCode, ScanLine, Search, Send, ShieldCheck, ShoppingBag, Sprout, Sun, Trash2, TrendingUp, Truck, Wind, X, Zap
 } from 'lucide-react';
 import FarmerVoiceAssistant from './components/FarmerVoiceAssistant.jsx';
+import Home from './components/Home.jsx';
 import ProduceScanner from './components/ProduceScanner.jsx';
+import SellForm from './components/SellForm.jsx';
+import Mark from '../../shared/ui/Mark.jsx';
 import OrderBell, { SoundButton } from './components/OrderBell.jsx';
 import OrdersPanel from './components/OrdersPanel.jsx';
-import PriceReview from './components/PriceReview.jsx';
+import PriceDiscovery from './components/PriceDiscovery.jsx';
 import SupportPanel from './components/SupportPanel.jsx';
 import TrucksPanel from './components/TrucksPanel.jsx';
 import { KHETSCORE_START, LOAN_SCORE, INSURANCE_SCORE } from './lib/khetScore';
 import { suggestedPrice } from './lib/price';
-import { tx } from './lib/text';
+import { cropIn, tx } from './lib/text';
 import ProfileDialog from '../../shared/ui/ProfileDialog.jsx';
-import { callApi, fetchMandi, toMs } from '../../shared/api.js';
+import { callApi, fetchMandi, rupees, toMs } from '../../shared/api.js';
 import { cropInfo as getCropIntel, cropKey, TICKER_CROPS } from '../../shared/cropData.js';
-import { estimateOrderLogistics } from '../../shared/geoRouting.js';
+import { fetchRoadRoute, unpackRoute } from '../../shared/geoRouting.js';
+import TripMap from '../../shared/ui/TripMap.jsx';
+import useTruck from '../../shared/ui/useTruck.js';
 import { mandiBadge } from '../../shared/mandiBadge.js';
-import { farmerEarning, isActiveOrder, isListingLive, listingBadge, normalizeOrder, ORDER_STATUS, statusLabel } from '../../shared/orderRules.js';
+import { farmerEarning, gradeText, isActiveOrder, isListingLive, normalizeOrder, ORDER_STATUS, statusLabel, USUAL_SACK_KG } from '../../shared/orderRules.js';
 
 // ==================== 0. LANGUAGE SYSTEM ====================
 
@@ -48,7 +48,7 @@ const TRANSLATIONS = {
     betterPrices: 'Better Prices',
     zeroWaste: 'Zero Waste',
     happyBuyers: 'Happy Buyers',
-    brandDesc: 'Sell Grade B & C produce directly to commercial kitchens. Zero waste, transparent pricing, instant digital credit.',
+    brandDesc: 'Hotels and restaurants near you need Grade B and C vegetables for chopping, gravy and puree. Sell to them directly, by the sack.',
     statIncome: 'FARMER INCOME',
     statZeroWaste: 'ZERO WASTE',
     statLanguages: 'LANGUAGES',
@@ -69,7 +69,7 @@ const TRANSLATIONS = {
     password: 'Password / PIN',
     phone: 'Mobile Number',
     location: 'Farm Location',
-    login: 'Login Securely',
+    login: 'Log in',
     createAccount: 'Create Account',
     dontHaveAcc: 'New to KhetFlow?',
     alreadyHaveAcc: 'Already have an account?',
@@ -135,7 +135,7 @@ const TRANSLATIONS = {
     betterPrices: 'बेहतर कीमतें',
     zeroWaste: 'शून्य अपशिष्ट',
     happyBuyers: 'खुश खरीदार',
-    brandDesc: 'ग्रेड B और C उपज सीधे कमर्शियल किचन को बेचें। शून्य बर्बादी, पारदर्शी भाव, और तुरंत डिजिटल क्रेडिट।',
+    brandDesc: 'पास के होटल और रेस्टोरेंट को काटने, ग्रेवी और प्यूरी के लिए ग्रेड B और C सब्ज़ी चाहिए। उन्हें सीधे बोरी में बेचें।',
     statIncome: 'किसान आय',
     statZeroWaste: 'शून्य बर्बादी',
     statLanguages: 'भाषाएं',
@@ -156,7 +156,7 @@ const TRANSLATIONS = {
     password: 'पासवर्ड / पिन',
     phone: 'मोबाइल नंबर',
     location: 'खेत का स्थान',
-    login: 'सुरक्षित लॉगिन',
+    login: 'लॉग इन',
     createAccount: 'खाता बनाएं',
     dontHaveAcc: 'नए किसान हैं?',
     alreadyHaveAcc: 'पहले से खाता है?',
@@ -222,7 +222,7 @@ const TRANSLATIONS = {
     betterPrices: 'উন্নত দাম',
     zeroWaste: 'শূন্য আৱৰ্জনা',
     happyBuyers: 'সুখী ক্ৰেতা',
-    brandDesc: 'গ্ৰেড B আৰু C শস্য পোনপটীয়াকৈ হোটেল-ৰেস্তোৰাঁত বিক্ৰী কৰক। শূন্য অপচয়, ন্যায্য মূল্য, তাৎক্ষণিক ডিজিটেল ক্ৰেডিট।',
+    brandDesc: 'ওচৰৰ হোটেল আৰু ৰেষ্টুৰেণ্টক গ্ৰেড B আৰু C পাচলি লাগে। তেওঁলোকক পোনে পোনে বস্তাত বেচক।',
     statIncome: 'কৃষকৰ আয়',
     statZeroWaste: 'শূন্য অপচয়',
     statLanguages: 'ভাষা',
@@ -309,7 +309,7 @@ const TRANSLATIONS = {
     betterPrices: 'ਵਧੀਆ ਕੀਮਤਾਂ',
     zeroWaste: 'ਜ਼ੀਰੋ ਵੇਸਟ',
     happyBuyers: 'ਖੁਸ਼ ਖਰੀਦਦਾਰ',
-    brandDesc: 'ਗ੍ਰੇਡ B ਅਤੇ C ਉਪਜ ਸਿੱਧੇ ਵਪਾਰਕ ਰਸੋਈਆਂ ਨੂੰ ਵੇਚੋ। ਜ਼ੀਰੋ ਵੇਸਟ, ਪਾਰਦਰਸ਼ੀ ਕੀਮਤ, ਤੁਰੰਤ ਡਿਜੀਟਲ ਕ੍ਰੈਡਿਟ।',
+    brandDesc: 'ਨੇੜਲੇ ਹੋਟਲਾਂ ਤੇ ਰੈਸਟੋਰੈਂਟਾਂ ਨੂੰ ਗਰੇਡ B ਤੇ C ਸਬਜ਼ੀ ਚਾਹੀਦੀ ਹੈ। ਉਨ੍ਹਾਂ ਨੂੰ ਸਿੱਧਾ ਬੋਰੀ ਵਿੱਚ ਵੇਚੋ।',
     statIncome: 'ਕਿਸਾਨ ਆਮਦਨ',
     statZeroWaste: 'ਜ਼ੀਰੋ ਵੇਸਟ',
     statLanguages: 'ਭਾਸ਼ਾਵਾਂ',
@@ -330,7 +330,7 @@ const TRANSLATIONS = {
     password: 'ਪਾਸਵਰਡ',
     phone: 'ਮੋਬਾਈਲ ਨੰਬਰ',
     location: 'ਖੇਤ ਦਾ ਟਿਕਾਣਾ',
-    login: 'ਸੁਰੱਖਿਅਤ ਲੌਗਇਨ',
+    login: 'ਲਾਗ ਇਨ',
     createAccount: 'ਖਾਤਾ ਬਣਾਓ',
     dontHaveAcc: 'KhetFlow ਤੇ ਨਵੇਂ ਹੋ?',
     alreadyHaveAcc: 'ਪਹਿਲਾਂ ਹੀ ਖਾਤਾ ਹੈ?',
@@ -396,7 +396,7 @@ const TRANSLATIONS = {
     betterPrices: 'بہتر قیمتیں',
     zeroWaste: 'صفر فضلہ',
     happyBuyers: 'خوش خریدار',
-    brandDesc: 'گریڈ B اور C پیداوار براہ راست کمرشل کچن کو بیچیں۔ صفر فضلہ، شفاف قیمت، فوری ڈیجیٹل کریڈٹ۔',
+    brandDesc: 'قریبی ہوٹلوں اور ریستورانوں کو گریڈ B اور C سبزی چاہیے۔ انہیں براہ راست بوری میں بیچیں۔',
     statIncome: 'کسان کی آمدنی',
     statZeroWaste: 'صفر فضلہ',
     statLanguages: 'زبانیں',
@@ -417,7 +417,7 @@ const TRANSLATIONS = {
     password: 'پاس ورڈ / پن',
     phone: 'موبائل نمبر',
     location: 'کھیت کا مقام',
-    login: 'محفوظ لاگ ان',
+    login: 'لاگ ان',
     createAccount: 'اکاؤنٹ بنائیں',
     dontHaveAcc: 'KhetFlow پر نئے ہیں؟',
     alreadyHaveAcc: 'پہلے سے اکاؤنٹ ہے؟',
@@ -483,7 +483,7 @@ const TRANSLATIONS = {
     betterPrices: 'बढ़िया भाव',
     zeroWaste: 'ना होवे बर्बादी',
     happyBuyers: 'राजी गाहक',
-    brandDesc: 'B अर C ग्रेड फसल सीधी बड़े होटलां नै बेचो। ना कोई बर्बादी, पक्का मोल अर डिजिटल हिसाब।',
+    brandDesc: 'धोरै के होटल अर रेस्टोरेंट नै ग्रेड B अर C सब्जी चाहिए। उननै सीधा बोरी म्हं बेचो।',
     statIncome: 'जमींदार कमाई',
     statZeroWaste: 'जीरो बर्बादी',
     statLanguages: 'भाषा',
@@ -504,7 +504,7 @@ const TRANSLATIONS = {
     password: 'पासवर्ड / पिन',
     phone: 'मोबाइल नंबर',
     location: 'खेत कित्त सै',
-    login: 'पक्का लॉगिन',
+    login: 'लॉग इन',
     createAccount: 'खाता बणाओ',
     dontHaveAcc: 'खेतफ्लो पै नए हो?',
     alreadyHaveAcc: 'पहलां ई खाता सै?',
@@ -708,10 +708,6 @@ const CROP_CATEGORIES = {
   Millets: ['Pearl Millet (Bajra)', 'Sorghum (Jowar)', 'Finger Millet (Ragi)', 'Foxtail Millet', 'Kodo Millet', 'Little Millet', 'Barnyard Millet', 'Proso Millet']
 };
 
-function getCropIcon(cropName = '') {
-  return getCropIntel(cropName).icon;
-}
-
 function compressImageToDataUrl(file, maxWidth = 800, quality = 0.78) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -775,21 +771,13 @@ function LanguageProvider({ children }) {
   );
 }
 
-function LanguageSelector({ className = "" }) {
+function LanguageSelector() {
   const { lang, setLang } = useContext(LanguageContext);
   return (
-    <div className={`relative z-50 ${className}`}>
-      <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-lg px-2 py-1 shadow-xs">
-        <Globe className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-        <select 
-          value={lang} 
-          onChange={(e) => setLang(e.target.value)}
-          className="bg-transparent border-none text-xs font-bold text-slate-700 outline-none cursor-pointer focus:ring-0 py-0 pl-0.5 pr-1"
-        >
-          {LANGUAGES.map(l => <option key={l.code} value={l.code}>{l.name}</option>)}
-        </select>
-      </div>
-    </div>
+    <label className="flex items-center gap-1 bg-white border border-slate-200 rounded-lg pl-2 min-h-[40px] shadow-sm">
+      <Globe className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+      <select aria-label="Language" value={lang} onChange={(e) => setLang(e.target.value)} className="border-0 bg-transparent text-xs font-bold text-slate-700 cursor-pointer min-h-[38px] pr-1 max-w-[104px] md:!text-xs">{LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}</select>
+    </label>
   );
 }
 
@@ -811,53 +799,7 @@ function KhetFlowLoader() {
   );
 }
 
-// --- Clean Corporate B2B Styling (Eliminates AI-Generated Glows & Fixes Mobile Density) ---
-function AnimatedBackground() {
-  useEffect(() => {
-    const style = document.createElement('style');
-    style.innerHTML = `
-      body {
-        background-color: #f8fafc !important;
-        background-image: radial-gradient(#e2e8f0 1px, transparent 1px) !important;
-        background-size: 20px 20px !important;
-        color: #0f172a;
-        -webkit-font-smoothing: antialiased;
-      }
-
-      /* Subtle Corporate Highlighter Accents */
-      .hl-green {
-        background-color: #d1fae5;
-        color: #065f46;
-        padding: 0.05em 0.35em;
-        border-radius: 0.3em;
-        font-weight: 800;
-      }
-      .hl-yellow {
-        background-color: #fef3c7;
-        color: #92400e;
-        padding: 0.05em 0.35em;
-        border-radius: 0.3em;
-        font-weight: 800;
-      }
-
-      input, textarea, select {
-        background-color: #ffffff !important;
-        border: 1px solid #cbd5e1 !important;
-        transition: border-color 0.15s ease, box-shadow 0.15s ease !important;
-      }
-      input:focus, textarea:focus, select:focus {
-        border-color: #059669 !important;
-        box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.12) !important;
-      }
-    `;
-    document.head.appendChild(style);
-    return () => document.head.removeChild(style);
-  }, []);
-
-  return null;
-}
-
-// --- Weather Widget Component (Compact on Mobile, Executive on Desktop) ---
+// --- Weather ---
 function getClusterCoords(loc = '') {
   const lower = (loc || '').toLowerCase();
   if (lower.includes('shillong') || lower.includes('meghalaya')) return [25.5788, 91.8933];
@@ -874,7 +816,11 @@ function mapWeatherCode(code) {
   return { label: 'Rain Showers', rain: true };
 }
 
-function WeatherWidget({ location, isMobileBox }) {
+// The last forecast shown, for the voice assistant.
+const latestWeather = { now: null };
+
+// The forecast for the farm, from Open-Meteo.
+function useWeather(location) {
   const [weather, setWeather] = useState(null);
 
   useEffect(() => {
@@ -901,6 +847,7 @@ function WeatherWidget({ location, isMobileBox }) {
             rain: mapWeatherCode(Number(dailyCodes[idx] ?? 1)).rain
           };
         });
+        latestWeather.now = { temp: Math.round(data.current.temperature_2m), rain: nextDays.some((d) => d.rain) };
         setWeather({
           temp: Math.round(data.current.temperature_2m),
           condition: currentMeta.label,
@@ -928,39 +875,25 @@ function WeatherWidget({ location, isMobileBox }) {
     };
   }, [location]);
 
-  if (!weather) return isMobileBox ? <div className="md:hidden col-span-1 bg-white p-2.5 rounded-xl border border-slate-200/80 min-h-[68px] text-[10px] font-bold text-slate-400">Weather is loading</div> : null;
+  return weather && { ...weather, rain: weather.forecast.some((d) => d.rain) };
+}
 
-  if (isMobileBox) {
-    return (
-      <div className="md:hidden col-span-1 bg-white p-2.5 rounded-xl border border-slate-200/80 shadow-xs flex flex-col justify-between min-h-[68px]">
-        <div className="flex items-center justify-between">
-          <div className="w-5 h-5 bg-amber-50 rounded-md flex items-center justify-center text-amber-500">
-            <Sun className="w-3.5 h-3.5" />
-          </div>
-          <span className="text-[9px] font-bold text-slate-400">{weather.humidity}% RH</span>
-        </div>
-        <div className="mt-1">
-          <div className="text-base font-black text-slate-800 leading-none">{weather.temp}°C</div>
-          <div className="text-slate-500 font-bold text-[9px] mt-0.5 truncate">{weather.condition}</div>
-        </div>
-      </div>
-    );
-  }
-
+function WeatherWidget({ weather, location }) {
+  if (!weather) return null;
   return (
-    <div className="hidden md:flex bg-white border border-slate-200/80 rounded-3xl px-8 py-6 text-slate-800 shadow-xs mb-6 flex-row justify-between items-center gap-8">
+    <div className="hidden md:flex bg-white border border-slate-200/80 rounded-3xl px-7 py-4 text-slate-800 shadow-sm mb-5 flex-row justify-between items-center gap-8">
       <div className="flex items-center gap-5">
-        <div className="w-16 h-16 bg-amber-50/80 border border-amber-200/60 rounded-2xl flex items-center justify-center shrink-0">
-          <Sun className="w-8 h-8 text-amber-500" />
+        <div className="w-12 h-12 bg-amber-50/80 border border-amber-200/60 rounded-2xl flex items-center justify-center shrink-0">
+          <Sun className="w-6 h-6 text-amber-500" />
         </div>
         <div>
           <div className="flex items-baseline gap-2.5">
-            <span className="text-4xl font-black tracking-tight text-slate-900">{weather.temp}°</span>
+            <span className="text-3xl font-black tracking-tight text-slate-900">{weather.temp}°</span>
             <span className="text-lg font-bold text-slate-500">{weather.condition}</span>
           </div>
           <div className="flex items-center gap-1.5 text-slate-500 mt-1">
             <MapPin className="w-3.5 h-3.5 text-rose-500 shrink-0" />
-            <span className="font-bold text-sm">{location || 'GPS / Regional Cluster'}</span>
+            <span className="font-bold text-sm">{location || 'Your farm'}</span>
           </div>
         </div>
       </div>
@@ -1019,6 +952,7 @@ function MandiTicker({ mandi }) {
     </div>
   );
 }
+
 
 // --- QR Code Modal ---
 function QRCodeModal({ listing, order, onClose }) {
@@ -1128,7 +1062,7 @@ function QRCodeModal({ listing, order, onClose }) {
                   <span className="text-slate-500 font-bold">Product:</span>
                   <span className="font-extrabold text-slate-900 text-right">{listing.name}</span>
                   <span className="text-slate-500 font-bold">Grade:</span>
-                  <span className="font-extrabold text-emerald-700 text-right">Grade {listing.grade}</span>
+                  <span className="font-extrabold text-emerald-700 text-right">{gradeText(listing)}</span>
                   <span className="text-slate-500 font-bold">Quantity:</span>
                   <span className="font-extrabold text-slate-900 text-right">{listing.quantity} kg</span>
                   <span className="text-slate-500 font-bold">Farm:</span>
@@ -1157,26 +1091,51 @@ function QRCodeModal({ listing, order, onClose }) {
 }
 
 // --- Supporting Modals ---
+const FIRESTORE = { doc, onSnapshot };
+// Where one order is: the real road, and the truck itself while the driver's phone shares its place.
+function LiveTrackingModal({ order, onClose }) {
+  const [road, setRoad] = useState(() => (order.routeText ? unpackRoute(order.routeText) : []));
+  useEffect(() => {
+    if (order.routeText || !order.farmCoords || !order.destCoords) return undefined;
+    let on = true;
+    fetchRoadRoute([order.farmCoords, order.destCoords]).then((r) => on && r.source === 'osrm' && setRoad(r.geometry)).catch(() => {});
+    return () => { on = false; };
+  }, [order]);
+  const moving = [ORDER_STATUS.ASSIGNED, ORDER_STATUS.PICKED_UP].includes(order.status) && !order.selfDelivery;
+  const truck = useTruck({ firestore: FIRESTORE, db, riderId: order.riderId, orderId: order.id, on: moving });
+  const soon = truck && !truck.old && truck.minutes !== null ? truck.minutes : null;
+  const place = order.status === ORDER_STATUS.ASSIGNED ? 'your farm' : 'the kitchen';
+  return (
+    <div className="sheet-veil">
+      <div className="sheet !w-[min(760px,100%)] space-y-4" role="dialog" aria-modal="true" aria-label="Order on the map">
+        <div className="flex justify-between items-start gap-4"><div><h2 className="text-lg md:text-xl font-black text-slate-900">{moving ? (soon === null ? `The driver is on the way to ${place}` : soon < 2 ? `The driver is reaching ${place}` : `The driver reaches ${place} in ${soon} min`) : statusLabel(order.status)}</h2><p className="text-sm font-medium text-slate-500">{order.businessName}, {order.distanceKm} km by road</p></div><button type="button" className="round" aria-label="Close" onClick={onClose}><X className="w-5 h-5" /></button></div>
+        {order.farmCoords && order.destCoords ? <TripMap road={road} start={order.farmCoords} end={order.destCoords} height="min(52dvh, 420px)" trucks={truck ? [{ id: order.riderId, coords: truck.coords, old: truck.old, title: order.riderName }] : []} note={moving && !truck ? 'The driver has not shared a location yet' : truck?.old ? 'The driver’s phone is out of reach' : ''} /> : <p className="text-slate-600">This order was made in the old app, so it has no map.</p>}
+        {order.riderName && <p className="text-slate-600">Driver: <b className="font-semibold text-slate-900">{order.riderName}</b></p>}
+      </div>
+    </div>
+  );
+}
+
 function TrackingListModal({ orders, onClose, onSelectOrder }) {
   return (
-    <div className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 animate-in fade-in">
-      <div className="bg-white w-full max-w-lg rounded-3xl p-5 shadow-2xl border border-slate-200 max-h-[85vh] flex flex-col">
+    <div className="sheet-veil">
+      <div className="sheet flex flex-col">
         <div className="flex justify-between items-center pb-3.5 border-b border-slate-100">
           <h3 className="text-lg font-black text-slate-900 flex items-center gap-2"> Select Order to Track</h3>
-          <button onClick={onClose} className="p-1.5 hover:bg-slate-100 rounded-full text-slate-500"><X className="w-5 h-5" /></button>
+          <button onClick={onClose} className="round"><X className="w-5 h-5" /></button>
         </div>
         <div className="py-3 overflow-y-auto space-y-2.5 flex-1">
           {orders.length === 0 ? (
             <p className="text-center text-slate-500 font-bold py-8 text-sm">No active orders to track yet.</p>
           ) : (
             orders.map((o) => (
-              <div key={o.id} onClick={() => onSelectOrder(o)} className="p-3.5 rounded-2xl border border-slate-200 hover:border-emerald-500 cursor-pointer transition-all flex justify-between items-center">
+              <button type="button" key={o.id} onClick={() => onSelectOrder(o)} className="w-full text-left p-3.5 rounded-2xl border border-slate-200 hover:border-emerald-500 cursor-pointer transition-all flex justify-between items-center">
                 <div>
                   <p className="font-extrabold text-slate-900 text-sm">{o.businessName || 'Business Buyer'}</p>
-                  <p className="text-xs font-bold text-slate-400">Order #{o.id.slice(0, 8)} • {o.deliveryAddress || 'Verified Hub'}</p>
+                  <p className="text-xs font-bold text-slate-400">#{o.id.slice(0, 8).toUpperCase()}, {o.deliveryAddress}</p>
                 </div>
-                <span className="px-3 py-1 rounded-full text-xs font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200">Track ➝</span>
-              </div>
+                <span className="px-3 py-1 rounded-full text-xs font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200">{statusLabel(o.status)}</span>
+              </button>
             ))
           )}
         </div>
@@ -1185,145 +1144,9 @@ function TrackingListModal({ orders, onClose, onSelectOrder }) {
   );
 }
 
-// --- LIVE TRACKING MAP MODAL (OSRM ROAD ROUTE) ---
-function LiveTrackingModal({ order, onClose }) {
-  const mapRef = useRef(null);
-  const mapContainerRef = useRef(null);
-  const layersRef = useRef([]);
-  const [routeInfo, setRouteInfo] = useState(null);
-
-  const progress = { placed: 5, confirmed: 15, ready: 25, assigned: 40, picked_up: 70, delivered: 100, completed: 100 }[order.status] || 0;
-
-  useEffect(() => {
-    let cancelled = false;
-    estimateOrderLogistics(order).then((res) => {
-      if (!cancelled) setRouteInfo(res);
-    });
-    return () => { cancelled = true; };
-  }, [order]);
-
-  useEffect(() => {
-    let mounted = true;
-    const initMap = () => {
-      if (!mounted || mapRef.current || !mapContainerRef.current || !window.L) return;
-      const map = window.L.map(mapContainerRef.current, { zoomControl: false }).setView([26.1445, 91.7362], 12);
-      window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(map);
-      mapRef.current = map;
-      setTimeout(() => { if (mapRef.current) mapRef.current.invalidateSize(); }, 250);
-    };
-
-    if (!window.L) {
-      if (!document.getElementById('leaflet-css-cdn')) {
-        const link = document.createElement('link');
-        link.id = 'leaflet-css-cdn';
-        link.rel = 'stylesheet';
-        link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
-        document.head.appendChild(link);
-      }
-      const script = document.createElement('script');
-      script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
-      script.onload = initMap;
-      document.head.appendChild(script);
-    } else {
-      initMap();
-    }
-
-    return () => {
-      mounted = false;
-      if (mapRef.current) { mapRef.current.remove(); mapRef.current = null; }
-    };
-  }, []);
-
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !window.L || !routeInfo) return;
-
-    layersRef.current.forEach((l) => map.removeLayer(l));
-    layersRef.current = [];
-
-    const pts = Array.isArray(routeInfo.geometry) && routeInfo.geometry.length >= 2
-      ? routeInfo.geometry
-      : [routeInfo.originCoords, routeInfo.destCoords];
-
-    const line = window.L.polyline(pts, {
-      color: '#059669',
-      weight: 4.5,
-      opacity: 0.92,
-      lineCap: 'round',
-      lineJoin: 'round',
-      dashArray: routeInfo.source === 'estimate' ? '8, 8' : null
-    }).addTo(map);
-
-    const dotIcon = (color) => window.L.divIcon({
-      html: `<div style="background: ${color}; width: 14px; height: 14px; border-radius: 50%; border: 2px solid white; box-shadow: 0 2px 4px rgba(0,0,0,0.3);"></div>`,
-      className: '', iconSize: [14, 14], iconAnchor: [7, 7]
-    });
-    const om = window.L.marker(routeInfo.originCoords, { icon: dotIcon('#059669') })
-      .addTo(map)
-      .bindPopup(`<b>Farm Origin</b><br/>${order.farmAddress || order.farmName || ''}`);
-    const dm = window.L.marker(routeInfo.destCoords, { icon: dotIcon('#2563eb') })
-      .addTo(map)
-      .bindPopup(`<b>Buyer Destination</b><br/>${order.deliveryAddress || ''}`);
-
-    const idx = Math.min(pts.length - 1, Math.max(0, Math.round((pts.length - 1) * (progress / 100))));
-    const truckPos = pts[idx];
-    const truckIcon = window.L.divIcon({
-      html: `<div style="background: white; border: 2px solid #059669; border-radius: 50%; width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; font-size: 18px; box-shadow: 0 3px 6px rgba(0,0,0,0.25);">🚚</div>`,
-      className: '', iconSize: [36, 36], iconAnchor: [18, 18]
-    });
-    const tm = window.L.marker(truckPos, { icon: truckIcon }).addTo(map);
-    layersRef.current.push(line, om, dm, tm);
-
-    map.fitBounds(window.L.latLngBounds(pts), { padding: [36, 36], maxZoom: 14 });
-  }, [routeInfo, progress, order.farmAddress, order.farmName, order.deliveryAddress]);
-
-  return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 animate-in fade-in duration-200">
-      <div className="bg-white w-full max-w-3xl rounded-3xl overflow-hidden shadow-2xl flex flex-col border border-slate-200">
-        <div className="p-4 md:p-5 bg-white border-b border-slate-100 flex justify-between items-center">
-          <div>
-            <h2 className="font-black flex items-center gap-2 text-base md:text-xl text-slate-900"> Live Order Tracking</h2>
-            <p className="text-slate-500 font-bold text-xs mt-0.5">
-              Order ID: #{order.id.slice(0, 8)} {routeInfo ? `• ${routeInfo.distanceKm} km (~${routeInfo.durationMin} min road route)` : ''}
-            </p>
-          </div>
-          <button onClick={onClose} className="p-2 bg-slate-100 rounded-full hover:bg-slate-200 text-slate-600"><X className="w-4 h-4"/></button>
-        </div>
-        <div className="relative h-60 md:h-80 w-full bg-slate-100 border-y border-slate-200">
-          <div ref={mapContainerRef} className="absolute inset-0 w-full h-full z-0"></div>
-          <div className="absolute top-3 left-3 z-[400] bg-white text-emerald-700 font-extrabold text-[11px] px-3 py-1.5 rounded-full shadow-md border border-emerald-200 flex items-center gap-1.5">
-            <span className="w-2 h-2 bg-emerald-500 rounded-full animate-ping"></span> Live GPS Active
-          </div>
-        </div>
-        <div className="p-4 md:p-6 bg-white">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
-            <div className="bg-slate-50 p-3 rounded-xl border border-slate-200/60">
-              <span className="block text-slate-400 font-bold text-[10px] uppercase mb-0.5">Buyer</span>
-              <span className="font-extrabold text-slate-900 text-sm">{order.businessName || 'Business Client'}</span>
-            </div>
-            <div className="bg-slate-50 p-3 rounded-xl border border-slate-200/60">
-              <span className="block text-slate-400 font-bold text-[10px] uppercase mb-0.5">Address</span>
-              <span className="font-extrabold text-slate-900 text-sm truncate block">{order.deliveryAddress || 'Verified Hub'}</span>
-            </div>
-            <div className="bg-slate-50 p-3 rounded-xl border border-slate-200/60">
-              <span className="block text-slate-400 font-bold text-[10px] uppercase mb-0.5">Net Payout</span>
-              <span className="font-extrabold text-emerald-600 text-sm">₹{farmerEarning(order).toFixed(0)}</span>
-            </div>
-            <div className="bg-slate-50 p-3 rounded-xl border border-slate-200/60">
-              <span className="block text-slate-400 font-bold text-[10px] uppercase mb-0.5">Status</span>
-              <span className="font-extrabold text-slate-900 text-sm">{statusLabel(order.status)}</span>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// --- Chatbot Component ---
-function Chatbot() {
+// --- Chatbot ---
+function Chatbot({ isOpen, setIsOpen }) {
   const { lang } = useContext(LanguageContext);
-  const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState([]);
   const [inputText, setInputText] = useState("");
   const [isTyping, setIsTyping] = useState(false);
@@ -1359,7 +1182,7 @@ function Chatbot() {
   };
 
   return (
-    <div className="fixed bottom-4 right-4 z-50 flex flex-col items-end pointer-events-none">
+    <div className="fixed float-up right-4 z-50 flex flex-col items-end pointer-events-none">
       <div className={`pointer-events-auto bg-white rounded-3xl shadow-2xl border border-slate-200 w-[90vw] md:w-96 h-[450px] mb-3 flex flex-col overflow-hidden transition-all duration-200 origin-bottom-right ${isOpen ? 'scale-100 opacity-100' : 'scale-0 opacity-0'}`}>
         <div className="bg-slate-900 p-3.5 flex justify-between items-center text-white">
           <div className="flex items-center gap-2.5">
@@ -1391,14 +1214,13 @@ function Chatbot() {
           <button onClick={handleSend} disabled={!inputText.trim() || isTyping} className="bg-emerald-600 hover:bg-emerald-700 text-white p-2 rounded-xl"><Send className="w-4 h-4" /></button>
         </div>
       </div>
-      <button onClick={() => setIsOpen(!isOpen)} className="pointer-events-auto bg-slate-900 text-white p-3.5 rounded-full shadow-lg hover:bg-black transition-all">
+      <button onClick={() => setIsOpen(!isOpen)} className="hidden md:block pointer-events-auto bg-slate-900 text-white p-3.5 rounded-full shadow-lg hover:bg-black transition-all">
         {isOpen ? <X className="w-5 h-5" /> : <Bot className="w-5 h-5 text-emerald-400" />}
       </button>
     </div>
   );
 }
 
-// --- Custom UI Components ---
 function PremiumButton({ children, onClick, variant = 'primary', loading = false, disabled = false, fullWidth = false, size = 'md', icon, style = {}, ...props }) {
   const variants = {
     primary: { background: '#059669', color: 'white', border: 'none' },
@@ -1435,12 +1257,9 @@ function FarmerLanding() {
   const { t } = useContext(LanguageContext);
   return (
     <div className="min-h-screen flex flex-col relative overflow-hidden font-sans">
-      <AnimatedBackground />
       <header className="relative z-50 w-full max-w-5xl mx-auto px-4 pt-4 flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <div className="w-8 h-8 bg-emerald-600 rounded-lg flex items-center justify-center text-white shadow-xs">
-            <Leaf className="w-4 h-4" />
-          </div>
+          <Mark size={28} />
           <span className="font-black text-slate-900 text-sm tracking-tight">KhetFlow Farmer</span>
         </div>
         <div className="flex items-center gap-2">
@@ -1455,7 +1274,7 @@ function FarmerLanding() {
       </header>
       <div className="relative z-10 flex-1 w-full max-w-5xl mx-auto px-4 py-12 flex flex-col items-center justify-center text-center">
         <div className="w-20 h-20 md:w-28 md:h-28 mb-6 bg-white border border-slate-200 rounded-3xl flex items-center justify-center shadow-sm">
-          <Leaf className="w-10 h-10 md:w-14 md:h-14 text-emerald-600" strokeWidth={2} />
+          <Mark size={52} />
         </div>
         <h1 className="text-3xl md:text-6xl font-black tracking-tight mb-3 text-slate-900">
           KhetFlow <span className="text-emerald-600">Farmer</span>
@@ -1474,7 +1293,7 @@ function FarmerLanding() {
 // --- Auth Page ---
 function AuthPage({ isLogin }) {
   const navigate = useNavigate();
-  const { t } = useContext(LanguageContext);
+  const { t, lang } = useContext(LanguageContext);
   const [form, setForm] = useState({
     identifier: '',
     password: '',
@@ -1544,14 +1363,13 @@ function AuthPage({ isLogin }) {
 
   return (
     <div className="min-h-screen flex flex-col relative font-sans">
-      <AnimatedBackground />
       <header className="relative z-50 w-full max-w-5xl mx-auto px-4 pt-4 pb-2 flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={() => navigate('/welcome')}
           className="inline-flex items-center gap-1.5 text-xs font-extrabold text-slate-600 hover:text-emerald-700 bg-white/90 border border-slate-200 px-3 py-1.5 rounded-lg transition-colors"
         >
-          <Leaf className="w-3.5 h-3.5 text-emerald-600" />
+          <Mark size={16} />
           <span>{t('learnMore')}</span>
         </button>
         <LanguageSelector />
@@ -1559,14 +1377,13 @@ function AuthPage({ isLogin }) {
       <div className="flex-1 flex items-center justify-center px-4 py-4 md:p-8 relative z-10">
         <div className="w-full max-w-5xl mx-auto flex flex-col lg:flex-row gap-6 lg:gap-16 items-center justify-center">
           <div className="w-full lg:w-1/2 flex flex-col items-center lg:items-start text-center lg:text-left order-1">
-            <div className="w-11 h-11 mb-3 bg-emerald-600 rounded-xl flex items-center justify-center shadow-sm"><Leaf className="w-5 h-5 text-white" /></div>
-            <h1 className="text-2xl sm:text-3xl md:text-5xl font-black text-slate-900 mb-2">KhetFlow <span className="text-emerald-600">Farmer</span></h1>
-            <p className="text-xs md:text-base text-slate-500 font-medium mb-4 lg:mb-6 max-w-md leading-relaxed">{t('brandDesc')}</p>
+            <h1 className="text-2xl sm:text-3xl md:text-5xl font-black text-slate-900 mb-2 flex flex-wrap items-center gap-2 lg:gap-x-3"><Mark size={44} />KhetFlow <span className="text-emerald-600">Farmer</span></h1>
+            <p className="text-sm md:text-base text-slate-500 font-medium mb-4 lg:mb-6 max-w-md leading-relaxed">{t('brandDesc')}</p>
             <div className="grid grid-cols-3 gap-2 sm:gap-3 w-full max-w-md">
               {[
-                { label: t('statIncome'), value: '+30%', icon: <IndianRupee className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> },
-                { label: t('statZeroWaste'), value: '100%', icon: <Leaf className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> },
-                { label: t('statLanguages'), value: String(LANGUAGES.length), icon: <Globe className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> }
+                { label: tx(lang, 'extraIncome'), value: '+30-40%', icon: <IndianRupee className="w-4 h-4" /> },
+                { label: tx(lang, 'scoreGrows'), value: t('khetScore'), icon: <TrendingUp className="w-4 h-4" /> },
+                { label: t('statLanguages'), value: String(LANGUAGES.length), icon: <Globe className="w-4 h-4" /> }
               ].map((stat, i) => (
                 <div key={i} className="bg-white rounded-xl sm:rounded-2xl p-2.5 sm:p-4 text-center border border-slate-200/80 flex flex-col items-center">
                   <div className="mb-1 text-slate-400">{stat.icon}</div>
@@ -1659,6 +1476,12 @@ function ProtectedRoute({ children }) {
 
 // ==================== 5. MAIN DASHBOARD (CORPORATE B2B UI + COMPACT MOBILE MARKETPLACE) ====================
 
+// What the farmer is about to sell: sacks, and the weight of one sack.
+const EMPTY_LOT = { name: '', sacks: '', sackKg: USUAL_SACK_KG, price: '', grade: 'B', description: '', imagePreview: null, priceEditedByUser: false, heapPass: '', heapSacks: 0, mix: null };
+
+const WIDE = window.matchMedia('(min-width: 768px)').matches;
+const PAGES = [['listings', Package], ['orders', ShoppingBag], ['transactions', IndianRupee], ['mandi', BarChart3], ['khetscore', CreditCard], ['transport', Truck], ['support', HelpCircle]];
+
 function Dashboard() {
   const navigate = useNavigate();
   const { t, lang, setLang } = useContext(LanguageContext);
@@ -1678,15 +1501,6 @@ function Dashboard() {
   const [selectedListing, setSelectedListing] = useState(null);
   
   const [scannedItems, setScannedItems] = useState([]);
-  const [showBatchSummary, setShowBatchSummary] = useState(false);
-
-  const handleCameraComplete = (batchesToList) => {
-    setShowCameraModal(false);
-    if (batchesToList && batchesToList.length > 0) {
-      setScannedItems(batchesToList);
-      setShowBatchSummary(true);
-    }
-  };
 
   const [listings, setListings] = useState([]);
   const [orders, setOrders] = useState([]);
@@ -1694,7 +1508,6 @@ function Dashboard() {
   
   const [showQRModal, setShowQRModal] = useState(false);
   const [selectedOrderForQR, setSelectedOrderForQR] = useState(null);
-  const [activeCategory, setActiveCategory] = useState('Vegetables');
   const [toastMsg, setToastMsg] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
 
@@ -1705,21 +1518,14 @@ function Dashboard() {
   
   const [trackingOrder, setTrackingOrder] = useState(null);
   const [showTrackingList, setShowTrackingList] = useState(false);
+  const [showMore, setShowMore] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
 
   const [searchTerm, setSearchTerm] = useState('');
+  const [allRates, setAllRates] = useState(false);
 
-  const [newListing, setNewListing] = useState({
-    name: '',
-    quantity: '',
-    price: '',
-    grade: 'B',
-    description: '',
-    imageFile: null,
-    imagePreview: null,
-    isFlashSale: false,
-    flashSaleDiscount: 0,
-    flashSaleEndTime: ''
-  });
+  const [newListing, setNewListing] = useState(EMPTY_LOT);
+  const [scanHeap, setScanHeap] = useState(false);
 
   // Everything on screen follows the database live. Money and score are only read, never written here.
   useEffect(() => {
@@ -1743,6 +1549,7 @@ function Dashboard() {
   }, [showNotice]);
 
   const farmPlace = farmerData?.location;
+  const weather = useWeather(farmPlace);
   useEffect(() => {
     const load = () => fetchMandi(farmPlace).then(setMandi).catch(() => {});
     load();
@@ -1781,16 +1588,20 @@ function Dashboard() {
   };
 
   // Used by the form and by voice.
-  const publishListing = async ({ name, quantity, price, grade, description = '', image = '', flash = null }) => {
-    const kg = Math.round(Number(quantity) * 10) / 10;
-    const base = Math.round(Number(price) * 100) / 100;
-    if (!(kg > 0) || kg > 50000) throw new Error('Please enter a weight between 0.1 and 50,000 kg.');
-    if (!(base > 0) || base > 5000) throw new Error('Please enter a price between ₹1 and ₹5,000 per kg.');
+  const publishListing = async ({ name, sacks, sackKg, price, grade, description = '', image = '', heapPass = '', heapSacks = 0, mix = null }) => {
+    const size = Math.round(Number(sackKg));
+    const count = Math.round(Number(sacks));
+    const kg = count * size;
+    const finalPrice = Math.round(Number(price) * 100) / 100;
+    if (!(count >= 1)) throw new Error('Please say how many sacks you have.');
+    if (!(size >= 1 && size <= 100)) throw new Error('One sack can hold 1 to 100 kg.');
+    if (kg > 50000) throw new Error('One listing can hold up to 50,000 kg.');
+    if (!(finalPrice > 0) || finalPrice > 5000) throw new Error('Please enter a price between ₹1 and ₹5,000 per kg.');
     if (!farmerData?.location) throw new Error('Please add your farm address first.');
-    const finalPrice = flash ? Math.round(base * (1 - flash.discount / 100) * 100) / 100 : base;
+    if (heapPass && count > heapSacks) throw new Error(`Your Heap Pass covers ${heapSacks} sacks.`);
     const crop = getCropIntel(name);
     const sha256Seal = await generateSHA256Seal({ farmerId: user.uid, name, grade, price: finalPrice, ts: Date.now() });
-    await addDoc(collection(db, 'listings'), {
+    const lot = {
       farmerId: user.uid,
       farmerName: farmerData.farmerName || '',
       farmName: farmerData.farmName || 'Farm',
@@ -1799,30 +1610,33 @@ function Dashboard() {
       quantity: kg,
       initialQuantity: kg,
       price: finalPrice,
-      originalPrice: base,
+      originalPrice: finalPrice,
       grade: grade === 'C' ? 'C' : 'B',
       sha256Seal,
       image,
-      icon: getCropIcon(name),
       description: description.trim().slice(0, 600) || (grade === 'C' ? crop.bestUseC : crop.bestUseB),
       status: 'active',
-      isFlashSale: Boolean(flash),
-      flashSaleDiscount: flash?.discount || 0,
-      flashSaleEndTime: flash?.until || null,
+      sackKg: size,
       createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp()
-    });
+      updatedAt: serverTimestamp(),
+      ...(heapPass ? { heapPass, mix } : {})
+    };
+    if (!heapPass) return void await addDoc(collection(db, 'listings'), lot);
+    // A Heap Pass has one fixed place in the market, so the same heap cannot be listed twice.
+    const ref = doc(db, 'listings', `${heapPass}-S`);
+    if ((await getDoc(ref)).exists()) throw new Error('This heap is already listed.');
+    await setDoc(ref, lot);
   };
 
   const executeAddListing = async () => {
     setUploading(true);
     try {
-      await publishListing({ ...newListing, image: newListing.imagePreview || '', flash: newListing.isFlashSale ? { discount: Number(newListing.flashSaleDiscount) || 0, until: newListing.flashSaleEndTime || null } : null });
+      await publishListing({ ...newListing, image: newListing.imagePreview || '' });
       showNotice('Your produce is now on sale.', 'success');
-      setNewListing({ name: '', quantity: '', price: '', grade: 'B', description: '', imageFile: null, imagePreview: null, isFlashSale: false, flashSaleDiscount: 0, flashSaleEndTime: '', priceEditedByUser: false });
       setShowPriceDiscovery(false);
       setShowAddForm(false);
-      if (scannedItems.length > 0) setShowBatchSummary(true);
+      // A scan can give Grade B and Grade C sacks. The next one follows by itself.
+      if (scannedItems.length > 0) openLots(scannedItems); else setNewListing(EMPTY_LOT);
     } catch (error) {
       showNotice(error.code === 'permission-denied' ? 'This listing was refused. Your account may be paused. Please contact support.' : error.message, 'error');
     } finally {
@@ -1848,7 +1662,7 @@ function Dashboard() {
         if (!(value > 0 && value <= 5000)) throw new Error('Please enter a price between ₹1 and ₹5,000 per kg.');
         await changeListing(editing.listing, { price: value, originalPrice: value }, 'Price changed.');
       } else {
-        await callApi(auth, 'orders', { action: 'restock', listingId: editing.listing.id, kg: value });
+        await callApi(auth, 'orders', { action: 'restock', listingId: editing.listing.id, kg: value * (editing.listing.sackKg || 1) });
         showNotice('Stock added.', 'success');
       }
       setEditing(null);
@@ -1874,10 +1688,25 @@ function Dashboard() {
     navigate('/login');
   };
 
+  const newOrders = orders.filter((o) => ['placed', 'confirmed'].includes(o.status)).length;
+  const openLots = ([lot, ...rest]) => {
+    setNewListing({
+      ...EMPTY_LOT, name: lot.name, grade: lot.grade, sacks: String(lot.sacks), sackKg: lot.sackKg, price: suggestedPrice(mandi, lot.name, lot.grade),
+      heapPass: lot.heapPass || '', heapSacks: lot.heapPass ? lot.sacks : 0, mix: lot.mix || null, imagePreview: lot.image,
+      description: lot.mix ? `Sold in sacks of ${lot.sackKg} kg, not sorted. Heap Pass: ${gradeText(lot)}, checked from ${lot.sacksChecked} random sacks.` : `Grade ${lot.grade} from a photo check. ${lot.grade === 'C' ? 'For purees, gravies and processing.' : 'Firm, for kitchen chopping.'}`
+    });
+    setScannedItems(rest);
+    setIsAutoFilled(true);
+    setShowPriceDiscovery(true);
+  };
+  const openScanner = (heap = false) => { setScannedItems([]); setScanHeap(heap); setShowCameraModal(true); };
+  const openForm = () => { setIsAutoFilled(false); setNewListing(EMPTY_LOT); setShowCameraModal(false); setView('listings'); setShowAddForm(true); };
+
   const voiceActions = {
-    go: (next) => { setShowAddForm(false); setView(next); },
-    scan: () => { setScannedItems([]); setShowCameraModal(true); },
-    publish: (d) => publishListing({ name: d.crop, quantity: d.kg, price: d.price, grade: d.grade }),
+    go: (next) => { setShowCameraModal(false); setShowPriceDiscovery(false); setShowAddForm(false); setView(next); window.scrollTo({ top: 0 }); },
+    showListing: (l, on) => changeListing(l, { status: on ? 'active' : 'paused' }),
+    scan: () => openScanner(),
+    publish: (d) => publishListing({ name: d.crop, sacks: d.sacks, sackKg: d.sackKg, price: d.price, grade: d.grade }),
     order: (o, action) => callApi(auth, 'orders', { action, orderId: o.id }),
     removeListing: (l) => changeListing(l, { status: 'removed' }),
     setPrice: (l, price) => changeListing(l, { price, originalPrice: price })
@@ -1885,17 +1714,18 @@ function Dashboard() {
   const voiceInfo = {
     advice: (crop, grade) => suggestedPrice(mandi, crop, grade),
     firstOrder: (status) => orders.filter((o) => o.status === status).at(-1),
-    listing: (crop) => liveListings.find((l) => cropKey(l.name) === cropKey(crop)),
+    listing: (crop, hidden = false) => (hidden ? listings.find((l) => l.status === 'paused' && cropKey(l.name) === cropKey(crop)) : liveListings.find((l) => cropKey(l.name) === cropKey(crop))),
+    weather: () => latestWeather.now,
     mandi: (crop) => mandi?.rates.find((r) => r.key === cropKey(crop))?.gradeA ?? getCropIntel(crop).gradeA,
     activeOrders: orders.filter(isActiveOrder).length, earned: totalEarnings, pending: pendingEarnings, score: khetScore
   };
 
+  const rates = (mandi?.rates || []).filter((r) => r.crop.toLowerCase().includes(searchTerm)).sort((a, b) => Number(b.official) - Number(a.official));
+  const pageName = (id) => (id === 'support' ? tx(lang, 'support') : t({ transactions: 'payments', khetscore: 'khetScore' }[id] || id));
   if (loading) return <KhetFlowLoader />;
 
   return (
-    <div className="min-h-screen bg-transparent pb-20 font-sans">
-      <AnimatedBackground />
-
+    <div className="min-h-dvh phone-room md:pb-16 font-sans">
       {toastMsg && (
         <div className={`fixed top-4 right-4 z-[220] px-4 py-3 rounded-2xl shadow-xl border text-xs font-extrabold flex items-center gap-2.5 animate-in fade-in ${
           toastMsg.type === 'error' ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-slate-900 border-slate-800 text-white'
@@ -1929,14 +1759,15 @@ function Dashboard() {
       )}
 
       {showPriceDiscovery && (
-        <PriceReview listing={newListing} setListing={setNewListing} mandi={mandi} busy={uploading} onClose={() => setShowPriceDiscovery(false)} onConfirm={executeAddListing} />
+        <PriceDiscovery lang={lang} listing={newListing} setListing={setNewListing} mandi={mandi} location={farmerData?.location} locked={isAutoFilled} busy={uploading} onClose={() => setShowPriceDiscovery(false)} onConfirm={executeAddListing} />
       )}
 
       {editing && (
         <div className="fixed inset-0 z-[210] flex items-center justify-center bg-slate-900/60 p-4">
           <form onSubmit={saveEdit} className="bg-white rounded-2xl w-full max-w-sm p-5 space-y-4">
             <h3 className="text-lg font-black text-slate-900">{tx(lang, editing.kind === 'price' ? 'changePrice' : 'restock')}: {editing.listing.name}</h3>
-            <label className="block text-sm font-bold text-slate-700">{editing.kind === 'price' ? t('price') : t('qty')}<input autoFocus type="number" min="0.5" step="0.5" required value={editing.value} onChange={(e) => setEditing({ ...editing, value: e.target.value })} className="mt-1 w-full rounded-xl border px-4 py-3 text-2xl font-black" /></label>
+            <label className="block"><span className="kl">{editing.kind === 'price' ? t('price') : editing.listing.sackKg ? `${tx(lang, 'howMany')} (${editing.listing.sackKg} kg)` : t('qty')}</span><input autoFocus type="number" min={editing.kind === 'price' ? 0.5 : 1} step={editing.kind === 'price' ? 0.5 : 1} required value={editing.value} onChange={(e) => setEditing({ ...editing, value: e.target.value })} className="ki font-bold !text-2xl" /></label>
+            {editing.kind === 'price' && editing.listing.sackKg > 0 && Number(editing.value) > 0 && <p className="text-slate-600 num">{rupees(Math.round(editing.value * editing.listing.sackKg))} {tx(lang, 'perSack', { n: editing.listing.sackKg })}</p>}
             <div className="flex gap-2.5"><button type="button" onClick={() => setEditing(null)} className="flex-1 py-3 rounded-xl bg-slate-100 font-bold">{t('cancel')}</button><button className="flex-1 py-3 rounded-xl bg-emerald-600 text-white font-extrabold">OK</button></div>
           </form>
         </div>
@@ -1949,104 +1780,48 @@ function Dashboard() {
           onSave={(p) => updateDoc(doc(db, 'farmers', user.uid), { ...p, farmerPhone: p.phone })} />
       )}
 
-      {showTrackingList && (
-        <TrackingListModal
-          orders={orders}
-          onClose={() => setShowTrackingList(false)}
-          onSelectOrder={(order) => { setShowTrackingList(false); setTrackingOrder(order); }}
-        />
-      )}
-
       {trackingOrder && (
-        <LiveTrackingModal order={trackingOrder} onClose={() => setTrackingOrder(null)} />
+        <LiveTrackingModal order={orders.find((o) => o.id === trackingOrder.id) || trackingOrder} onClose={() => setTrackingOrder(null)} />
       )}
 
-      {/* Top Sticky Corporate Navbar */}
-      <div className="sticky top-0 z-40 bg-white border-b border-slate-200/90 shadow-xs print:hidden">
+      {showTrackingList && <TrackingListModal orders={orders.filter(isActiveOrder)} onClose={() => setShowTrackingList(false)} onSelectOrder={(o) => { setShowTrackingList(false); setTrackingOrder(o); }} />}
+
+      <header className="sticky top-0 z-40 bg-white border-b border-slate-200/90 shadow-sm print:hidden">
         <MandiTicker mandi={mandi} />
-        <div className="max-w-7xl mx-auto px-2.5 md:px-6 lg:px-8">
-          <div className="flex flex-col md:flex-row justify-between items-center py-1.5 md:py-0 md:h-16 gap-1.5 md:gap-4">
-            
-            <div className="w-full md:w-auto flex justify-between items-center shrink-0">
-              <button type="button" onClick={() => setShowProfile(true)} title="Edit profile" className="flex items-center gap-2 shrink-0 text-left rounded-xl hover:bg-slate-50">
-                <div className="w-8 h-8 md:w-10 md:h-10 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center justify-center text-emerald-600">
-                  <Leaf className="w-4 h-4 md:w-5 md:h-5" />
-                </div>
-                <div>
-                  <h1 className="text-xs md:text-sm font-black text-slate-900 leading-tight truncate max-w-[140px] md:max-w-[180px]">
-                    {farmerData?.farmName || 'My Farm'}
-                  </h1>
-                  <p className="text-[9px] md:text-[11px] text-slate-500 font-bold leading-none">{t('farmerDash')}</p>
-                </div>
-              </button>
-
-              <div className="flex md:hidden items-center gap-1.5 shrink-0">
-                <SoundButton lang={lang} compact />
-                <LanguageSelector />
-                <button onClick={handleLogout} className="p-1.5 bg-slate-100 rounded-lg text-slate-500 hover:text-rose-600">
-                  <LogOut className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-
-            {/* Navigation Tabs */}
-            <div className="flex-1 flex justify-start md:justify-center w-full overflow-x-auto scrollbar-none py-0.5">
-              <div className="flex bg-slate-100 border border-slate-200/70 p-1 rounded-xl min-w-max gap-0.5 md:gap-1">
-                <button onClick={() => setView('listings')} className={`flex items-center gap-1.5 px-2.5 py-1.5 md:px-3 lg:px-3.5 rounded-lg text-[11px] lg:text-xs font-extrabold transition-all whitespace-nowrap ${view === 'listings' ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}>
-                  <Package className="w-3.5 h-3.5" /> {t('listings')}
-                </button>
-                <button onClick={() => setView('orders')} className={`flex items-center gap-1.5 px-2.5 py-1.5 md:px-3 lg:px-3.5 rounded-lg text-[11px] lg:text-xs font-extrabold transition-all whitespace-nowrap relative ${view === 'orders' ? 'bg-white text-blue-600 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}>
-                  <ShoppingBag className="w-3.5 h-3.5" /> {t('orders')}
-                  {orders.filter(o => ['placed', 'confirmed'].includes(o.status)).length > 0 && (
-                    <span className="ml-1 px-1.5 bg-rose-600 text-white text-[10px] rounded-full">{orders.filter(o => ['placed', 'confirmed'].includes(o.status)).length}</span>
-                  )}
-                </button>
-                <button onClick={() => setView('transactions')} className={`flex items-center gap-1.5 px-2.5 py-1.5 md:px-3 lg:px-3.5 rounded-lg text-[11px] lg:text-xs font-extrabold transition-all whitespace-nowrap ${view === 'transactions' ? 'bg-white text-amber-600 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}>
-                  <IndianRupee className="w-3.5 h-3.5" /> {t('payments')}
-                </button>
-                <button onClick={() => setView('mandi')} className={`flex items-center gap-1.5 px-2.5 py-1.5 md:px-3 lg:px-3.5 rounded-lg text-[11px] lg:text-xs font-extrabold transition-all whitespace-nowrap ${view === 'mandi' ? 'bg-white text-indigo-600 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}>
-                  <BarChart3 className="w-3.5 h-3.5" /> {t('mandi')}
-                </button>
-                <button onClick={() => setView('khetscore')} className={`flex items-center gap-1.5 px-2.5 py-1.5 md:px-3 lg:px-3.5 rounded-lg text-[11px] lg:text-xs font-extrabold transition-all whitespace-nowrap ${view === 'khetscore' ? 'bg-white text-purple-600 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}>
-                  <CreditCard className="w-3.5 h-3.5" /> {t('khetScore')}
-                </button>
-                <button onClick={() => setView('transport')} className={`flex items-center gap-1.5 px-2.5 py-1.5 md:px-3 lg:px-3.5 rounded-lg text-[11px] lg:text-xs font-extrabold transition-all whitespace-nowrap ${view === 'transport' ? 'bg-white text-orange-600 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}>
-                  <Truck className="w-3.5 h-3.5" /> {t('transport')}
-                </button>
-                <button onClick={() => setView('support')} className={`flex items-center gap-1.5 px-2.5 py-1.5 md:px-3 lg:px-3.5 rounded-lg text-[11px] lg:text-xs font-extrabold transition-all whitespace-nowrap ${view === 'support' ? 'bg-white text-rose-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}>
-                  <HelpCircle className="w-3.5 h-3.5" /> {tx(lang, 'support')}
-                </button>
-              </div>
-            </div>
-
-            <div className="hidden md:flex items-center gap-2 shrink-0">
-              <SoundButton lang={lang} compact />
-              <LanguageSelector />
-              <button onClick={handleLogout} className="p-2 bg-slate-100 rounded-xl text-slate-500 hover:bg-rose-50 hover:text-rose-600 transition-all" title="Logout">
-                <LogOut className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
+        <div className="max-w-7xl mx-auto px-3 md:px-6 lg:px-8 h-14 md:h-16 flex items-center justify-between gap-3">
+          <button type="button" onClick={() => setShowProfile(true)} title={t('farmName')} className="flex items-center gap-2.5 min-w-0 text-left rounded-xl hover:bg-slate-50">
+            <span className="w-10 h-10 shrink-0 bg-emerald-50 border border-emerald-200 rounded-xl grid place-items-center"><Mark size={22} /></span>
+            <span className="min-w-0"><b className="block text-sm font-black text-slate-900 leading-tight truncate max-w-[180px]">{farmerData?.farmName || 'My Farm'}</b><span className="block text-[11px] text-slate-500 font-bold leading-tight">{t('farmerDash')}</span></span>
+          </button>
+          <nav aria-label="Main" className="hidden md:flex bg-slate-100 border border-slate-200/70 p-1 rounded-xl gap-0.5 overflow-x-auto scrollbar-none">
+            {PAGES.map(([id, Icon]) => <button key={id} type="button" aria-current={view === id ? 'page' : undefined} onClick={() => voiceActions.go(id)} className={`flex items-center gap-1.5 px-2.5 lg:px-3 min-h-[34px] rounded-lg text-xs font-extrabold transition-all whitespace-nowrap ${view === id ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}><Icon className="w-3.5 h-3.5" /> {pageName(id)}{id === 'orders' && newOrders > 0 && <span className="px-1.5 bg-rose-600 text-white text-[11px] rounded-full">{newOrders}</span>}</button>)}
+          </nav>
+          <div className="flex items-center gap-1.5 md:gap-2 shrink-0"><SoundButton lang={lang} compact /><LanguageSelector /><button type="button" onClick={handleLogout} aria-label={tx(lang, 'logout')} title={tx(lang, 'logout')} className="hidden md:grid w-10 h-10 place-items-center bg-slate-100 rounded-xl text-slate-500 hover:bg-rose-50 hover:text-rose-600 transition-colors"><LogOut className="w-4 h-4" /></button></div>
         </div>
-      </div>
+      </header>
 
-      <div className="relative z-10 max-w-7xl mx-auto px-2.5 md:px-6 lg:px-8 py-3 md:py-6">
-        {view !== 'khetscore' && (
-          <div className="hidden md:block">
-            <WeatherWidget location={farmerData?.location} isMobileBox={false} />
-          </div>
-        )}
+      <main className="relative max-w-7xl mx-auto px-3 md:px-6 lg:px-8 py-3 md:py-6">
+        {view === 'listings' && <>
+          <WeatherWidget weather={weather} location={farmerData?.location} />
+          <Home lang={lang} t={t} weather={weather} listings={listings} orders={orders} earned={totalEarnings} pending={pendingEarnings} score={khetScore} onScan={() => openScanner()} onHand={openForm} onTrack={() => setShowTrackingList(true)} go={voiceActions.go}
+            lotActions={(l) => ({
+              onPrice: () => setEditing({ kind: 'price', listing: l, value: l.price }), onStock: () => setEditing({ kind: 'stock', listing: l, value: l.sackKg ? 1 : 50 }), onToggle: () => changeListing(l, { status: l.status === 'active' ? 'paused' : 'active' }).catch(() => {}),
+              onCode: () => { setSelectedListing(l); setSelectedOrderForQR(null); setShowQRModal(true); }, onRemove: () => setConfirmDeleteId(l.id)
+            })}>
+            {showAddForm && <SellForm lang={lang} t={t} crops={CROP_CATEGORIES} listing={newListing} setListing={setNewListing} onPhoto={handleImageUpload} onSubmit={handleAddListing} busy={uploading} onClose={() => setShowAddForm(false)} />}
+          </Home>
+        </>}
 
         {/* --- MANDI RATES TAB --- */}
         {view === 'mandi' && (
           <div className="animate-in fade-in duration-300 space-y-4">
-            <div className="flex flex-col md:flex-row justify-between items-center gap-3 bg-white border border-slate-200/80 p-4 md:p-6 rounded-2xl shadow-xs">
+            <div className="flex flex-col md:flex-row justify-between items-center gap-3 bg-white border border-slate-200/80 p-4 md:p-6 rounded-2xl shadow-sm">
               <div>
                 <div className="flex items-center gap-2">
                   <h2 className="text-lg md:text-2xl font-black text-slate-900">{t('mandiRates')}</h2>
                   <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${mandiBadge(mandi).live ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800'}`}>{mandiBadge(mandi).label}</span>
                 </div>
-                <p className="text-slate-500 font-medium text-xs md:text-sm mt-0.5">{mandiBadge(mandi).detail}. Grade B and C prices are KhetFlow suggestions.</p>
+                <p className="text-slate-500 font-medium text-xs md:text-sm mt-0.5">{mandiBadge(mandi).detail}. Prices are per kg. Grade B and C are KhetFlow suggestions.</p>
               </div>
               <div className="relative w-full md:w-64">
                 <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
@@ -2054,55 +1829,56 @@ function Dashboard() {
               </div>
             </div>
 
-            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
               <div className="overflow-x-auto">
-                <table className="w-full text-left min-w-[480px]">
+                <table className="w-full text-left">
                   <thead className="bg-slate-50 border-b border-slate-200/70 text-slate-500 text-[11px] uppercase font-extrabold">
                     <tr>
-                      <th className="px-4 py-3.5 md:px-6">Crop</th>
-                      <th className="px-4 py-3.5 md:px-6">Mandi (best quality)</th>
-                      <th className="px-4 py-3.5 md:px-6 text-emerald-700">Grade B (Est.)</th>
-                      <th className="px-4 py-3.5 md:px-6 text-amber-700">Grade C (Est.)</th>
-                      <th className="px-4 py-3.5 md:px-6">Source</th>
+                      <th className="px-3 py-2.5 md:px-6">Crop</th>
+                      <th className="px-3 py-2.5 md:px-6">Mandi</th>
+                      <th className="px-3 py-2.5 md:px-6 text-emerald-700">Grade B</th>
+                      <th className="px-3 py-2.5 md:px-6 text-amber-700">Grade C</th>
+                      <th className="hidden md:table-cell px-3 py-2.5 md:px-6">Source</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-xs md:text-sm">
-                    {(mandi?.rates || []).filter(r => r.crop.toLowerCase().includes(searchTerm)).sort((a, b) => Number(b.official) - Number(a.official)).map((rate, i) => (
-                      <tr key={i} className="hover:bg-slate-50/70 transition-colors">
-                        <td className="px-4 py-3.5 md:px-6 font-extrabold text-slate-900">{rate.crop}</td>
-                        <td className="px-4 py-3.5 md:px-6 font-bold text-slate-500">₹{rate.gradeA}/kg</td>
-                        <td className="px-4 py-3.5 md:px-6 font-extrabold text-emerald-700"><span className="hl-green">₹{rate.gradeB}/kg</span></td>
-                        <td className="px-4 py-3.5 md:px-6 font-extrabold text-amber-700"><span className="hl-yellow">₹{rate.gradeC}/kg</span></td>
-                        <td className="px-4 py-3.5 md:px-6 text-xs font-medium text-slate-500">{rate.official ? `Agmarknet, ${rate.market}, ${rate.date}` : 'KhetFlow reference'}</td>
+                    {rates.slice(0, allRates || searchTerm ? undefined : 9).map((rate) => (
+                      <tr key={rate.key} className="hover:bg-slate-50/70 transition-colors num">
+                        <td className="px-3 py-2.5 md:px-6 font-extrabold text-slate-900">{cropIn(lang, rate.crop)}</td>
+                        <td className="px-3 py-2.5 md:px-6 font-bold text-slate-500">₹{rate.gradeA}</td>
+                        <td className="px-3 py-2.5 md:px-6"><span className="hl-green">₹{rate.gradeB}</span></td>
+                        <td className="px-3 py-2.5 md:px-6"><span className="hl-yellow">₹{rate.gradeC}</span></td>
+                        <td className="hidden md:table-cell px-3 py-2.5 md:px-6 text-xs font-medium text-slate-500">{rate.official ? `Agmarknet, ${rate.market}, ${rate.date}` : 'KhetFlow reference'}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
+              {!allRates && !searchTerm && rates.length > 9 && <button type="button" onClick={() => setAllRates(true)} className="w-full min-h-[44px] border-t border-slate-100 text-sm font-bold text-emerald-700 hover:bg-emerald-50">{tx(lang, 'seeAll')} ({rates.length})</button>}
             </div>
           </div>
         )}
 
         {/* --- KHETSCORE CERTIFICATE UI --- */}
         {view === 'khetscore' && (
-          <div className="animate-in fade-in duration-300 space-y-5">
+          <div className="animate-in fade-in duration-300 space-y-3 md:space-y-5">
             
-            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-white border border-slate-200/80 p-4 md:p-6 rounded-2xl shadow-xs print:hidden gap-3">
+            <div className="flex justify-between items-center bg-white border border-slate-200/80 p-3.5 md:p-6 rounded-2xl shadow-sm print:hidden gap-3">
               <div>
-                <h2 className="text-lg md:text-2xl font-black text-slate-900">KhetScore Profile ⭐️</h2>
+                <h2 className="text-lg md:text-2xl font-black text-slate-900">KhetScore</h2>
                 <p className="text-slate-500 font-medium mt-0.5 text-xs md:text-sm">A score from your completed KhetFlow sales. It is not a bank credit score.</p>
               </div>
-              <button onClick={() => window.print()} className="bg-slate-900 text-white px-4 py-2.5 rounded-xl font-bold shadow-xs flex items-center gap-2 hover:bg-black transition-all text-xs md:text-sm">
-                <Download className="w-4 h-4" /> Download PDF
+              <button onClick={() => window.print()} className="bg-slate-900 text-white px-4 py-2.5 rounded-xl font-bold shadow-sm flex items-center gap-2 hover:bg-black transition-all text-xs md:text-sm">
+                <Download className="w-4 h-4" /> PDF
               </button>
             </div>
 
-            <div className="bg-white rounded-3xl border border-slate-200/90 shadow-xs p-5 md:p-10 relative overflow-hidden" id="khetscore-certificate">
+            <div className="bg-white rounded-3xl border border-slate-200/90 shadow-sm p-4 md:p-10 relative overflow-hidden" id="khetscore-certificate">
               <div className="absolute inset-0 flex items-center justify-center opacity-[0.025] pointer-events-none">
                 <Landmark className="w-64 h-64 md:w-96 md:h-96" />
               </div>
 
-              <div className="flex justify-between items-start border-b-2 border-slate-900 pb-4 mb-6 md:mb-8 relative z-10">
+              <div className="flex justify-between items-start border-b-2 border-slate-900 pb-3 mb-4 md:mb-8 relative z-10">
                 <div>
                   <h1 className="text-xl md:text-3xl font-black text-slate-900 tracking-tight uppercase">KHETFLOW</h1>
                   <p className="text-[10px] md:text-xs font-extrabold text-slate-500 tracking-widest uppercase mt-0.5">Sales Record</p>
@@ -2114,8 +1890,8 @@ function Dashboard() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8 relative z-10">
-                <div className="space-y-4">
+              <div className="grid grid-cols-[1fr_auto] md:grid-cols-2 gap-3 md:gap-6 mb-4 md:mb-8 relative z-10">
+                <div className="space-y-2 md:space-y-4 min-w-0">
                   <div>
                     <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider mb-0.5">Entity Name</p>
                     <p className="text-base md:text-xl font-black text-slate-900">{farmerData?.farmerName || user?.displayName || 'Verified Farmer'}</p>
@@ -2129,7 +1905,7 @@ function Dashboard() {
                     <p className="text-xs md:text-sm font-extrabold text-slate-700">{farmerData?.location || 'Location not specified'}</p>
                   </div>
                   
-                  <div className="p-3.5 md:p-4 rounded-2xl border border-emerald-200 bg-emerald-50/50">
+                  <div className="inline-block md:block px-3 py-2 md:p-4 rounded-xl md:rounded-2xl border border-emerald-200 bg-emerald-50/50">
                     <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider mb-1">Sales record</p>
                     {khetScore >= INSURANCE_SCORE ? (
                       <p className="text-sm md:text-base font-black text-emerald-700 uppercase flex items-center gap-1.5"><Check className="w-4 h-4"/> <span className="hl-green">Strong</span></p>
@@ -2141,9 +1917,9 @@ function Dashboard() {
                   </div>
                 </div>
 
-                <div className="flex flex-col items-center justify-center p-5 md:p-6 border border-slate-200/80 rounded-2xl bg-slate-50/60 relative">
-                  <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider absolute top-4 left-5">KhetScore</p>
-                  <div className="w-36 h-36 md:w-44 md:h-44 relative mt-2">
+                <div className="flex flex-col items-center justify-center p-2.5 md:p-6 border border-slate-200/80 rounded-2xl bg-slate-50/60 relative self-center">
+                  <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider md:absolute top-4 left-5">KhetScore</p>
+                  <div className="w-28 h-28 md:w-44 md:h-44 relative mt-1 md:mt-2">
                     <svg className="w-full h-full -rotate-90" viewBox="0 0 120 120">
                       <circle cx="60" cy="60" r="50" stroke="#e2e8f0" strokeWidth="12" fill="none" />
                       <circle 
@@ -2158,36 +1934,36 @@ function Dashboard() {
                       />
                     </svg>
                     <div className="absolute inset-0 flex flex-col items-center justify-center">
-                      <span className="text-3xl md:text-4xl font-black text-slate-900 tracking-tight">{khetScore}</span>
+                      <span className="text-2xl md:text-4xl font-black text-slate-900 tracking-tight num">{khetScore}</span>
                       <span className="text-[9px] md:text-[10px] font-extrabold text-slate-400 uppercase mt-0.5">Out of 900</span>
                     </div>
                   </div>
                 </div>
               </div>
 
-              <div className="mb-8 relative z-10">
-                <h3 className="text-xs font-extrabold text-slate-900 uppercase tracking-wider border-b border-slate-200 pb-2.5 mb-4">Key Financial Factors</h3>
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                  <div className="p-3.5 md:p-4 border border-slate-200/80 rounded-xl bg-white">
+              <div className="md:mb-8 relative z-10">
+                <h3 className="text-xs font-extrabold text-slate-900 uppercase tracking-wider border-b border-slate-200 pb-2 mb-2.5 md:mb-4">Key factors</h3>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-2 md:gap-3">
+                  <div className="px-3 py-2 md:p-4 border border-slate-200/80 rounded-xl bg-white">
                     <p className="text-[9px] md:text-[10px] font-extrabold text-slate-400 uppercase mb-1">Total Deliveries</p>
                     <p className="text-lg md:text-xl font-black text-slate-900">{completedOrders.length}</p>
                   </div>
-                  <div className="p-3.5 md:p-4 border border-slate-200/80 rounded-xl bg-white">
+                  <div className="px-3 py-2 md:p-4 border border-slate-200/80 rounded-xl bg-white">
                     <p className="text-[9px] md:text-[10px] font-extrabold text-slate-400 uppercase mb-1">Platform Revenue</p>
                     <p className="text-lg md:text-xl font-black text-emerald-700 truncate">₹{totalEarnings.toFixed(0)}</p>
                   </div>
-                  <div className="p-3.5 md:p-4 border border-slate-200/80 rounded-xl bg-white">
+                  <div className="px-3 py-2 md:p-4 border border-slate-200/80 rounded-xl bg-white">
                     <p className="text-[9px] md:text-[10px] font-extrabold text-slate-400 uppercase mb-1">Kitchen rating</p>
                     <p className="text-lg md:text-xl font-black text-emerald-700">{ratings.length ? `${(ratings.reduce((s, o) => s + o.rating, 0) / ratings.length).toFixed(1)} of 5` : 'None yet'}</p>
                   </div>
-                  <div className="p-3.5 md:p-4 border border-slate-200/80 rounded-xl bg-white">
+                  <div className="px-3 py-2 md:p-4 border border-slate-200/80 rounded-xl bg-white">
                     <p className="text-[9px] md:text-[10px] font-extrabold text-slate-400 uppercase mb-1">Loan target ({LOAN_SCORE})</p>
                     <p className="text-lg md:text-xl font-black text-slate-900"><span className="hl-green">{khetScore >= LOAN_SCORE ? 'Target reached' : 'Building'}</span></p>
                   </div>
                 </div>
               </div>
 
-              <div className="flex justify-between items-end pt-5 border-t-2 border-slate-900 relative z-10">
+              <div className="hidden md:flex print:flex justify-between items-end pt-5 border-t-2 border-slate-900 relative z-10">
                 <div className="flex flex-col gap-1">
                   <div className="flex gap-[2px] h-8 items-end opacity-80">
                     {[...Array(34)].map((_, i) => (
@@ -2205,13 +1981,13 @@ function Dashboard() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6 print:hidden">
-              <div className="bg-white border border-slate-200/80 p-5 md:p-6 rounded-2xl shadow-xs">
-                <h3 className="text-base md:text-lg font-black mb-3 flex items-center gap-2 text-slate-900">
+            <div className="grid md:grid-cols-2 gap-3 md:gap-6 print:hidden items-start">
+              <details open={WIDE} className="fold bg-white border border-slate-200/80 p-4 md:p-6 rounded-2xl shadow-sm">
+                <summary className="text-sm md:text-lg font-black flex items-center gap-2 text-slate-900">
                   <Zap className="w-4 h-4 text-amber-500" />
-                  What your score can open later
-                </h3>
-                <p className="text-slate-600 font-medium text-xs leading-relaxed mb-4">
+                  What your score can open later<ChevronDown className="turn w-4 h-4 ml-auto text-slate-400 transition-transform" />
+                </summary>
+                <p className="text-slate-600 font-medium text-xs leading-relaxed mt-3 mb-4">
                   Every completed sale raises your KhetScore. We plan to offer the services below with partner banks and insurers. <b>No partner is connected yet</b>, so nothing here is a loan or insurance offer.
                 </p>
                 <div className="space-y-2.5">
@@ -2238,14 +2014,14 @@ function Dashboard() {
                     </div>
                   </div>
                 </div>
-              </div>
+              </details>
 
-              <div className="bg-white p-5 md:p-6 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-center">
-                <h3 className="text-base md:text-lg font-black text-slate-900 mb-4 flex items-center gap-2">
+              <details open={WIDE} className="fold bg-white p-4 md:p-6 rounded-2xl border border-slate-200/80 shadow-sm">
+                <summary className="text-sm md:text-lg font-black text-slate-900 flex items-center gap-2">
                   <Info className="w-4 h-4 text-blue-600" />
-                  How KhetScore is Calculated
-                </h3>
-                <div className="space-y-2.5">
+                  How the score is made<ChevronDown className="turn w-4 h-4 ml-auto text-slate-400 transition-transform" />
+                </summary>
+                <div className="space-y-2 mt-3">
                   <div className="flex items-center justify-between p-3 bg-slate-50 rounded-xl border border-slate-200/60">
                     <span className="font-bold text-xs text-slate-700">Starting score</span>
                     <span className="font-black text-xs text-slate-900">{KHETSCORE_START} pts</span>
@@ -2272,247 +2048,9 @@ function Dashboard() {
                     <span className="font-black text-xs text-purple-700">+10 pts</span>
                   </div>
                 </div>
-              </div>
+              </details>
             </div>
 
-          </div>
-        )}
-
-        {/* --- MY PRODUCE (LISTINGS) TAB: ULTRA-COMPACT 3x2 MOBILE STATS + 2-COLUMN MARKETPLACE --- */}
-        {view === 'listings' && (
-          <div className="animate-in fade-in duration-300">
-            
-            {/* 6 COMPACT STAT BOXES: 3x2 grid on mobile (no scrolling needed!), 5 columns on desktop */}
-            <div className="grid grid-cols-3 md:grid-cols-5 gap-2 md:gap-4 mb-3.5 md:mb-6">
-              <WeatherWidget location={farmerData?.location} isMobileBox={true} />
-
-              {/* KhetScore Card with Restored Semi-Circle Gauge Ring */}
-              <div 
-                onClick={() => setView('khetscore')}
-                className="col-span-1 bg-white p-2.5 md:p-5 rounded-xl md:rounded-2xl border border-slate-200/80 text-slate-800 shadow-xs hover:border-purple-300 transition-all cursor-pointer flex flex-col items-center justify-center min-h-[68px] md:min-h-[130px]"
-              >
-                <div className="w-12 h-6 md:w-20 md:h-10 overflow-hidden relative mb-0.5 md:mb-1.5">
-                  <div className="w-12 h-12 md:w-20 md:h-20 rounded-full border-[4px] md:border-[6px] border-slate-100 border-b-transparent border-l-transparent absolute top-0 left-0 rotate-45"></div>
-                  <div 
-                    className="w-12 h-12 md:w-20 md:h-20 rounded-full border-[4px] md:border-[6px] border-purple-500 border-b-transparent border-l-transparent absolute top-0 left-0 transition-all duration-1000"
-                    style={{ transform: `rotate(${45 + (Math.min(900, khetScore) / 900) * 180}deg)` }}
-                  ></div>
-                </div>
-                <div className="text-center">
-                  <span className="text-base md:text-2xl font-black text-slate-900 block leading-none">{khetScore}</span>
-                  <span className="text-[8px] md:text-[10px] uppercase tracking-wider font-extrabold text-purple-600 mt-0.5 block">Score</span>
-                </div>
-              </div>
-
-              <div className="col-span-1 bg-white p-2.5 md:p-5 rounded-xl md:rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between min-h-[68px] md:min-h-[130px]">
-                <div className="w-5 h-5 md:w-9 md:h-9 bg-emerald-50 rounded-lg flex items-center justify-center text-emerald-600">
-                  <Package className="w-3.5 h-3.5 md:w-4 md:h-4" />
-                </div>
-                <div className="mt-1">
-                  <div className="text-base md:text-2xl font-black text-slate-900 leading-none">{liveListings.length}</div>
-                  <div className="text-slate-500 font-bold text-[9px] md:text-xs mt-0.5">{t('active')}</div>
-                </div>
-              </div>
-
-              <div className="col-span-1 bg-white p-2.5 md:p-5 rounded-xl md:rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between min-h-[68px] md:min-h-[130px]">
-                <div className="w-5 h-5 md:w-9 md:h-9 bg-emerald-50 rounded-lg flex items-center justify-center text-emerald-600">
-                  <IndianRupee className="w-3.5 h-3.5 md:w-4 md:h-4" />
-                </div>
-                <div className="mt-1">
-                  <div className="text-base md:text-2xl font-black text-slate-900 leading-none truncate"><span className="hl-green">₹{totalEarnings.toFixed(0)}</span></div>
-                  <div className="text-slate-500 font-bold text-[9px] md:text-xs mt-0.5">Earned</div>
-                </div>
-              </div>
-
-              <div className="col-span-1 bg-white p-2.5 md:p-5 rounded-xl md:rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between min-h-[68px] md:min-h-[130px]">
-                <div className="w-5 h-5 md:w-9 md:h-9 bg-amber-50 rounded-lg flex items-center justify-center text-amber-500">
-                  <Clock className="w-3.5 h-3.5 md:w-4 md:h-4" />
-                </div>
-                <div className="mt-1">
-                  <div className="text-base md:text-2xl font-black text-slate-900 leading-none truncate">₹{pendingEarnings.toFixed(0)}</div>
-                  <div className="text-slate-500 font-bold text-[9px] md:text-xs mt-0.5">Pending</div>
-                </div>
-              </div>
-
-              <div className="col-span-1 bg-white p-2.5 md:p-5 rounded-xl md:rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between min-h-[68px] md:min-h-[130px]">
-                <div className="w-5 h-5 md:w-9 md:h-9 bg-blue-50 rounded-lg flex items-center justify-center text-blue-600">
-                  <TrendingUp className="w-3.5 h-3.5 md:w-4 md:h-4" />
-                </div>
-                <div className="mt-1">
-                  <div className="text-base md:text-2xl font-black text-slate-900 leading-none">{orders.length}</div>
-                  <div className="text-slate-500 font-bold text-[9px] md:text-xs mt-0.5">Orders</div>
-                </div>
-              </div>
-            </div>
-
-            {/* Compact Corporate Action Bar */}
-            {!showAddForm && (
-              <div className="flex flex-row justify-between items-center gap-2 mb-3.5 md:mb-6 bg-white border border-slate-200/80 px-3 py-2.5 md:px-5 md:py-3.5 rounded-xl md:rounded-2xl shadow-xs">
-                <h2 className="text-sm md:text-xl font-black text-slate-900 shrink-0">{t('yourHarvest')}</h2>
-                <div className="flex items-center gap-1.5 md:gap-2.5">
-                  <button onClick={() => setShowTrackingList(true)} className="bg-white border border-slate-200 text-slate-700 px-2.5 py-1.5 md:px-4 md:py-2 rounded-lg md:rounded-xl font-bold hover:bg-slate-50 transition-all flex items-center gap-1 text-[11px] md:text-xs">
-                    <span className="hidden sm:inline">Track Orders</span>
-                    <span className="sm:hidden">Track</span>
-                  </button>
-                  <button onClick={() => { setScannedItems([]); setShowCameraModal(true); }} className="bg-emerald-600 text-white px-2.5 py-1.5 md:px-4 md:py-2 rounded-lg md:rounded-xl font-bold shadow-xs hover:bg-emerald-700 transition-all flex items-center gap-1 text-[11px] md:text-xs">
-                    <ScanLine className="w-3.5 h-3.5" />
-                    <span>AI Scan</span>
-                  </button>
-                  <button onClick={() => { setIsAutoFilled(false); setShowAddForm(true); }} className="bg-slate-900 text-white px-2.5 py-1.5 md:px-4 md:py-2 rounded-lg md:rounded-xl font-bold shadow-xs hover:bg-black transition-all flex items-center gap-1 text-[11px] md:text-xs">
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add</span>
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {showAddForm && (
-              <div className="bg-white border border-slate-200 rounded-2xl md:rounded-3xl p-4 md:p-7 shadow-md mb-6 animate-in slide-in-from-top-2 duration-200">
-                <div className="flex justify-between items-center mb-4">
-                  <div>
-                    <h2 className="text-base md:text-xl font-black text-slate-900">{t('addNewListing')}</h2>
-                    <p className="text-slate-500 font-medium text-xs">Details about your imperfect produce</p>
-                  </div>
-                  <button onClick={() => { setShowAddForm(false); if (scannedItems.length > 0) setShowBatchSummary(true); }} className="p-1.5 bg-slate-100 rounded-full hover:bg-slate-200 text-slate-500">
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-
-                <form onSubmit={handleAddListing} className="grid grid-cols-1 lg:grid-cols-2 gap-5 md:gap-8">
-                  <div>
-                    <label className="block w-full h-48 md:h-64 relative border-2 border-dashed border-slate-300 rounded-2xl hover:border-emerald-500 transition-colors cursor-pointer bg-slate-50 overflow-hidden">
-                      <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
-                      {newListing.imagePreview ? (
-                        <img src={newListing.imagePreview} alt="Preview" className="w-full h-full object-cover" />
-                      ) : (
-                        <div className="absolute inset-0 flex flex-col items-center justify-center text-slate-400">
-                          <UploadCloud className="w-8 h-8 text-emerald-600 mb-1.5" />
-                          <span className="font-bold text-slate-600 text-xs md:text-sm">Tap to upload photo</span>
-                        </div>
-                      )}
-                    </label>
-                  </div>
-
-                  <div className="space-y-3.5">
-                    {!isAutoFilled && (
-                      <div className="bg-slate-50 rounded-xl p-3 border border-slate-200/70 space-y-2">
-                        <label className="text-[10px] font-extrabold text-slate-500 uppercase">Quick Select</label>
-                        <div className="flex gap-1.5 p-1 bg-white rounded-lg border border-slate-200 overflow-x-auto">
-                          {Object.keys(CROP_CATEGORIES).map((cat) => (
-                            <button key={cat} type="button" onClick={() => setActiveCategory(cat)} className={`flex-1 py-1 px-2.5 rounded-md text-[11px] font-bold transition-all ${activeCategory === cat ? 'bg-slate-900 text-white' : 'text-slate-500'}`}>{cat}</button>
-                          ))}
-                        </div>
-                        <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
-                          {CROP_CATEGORIES[activeCategory].map((crop) => (
-                            <button key={crop} type="button" onClick={() => setNewListing({ ...newListing, name: crop })} className={`px-2.5 py-1 rounded-md text-[11px] font-bold border transition-all ${newListing.name === crop ? 'bg-emerald-50 text-emerald-700 border-emerald-400' : 'bg-white text-slate-600 border-slate-200'}`}>{crop}</button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    <div>
-                      <label className="text-xs font-bold text-slate-700 block mb-1">{t('prodName')}</label>
-                      <input type="text" className="w-full rounded-xl px-3.5 py-2.5 font-bold text-slate-900 text-xs md:text-sm" placeholder="e.g. Onion" value={newListing.name} onChange={(e) => setNewListing({...newListing, name: e.target.value})} required />
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="text-xs font-bold text-slate-700 block mb-1">{t('qty')}</label>
-                        <input type="number" step="0.01" className="w-full rounded-xl px-3.5 py-2.5 font-bold text-slate-900 text-xs md:text-sm" placeholder="0.0" value={newListing.quantity} onChange={(e) => setNewListing({...newListing, quantity: e.target.value})} required />
-                      </div>
-                      <div>
-                        <label className="text-xs font-bold text-slate-700 block mb-1">{t('price')}</label>
-                        <input type="number" className="w-full rounded-xl px-3.5 py-2.5 font-bold text-slate-900 text-xs md:text-sm" placeholder="Suggested price" value={newListing.price} onChange={(e) => setNewListing({...newListing, price: e.target.value})} />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="text-xs font-bold text-slate-700 block mb-1">{t('grade')}</label>
-                      <div className="grid grid-cols-2 gap-2.5">
-                        {['B', 'C'].map((g) => (
-                          <button key={g} type="button" onClick={() => setNewListing({...newListing, grade: g})} className={`py-2.5 rounded-xl border font-extrabold text-xs md:text-sm transition-all ${newListing.grade === g ? 'bg-emerald-50 border-emerald-500 text-emerald-700' : 'bg-white border-slate-200 text-slate-600'}`}>Grade {g}</button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="text-xs font-bold text-slate-700 block mb-1">{t('desc')}</label>
-                      <textarea className="w-full rounded-xl px-3.5 py-2 h-16 resize-none font-medium text-slate-800 text-xs md:text-sm" placeholder="Describe the imperfections..." value={newListing.description} onChange={(e) => setNewListing({...newListing, description: e.target.value})} maxLength={600} />
-                    </div>
-
-                    <button type="submit" disabled={uploading} className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl shadow-xs transition-all text-xs md:text-sm">
-                      {uploading ? 'Processing...' : 'Check price and list'}
-                    </button>
-                  </div>
-                </form>
-              </div>
-            )}
-
-            {/* 2-COLUMN MOBILE MARKETPLACE GRID (Matches Screenshot 2 Desktop & Compact Mobile E-Commerce Cards) */}
-            {listings.length === 0 ? (
-              <div className="bg-white rounded-2xl border border-slate-200/80 p-10 text-center shadow-xs">
-                <Package className="w-12 h-12 text-slate-300 mx-auto mb-2.5" />
-                <h3 className="text-base md:text-lg font-black text-slate-900 mb-1">{t('noListings')}</h3>
-                <p className="text-slate-500 font-medium mb-4 max-w-xs mx-auto text-xs">Start adding your harvest to reach HORECA buyers instantly.</p>
-                <button onClick={() => { setIsAutoFilled(false); setShowAddForm(true); }} className="bg-emerald-600 text-white px-5 py-2.5 rounded-xl font-bold text-xs">{t('createFirst')}</button>
-              </div>
-            ) : (
-              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5 md:gap-5">
-                {listings.map((listing) => (
-                  <div key={listing.id} className="bg-white rounded-2xl md:rounded-3xl border border-slate-200/80 shadow-xs hover:shadow-md transition-all overflow-hidden flex flex-col h-full">
-                    <div className="relative h-28 sm:h-36 md:h-48 bg-slate-100 p-1.5 md:p-2">
-                      <div className="w-full h-full rounded-xl md:rounded-2xl overflow-hidden relative">
-                        <div className={`absolute top-1.5 right-1.5 md:top-2.5 md:right-2.5 z-10 text-[9px] md:text-[11px] font-black px-2 py-0.5 md:px-2.5 md:py-1 rounded-full shadow-xs border ${
-                          listing.grade === 'C' ? 'bg-amber-50 text-amber-800 border-amber-200' : 'bg-white/95 text-slate-900 border-white'
-                        }`}>
-                          Grade {listing.grade}
-                        </div>
-                        {!isListingLive(listing) && <div className="absolute inset-0 z-[5] bg-white/70 grid place-items-center"><span className="px-3 py-1 rounded-full bg-slate-900 text-white text-xs font-extrabold">{listing.hiddenByAdmin ? 'Hidden by KhetFlow' : tx(lang, { 'Sold out': 'soldOut', Paused: 'paused' }[listingBadge(listing).label] || 'paused')}</span></div>}
-                        {listing.image && (listing.image.startsWith('data:') || listing.image.startsWith('http') || listing.image.startsWith('/')) ? (
-                          <img src={listing.image} alt={listing.name} className="w-full h-full object-cover" />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center text-4xl bg-white">{getCropIcon(listing.name)}</div>
-                        )}
-                        <div className="absolute bottom-1.5 left-1.5 md:bottom-2.5 md:left-2.5 bg-slate-900/90 text-white px-2 py-0.5 md:px-3 md:py-1 rounded-md md:rounded-lg text-[10px] md:text-xs font-extrabold">
-                          ₹{listing.price} <span className="text-slate-300 text-[8px] md:text-[10px] font-normal">/kg</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="p-2.5 md:p-4 flex-1 flex flex-col">
-                      <h3 className="font-extrabold text-slate-900 text-xs sm:text-sm md:text-base leading-tight truncate">{listing.name}</h3>
-                      <p className="text-slate-500 font-medium text-[10px] md:text-xs mt-0.5 mb-2.5 md:mb-3.5 line-clamp-2 flex-1 leading-snug">{listing.description}</p>
-                      
-                      {/* Stock progress bar */}
-                      <div className="flex items-center gap-2 mb-2.5 md:mb-3.5 bg-slate-50 px-2 py-1.5 rounded-lg border border-slate-100">
-                        <div className="h-1.5 flex-1 bg-slate-200 rounded-full overflow-hidden">
-                          <div
-                            className="h-full bg-emerald-500 rounded-full transition-all"
-                            style={{ width: `${Math.min(100, Math.max(0, Math.round((Number(listing.quantity || 0) / Math.max(1, Number(listing.initialQuantity || listing.quantity || 1))) * 100)))}%` }}
-                          ></div>
-                        </div>
-                        <span className="text-[9px] md:text-[11px] font-extrabold text-slate-700 whitespace-nowrap">{listing.quantity} kg left</span>
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-1.5 md:gap-2 mt-auto mb-1.5">
-                        <button onClick={() => setEditing({ kind: 'price', listing, value: listing.price })} className="py-2 rounded-lg border border-slate-200 text-slate-700 font-bold text-[11px] md:text-xs hover:bg-slate-50">{tx(lang, 'changePrice')}</button>
-                        {listing.quantity > 0 && ['active', 'paused'].includes(listing.status) && !listing.hiddenByAdmin
-                          ? <button onClick={() => changeListing(listing, { status: listing.status === 'active' ? 'paused' : 'active' }).catch(() => {})} className="py-2 rounded-lg border border-slate-200 text-slate-700 font-bold text-[11px] md:text-xs hover:bg-slate-50">{tx(lang, listing.status === 'active' ? 'pause' : 'resume')}</button>
-                          : <button disabled={listing.hiddenByAdmin} onClick={() => setEditing({ kind: 'stock', listing, value: 50 })} className="py-2 rounded-lg bg-emerald-600 text-white font-bold text-[11px] md:text-xs disabled:opacity-40">{tx(lang, 'restock')}</button>}
-                      </div>
-                      <div className="grid grid-cols-2 gap-1.5 md:gap-2">
-                        <button onClick={() => { setSelectedListing(listing); setSelectedOrderForQR(null); setShowQRModal(true); }} className="flex items-center justify-center gap-1 py-1.5 md:py-2 rounded-lg border border-slate-200 text-slate-700 font-bold text-[10px] md:text-xs hover:bg-slate-50">
-                          <QrCode className="w-3 h-3 md:w-3.5 md:h-3.5" /> Code
-                        </button>
-                        <button onClick={() => setConfirmDeleteId(listing.id)} className="flex items-center justify-center gap-1 py-1.5 md:py-2 rounded-lg bg-rose-50 text-rose-600 font-bold text-[10px] md:text-xs hover:bg-rose-100">
-                          <Trash2 className="w-3 h-3 md:w-3.5 md:h-3.5" /> Remove
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
           </div>
         )}
 
@@ -2526,24 +2064,24 @@ function Dashboard() {
         {/* --- TRANSACTIONS TAB --- */}
         {view === 'transactions' && (
           <div className="animate-in fade-in duration-300">
-            <div className="flex items-center gap-2.5 mb-4 bg-white border border-slate-200/80 px-4 py-3 rounded-2xl shadow-xs w-fit">
+            <div className="flex items-center gap-2.5 mb-4 bg-white border border-slate-200/80 px-4 py-3 rounded-2xl shadow-sm w-fit">
               <h2 className="text-sm md:text-xl font-black text-slate-900">{t('paymentHistory')}</h2>
               <span className="bg-amber-50 text-amber-700 border border-amber-200 text-xs px-2.5 py-0.5 rounded-full font-extrabold">{transactions.length}</span>
             </div>
             {transactions.length === 0 ? (
-              <div className="bg-white rounded-2xl border border-slate-200/80 p-10 text-center shadow-xs">
+              <div className="bg-white rounded-2xl border border-slate-200/80 p-10 text-center shadow-sm">
                 <IndianRupee className="w-12 h-12 text-amber-400 mx-auto mb-2.5" />
                 <h3 className="text-base md:text-lg font-black text-slate-900 mb-1">No transactions yet</h3>
                 <p className="text-slate-500 font-medium text-xs">Complete deliveries to see your payments here.</p>
               </div>
             ) : (
-              <div className="bg-white rounded-2xl shadow-xs border border-slate-200/80 overflow-x-auto">
-                <table className="w-full text-left min-w-[420px]">
+              <div className="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-x-auto">
+                <table className="w-full text-left">
                   <thead className="bg-slate-50 border-b border-slate-200/70 text-[11px] font-extrabold text-slate-400 uppercase">
                     <tr>
                       <th className="px-4 py-3.5 md:px-6">Transaction ID</th>
                       <th className="px-4 py-3.5 md:px-6">Date</th>
-                      <th className="px-4 py-3.5 md:px-6">Status</th>
+                      <th className="hidden md:table-cell px-4 py-3.5 md:px-6">Status</th>
                       <th className="px-4 py-3.5 md:px-6 text-right">Amount</th>
                     </tr>
                   </thead>
@@ -2552,7 +2090,7 @@ function Dashboard() {
                       <tr key={i}>
                         <td className="px-4 py-3.5 md:px-6 font-mono font-bold text-slate-600">{txn.id}</td>
                         <td className="px-4 py-3.5 md:px-6 font-bold text-slate-700">{txn.date}</td>
-                        <td className="px-4 py-3.5 md:px-6"><span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold text-[11px]">Completed</span></td>
+                        <td className="hidden md:table-cell px-4 py-3.5 md:px-6"><span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold text-[11px]">Completed</span></td>
                         <td className="px-4 py-3.5 md:px-6 text-right font-black text-emerald-700"><span className="hl-green">+₹{txn.amount}</span></td>
                       </tr>
                     ))}
@@ -2566,82 +2104,33 @@ function Dashboard() {
         {/* --- TRANSPORT POOLING TAB --- */}
         {view === 'transport' && <TrucksPanel place={farmerData?.location} lang={lang} />}
         {view === 'support' && user && <SupportPanel uid={user.uid} orders={orders} orderId={reportOrder} setOrderId={setReportOrder} lang={lang} notify={showNotice} />}
-      </div>
+      </main>
 
       {showCameraModal && (
-        <ProduceScanner
-          onClose={() => setShowCameraModal(false)}
-          onComplete={handleCameraComplete}
-          onManual={() => { setShowCameraModal(false); setShowAddForm(true); }}
-          getUnitWeightKg={(crop) => getCropIntel(crop).unitWeightKg || 0.12}
-        />
+        <ProduceScanner lang={lang} wholeHeap={scanHeap} onClose={() => setShowCameraModal(false)} onManual={openForm} onComplete={(lots) => { setShowCameraModal(false); openLots(lots); }} />
       )}
 
-      {/* --- BATCH SUMMARY POPUP --- */}
-      {showBatchSummary && (
-        <div className="fixed inset-0 z-[150] flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
-          <div className="bg-white w-full max-w-md rounded-3xl overflow-hidden shadow-2xl animate-in zoom-in-95 duration-200 flex flex-col max-h-[90vh]">
-            <div className="p-5 pb-3.5 text-center border-b border-slate-100">
-              <div className="w-12 h-12 bg-emerald-50 border border-emerald-200 rounded-full flex items-center justify-center mx-auto mb-2.5">
-                <PackageCheck className="w-6 h-6 text-emerald-600" />
-              </div>
-              <h2 className="text-lg font-black text-slate-900">Segregation Complete</h2>
-              <p className="text-slate-500 font-medium text-xs mt-0.5">Pending batches: {scannedItems.length}</p>
-            </div>
-
-            <div className="p-4 bg-slate-50 space-y-2.5 overflow-y-auto flex-1">
-              {scannedItems.map((batch, index) => (
-                <div key={index} className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs flex flex-col gap-2.5">
-                  <div className="flex justify-between items-center">
-                    <div>
-                      <h4 className="font-black text-base text-slate-900">
-                        {batch.name} <span className={batch.grade === 'B' ? 'hl-green' : 'hl-yellow'}>Gr {batch.grade}</span>
-                      </h4>
-                      <span className="text-xs font-bold text-slate-400">{batch.sampled ? `Based on ${batch.count} sampled piece(s)` : `${batch.count} item(s) graded`}</span>
-                    </div>
-                    <div className="text-right">
-                      <p className="font-black text-lg text-slate-900">{batch.weight.toFixed(2)} kg</p>
-                      <p className="text-slate-400 text-[10px] font-bold uppercase">Est. Weight</p>
-                    </div>
-                  </div>
-                  
-                  <button 
-                    onClick={() => {
-                      setNewListing(prev => ({
-                        ...prev,
-                        name: batch.name,
-                        grade: batch.grade,
-                        quantity: batch.weight.toFixed(2),
-                        price: suggestedPrice(mandi, batch.name, batch.grade), priceEditedByUser: false,
-                        description: batch.grade === 'C'
-                          ? `AI-graded Grade C${batch.sampled ? ' (heap sample)' : ''}. Ideal for purees, gravies and processing.`
-                          : `AI-graded Grade B${batch.sampled ? ' (heap sample)' : ''}. Firm quality, ideal for kitchen chopping.`,
-                        imagePreview: batch.image
-                      }));
-                      setScannedItems(scannedItems.filter((_, i) => i !== index));
-                      setShowBatchSummary(false);
-                      setIsAutoFilled(true);
-                      setShowAddForm(true);
-                      setShowPriceDiscovery(true);
-                    }}
-                    className="w-full bg-emerald-600 text-white py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider hover:bg-emerald-700 transition-colors flex items-center justify-center gap-1.5"
-                  >
-                    <Plus className="w-4 h-4" /> Check price and list
-                  </button>
-                </div>
-              ))}
-            </div>
-
-            <div className="p-3.5 pt-2">
-              <button onClick={() => { setShowBatchSummary(false); setScannedItems([]); }} className="w-full text-slate-400 font-bold text-xs uppercase tracking-wider py-2 hover:text-slate-600">
-                Close & Discard Remaining
-              </button>
-            </div>
+      {/* On phones the main pages are at the bottom, where the thumb is. */}
+      <nav className="phone-bar md:hidden" aria-label="Main">
+        {[['listings', t('listings'), Package, 0], ['orders', t('orders'), ShoppingBag, newOrders], ['scan', tx(lang, 'scan'), ScanLine, 0], ['transactions', t('payments'), IndianRupee, 0], ['more', tx(lang, 'more'), Menu, 0]].map(([id, label, Icon, n]) => (
+          <button key={id} type="button" className={id === 'scan' ? 'scan' : ''} aria-current={view === id || (id === 'more' && ['mandi', 'khetscore', 'transport', 'support'].includes(view)) ? 'page' : undefined}
+            onClick={() => { if (id === 'scan') voiceActions.scan(); else if (id === 'more') setShowMore(true); else voiceActions.go(id); }}>
+            <i><Icon size={id === 'scan' ? 23 : 20} aria-hidden="true" /></i><span>{label}</span>{n > 0 && <b>{n}</b>}
+          </button>
+        ))}
+      </nav>
+      {showMore && (
+        <div className="phone-veil md:hidden" onMouseDown={(e) => e.target === e.currentTarget && setShowMore(false)}>
+          <div className="phone-sheet" role="dialog" aria-modal="true" aria-label={tx(lang, 'more')}>
+            <div className="flex justify-between items-center mb-3"><h2 className="text-lg font-black text-slate-900">{farmerData?.farmName || tx(lang, 'more')}</h2><button type="button" aria-label="Close" onClick={() => setShowMore(false)} className="w-11 h-11 grid place-items-center rounded-xl bg-slate-100 text-slate-600"><X className="w-5 h-5" /></button></div>
+            {[['mandi', t('mandi'), BarChart3], ['khetscore', t('khetScore'), CreditCard], ['transport', t('transport'), Truck], ['support', tx(lang, 'support'), HelpCircle]].map(([id, label, Icon]) => <button key={id} type="button" className="item" onClick={() => { setShowMore(false); voiceActions.go(id); }}><Icon className="w-5 h-5 text-emerald-700" /> {label}</button>)}
+            <button type="button" className="item" onClick={() => { setShowMore(false); setChatOpen(true); }}><Bot className="w-5 h-5 text-emerald-700" /> {tx(lang, 'askHelp')}</button>
+            <button type="button" className="item out" onClick={handleLogout}><LogOut className="w-5 h-5" /> {tx(lang, 'logout')}</button>
           </div>
         </div>
       )}
 
-      <Chatbot />
+      <Chatbot isOpen={chatOpen} setIsOpen={setChatOpen} />
       <FarmerVoiceAssistant lang={lang} setLang={setLang} actions={voiceActions} info={voiceInfo} />
     </div>
   );
