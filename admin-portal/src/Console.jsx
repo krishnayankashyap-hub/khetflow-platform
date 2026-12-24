@@ -20,10 +20,8 @@ import Overview from './Overview.jsx';
 import People from './People.jsx';
 import Runs from './Runs.jsx';
 import System from './System.jsx';
-import { hasDrivers, isSimulated } from './results.js';
+import { isSimulated } from './results.js';
 
-// The simulated trial shows only pages that read orders. Nothing can be changed there.
-const TRIAL_PAGES = ['home', 'insights', 'orders', 'money', 'people', 'listings'];
 const NAV = [['home', 'Overview', Home], ['live', 'Live map', MapPinned], ['insights', 'Insights', BarChart3], ['orders', 'Orders', Package], ['complaints', 'Complaints', LifeBuoy], ['money', 'Money', Banknote], ['people', 'People', Users], ['listings', 'Listings', Sprout], ['runs', 'Milk Runs', Truck], ['grader', 'Teach the grader', GraduationCap], ['system', 'System', Activity], ['clean', 'Clean data', Trash2], ['log', 'Activity log', ClipboardList]];
 // The newest 300 of each kind are watched live, which keeps the free database plan within its limits.
 function useRows(name, order = 'createdAt', max = 300) {
@@ -76,17 +74,16 @@ export default function Console({ admin }) {
   const shared = { orders, complaints, payouts, farmers, businesses, riders, buses, settings, listings, runs, health, checkHealth, act, open, focus, setFocus, ...trial };
   const Page = { home: Overview, live: LiveMap, insights: Insights, orders: Orders, complaints: Complaints, money: Money, people: People, listings: Listings, runs: Runs, grader: Grader, system: System, clean: CleanData, log: Log }[page];
 
-  const nav = NAV.filter(([id]) => (trial ? TRIAL_PAGES.includes(id) : hasDrivers(shared) || !['live', 'runs'].includes(id)));
   return (
     <div className="shell">
       <nav className="side" aria-label="Main">
         <div className="brand"><Mark size={30} /><span>KhetFlow<small>Admin</small></span></div>
-        {nav.map(([id, label, Icon]) => <button key={id} className="nav" aria-current={page === id ? 'page' : undefined} onClick={() => open(id)}><Icon size={18} />{label}{count[id] > 0 && <span className="count num">{count[id]}</span>}</button>)}
+        {NAV.map(([id, label, Icon]) => <button key={id} className="nav" aria-current={page === id ? 'page' : undefined} onClick={() => open(id)}><Icon size={18} />{label}{count[id] > 0 && <span className="count num">{count[id]}</span>}</button>)}
         <div style={{ marginTop: 'auto' }}><p className="small cut" style={{ padding: '0 12px 6px' }}>{admin.name || 'Admin'}</p><button className="nav" onClick={() => signOut(auth)}><LogOut size={18} />Log out</button></div>
       </nav>
       <main className="main">{isSimulated(shared.orders) ? <div className="note warn row between wrap" role="note"><span><b>Simulated trial data.</b> These sample orders show how KhetFlow works. They are not real sales.</span>{trial && <button type="button" className="btn small line" onClick={hideTrial}>Back to real orders</button>}</div>
         : page === 'home' && <div className="row" style={{ justifyContent: 'flex-end' }}><button type="button" className="btn small line" disabled={loadingTrial} onClick={showTrial}>{loadingTrial ? 'Loading…' : 'Show simulated trial'}</button></div>}<Page key={`${page}${trial ? '-trial' : ''}`} {...shared} /></main>
-      <nav className="tabbar" aria-label="Main">{nav.map(([id, label, Icon]) => <button key={id} aria-current={page === id ? 'page' : undefined} onClick={() => open(id)}><Icon size={20} />{label}{count[id] > 0 && <span className="count num">{count[id]}</span>}</button>)}</nav>
+      <nav className="tabbar" aria-label="Main">{NAV.map(([id, label, Icon]) => <button key={id} aria-current={page === id ? 'page' : undefined} onClick={() => open(id)}><Icon size={20} />{label}{count[id] > 0 && <span className="count num">{count[id]}</span>}</button>)}</nav>
     </div>
   );
 }

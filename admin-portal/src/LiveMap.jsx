@@ -13,11 +13,13 @@ import { db } from './firebase/config';
 const town = (address = '') => address.split(',')[0];
 const sacksOf = (orders) => orders.reduce((n, o) => n + o.items.reduce((s, i) => s + (i.sackKg ? Math.round(i.kg / i.sackKg) : 0), 0), 0);
 
-export default function LiveMap({ orders, runs, riders }) {
+export default function LiveMap({ orders, runs, riders, act }) {
+  // Real vehicles are not mixed with the simulated trial.
+  const simulated = act.readOnly;
   const [live, setLive] = useState([]);
   const [chosen, setChosen] = useState('');
   const [, tick] = useState(0);
-  useEffect(() => onSnapshot(collection(db, 'live'), (s) => setLive(s.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }) }))), () => toast('The trucks could not be loaded.', 'bad')), []);
+  useEffect(() => (simulated ? undefined : onSnapshot(collection(db, 'live'), (s) => setLive(s.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }) }))), () => toast('The trucks could not be loaded.', 'bad'))), [simulated]);
   useEffect(() => { const id = setInterval(() => tick((n) => n + 1), 30_000); return () => clearInterval(id); }, []);
 
   const trucks = useMemo(() => live.map((l) => {
