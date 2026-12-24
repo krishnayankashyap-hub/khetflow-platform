@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { hasDrivers, isSimulated, results } from '../admin-portal/src/results.js';
-import { buildTimeline } from '../shared/orderRules.js';
+import { buildTimeline, gradeName } from '../shared/orderRules.js';
 
 const order = (over) => ({ status: 'completed', farmerId: 'f1', businessId: 'b1', totalKg: 150, produceValue: 3000, deliveryFee: 600, riderPay: 540, totalAmount: 3600, landed: { mandiPerKg: 35 }, ...over });
 
@@ -21,4 +21,8 @@ test('results: simulated orders are recognised, and driver pages hide only while
   assert.deepEqual([hasDrivers(none), hasDrivers({ ...none, orders: [order({ riderId: 'r1' })] })], [false, true]);
   assert.ok(!buildTimeline(order({ selfDelivery: true })).some((s) => s.key === 'rider_accept'));
   assert.ok(buildTimeline(order({ status: 'ready', selfDelivery: true })).length > 0);
+});
+
+test('grades on the cards are written out', () => {
+  assert.deepEqual([gradeName({ grade: 'B' }), gradeName({ mix: { B: 97, C: 3, R: 0 } }), gradeName({ mix: { B: 99, C: 0, R: 1 } }), gradeName({ mix: { B: 0, C: 100, R: 0 } })], ['Grade B', 'Grade B/C', 'Grade B', 'Grade C']);
 });

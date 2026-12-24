@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { Clock, IndianRupee, MoreHorizontal, Package, Pause, Play, Plus, QrCode, ScanLine, Sun, CloudRain, Trash2, TrendingUp } from 'lucide-react';
 import { rupees } from '../../../shared/api.js';
-import { gradeText, isListingLive, sackPrice } from '../../../shared/orderRules.js';
+import { gradeName, gradeText, isListingLive, sackPrice } from '../../../shared/orderRules.js';
 import { cropIn, tx } from '../lib/text';
 
 const GRADES = [['B', 'bg-emerald-500'], ['C', 'bg-amber-500'], ['R', 'bg-rose-500']];
@@ -26,12 +26,12 @@ function Lot({ l, lang, onPrice, onStock, onToggle, onCode, onRemove }) {
       <div className="relative h-28 sm:h-36 md:h-44 m-1.5 md:m-2 rounded-xl md:rounded-2xl overflow-hidden bg-slate-100">
         {l.image ? <img src={l.image} alt="" loading="lazy" className="w-full h-full object-cover" /> : <span className="absolute inset-0 grid place-items-center text-sm font-bold text-slate-400">{cropIn(lang, l.name)}</span>}
         {state && <span className="absolute inset-0 bg-white/70 grid place-items-center"><span className="px-3 py-1 rounded-full bg-slate-900 text-white text-xs font-extrabold">{tx(lang, state)}</span></span>}
-        <span className={`absolute top-1.5 right-1.5 md:top-2.5 md:right-2.5 text-[10px] md:text-[11px] font-black px-2 py-0.5 rounded-full shadow-sm ${l.grade === 'C' && !l.mix ? 'bg-amber-50 text-amber-800' : 'bg-white/95 text-slate-900'}`}>{l.mix ? `${l.mix.B}% B` : `Grade ${l.grade}`}</span>
+        <span className={`absolute top-1.5 right-1.5 md:top-2.5 md:right-2.5 text-[11px] md:text-xs font-black px-2.5 py-1 rounded-full shadow-sm ${l.grade === 'C' && !l.mix ? 'bg-amber-50 text-amber-800' : 'bg-white/95 text-slate-900'}`}>{gradeName(l)}</span>
         <span className="absolute bottom-1.5 left-1.5 md:bottom-2.5 md:left-2.5 bg-slate-900/90 text-white px-2 py-0.5 md:px-2.5 md:py-1 rounded-lg text-xs md:text-sm font-extrabold num">{rupees(l.sackKg ? sackPrice(l) : l.price)}<span className="text-slate-300 text-[10px] font-medium"> /{l.sackKg ? `${l.sackKg} kg` : 'kg'}</span></span>
       </div>
       <div className="px-2.5 pb-2.5 md:px-4 md:pb-4 flex-1 flex flex-col gap-2">
         <div><h3 className="font-extrabold text-slate-900 text-sm md:text-base leading-tight truncate">{cropIn(lang, l.name)}</h3><p className="hidden md:block text-slate-500 font-medium text-xs mt-0.5 line-clamp-2 leading-snug">{l.description}</p></div>
-        {l.mix && <ShareBar mix={l.mix} />}
+        {l.mix && <><ShareBar mix={l.mix} /><p className="text-[11px] md:text-xs font-bold text-slate-800 leading-snug num">{gradeText(l)}</p></>}
         <div className="mt-auto"><div className="h-1.5 bg-slate-200 rounded-full overflow-hidden"><div className="h-full bg-emerald-500 rounded-full transition-all" style={{ width: `${Math.min(100, ((l.quantity || 0) / all) * 100)}%` }} /></div><p className="text-[11px] font-bold text-slate-600 mt-1 num">{l.sackKg ? tx(lang, 'sacksLeft', { n: n(l.quantity), all: n(all) }) : `${l.quantity} kg`}</p></div>
         <div className="flex gap-1.5">
           {/* What this lot needs most, and the rest one tap away. */}

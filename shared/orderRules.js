@@ -181,6 +181,8 @@ export function amountText({ kg, sackKg }) {
 }
 // A sack is not sorted, so it shows its shares instead of one grade.
 export const gradeText = ({ grade, mix }) => (mix ? [['B', 'Grade B'], ['C', 'Grade C'], ['R', 'reject']].filter(([g]) => mix[g] > 0).map(([g, label]) => `${mix[g]}% ${label}`).join(', ') : `Grade ${grade}`);
+// The short name on a card: sacks that hold both grades say so.
+export const gradeName = ({ grade, mix }) => (mix ? `Grade ${['B', 'C'].filter((g) => mix[g] > 0).join('/') || 'C'}` : `Grade ${grade}`);
 export const isWholeSacks = (kg, sackKg) => !sackKg || (kg > 0 && Math.abs(kg / sackKg - Math.round(kg / sackKg)) < 0.001);
 // Up to the next whole sack, but never more than there is.
 export const toSacks = (kg, { sackKg, quantity }) => (sackKg ? Math.min(Math.floor(quantity / sackKg + 1e-6), Math.max(1, Math.ceil(kg / sackKg - 1e-6))) * sackKg : kg);

@@ -3,7 +3,7 @@ import { ArrowRight, Banknote, Bus, ChevronDown, CreditCard, MapPin, Milestone, 
 import { VEHICLE_NAMES } from '../../shared/highway.js';
 import { clockTime } from '../../shared/live.js';
 import { callApi, newRequestId, rupees, whenText } from '../../shared/api.js';
-import { sackPrice, toSacks } from '../../shared/orderRules.js';
+import { gradeName, sackPrice, toSacks } from '../../shared/orderRules.js';
 import { Empty, Field, toast, useAction } from '../../shared/ui/kit.jsx';
 import GradeShares from './GradeShares.jsx';
 import Stepper from './Stepper.jsx';
@@ -30,7 +30,7 @@ function FarmBlock({ farm, lines, setKg, way, setWay }) {
       {lines.map((l) => (
         <div key={l.id} className="cart-line">
           <div className="cart-pic">{l.listing.image ? <img src={l.listing.image} alt="" /> : null}</div>
-          <div className="grow"><h3 className="cut">{l.listing.name}{!l.listing.mix && <span className="muted">, Grade {l.listing.grade}</span>}</h3><p className="cart-price num"><b>{rupees(l.listing.price)} per kg</b>{l.listing.sackKg > 0 && `, ${rupees(sackPrice(l.listing))} for a ${l.listing.sackKg} kg sack`}</p>{l.listing.mix && <GradeShares mix={l.listing.mix} brief />}</div>
+          <div className="grow"><h3 className="cut">{l.listing.name}, {gradeName(l.listing)}</h3><p className="cart-price num"><b>{rupees(l.listing.price)} per kg</b>{l.listing.sackKg > 0 && `, ${rupees(sackPrice(l.listing))} for a ${l.listing.sackKg} kg sack`}</p>{l.listing.mix && <GradeShares mix={l.listing.mix} />}</div>
           <div className="cart-set"><Stepper lot={l.listing} kg={l.kg} setKg={setKg} /><b className="num">{rupees(l.kg * l.listing.price)}</b></div>
         </div>
       ))}

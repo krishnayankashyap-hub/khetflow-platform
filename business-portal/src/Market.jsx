@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { ArrowRight, LayoutGrid, PackageCheck, ShieldCheck, SlidersHorizontal } from 'lucide-react';
 import { cropKey } from '../../shared/cropData.js';
 import { mandiBadge } from '../../shared/mandiBadge.js';
-import { amountText, gradeText, sackPrice } from '../../shared/orderRules.js';
+import { amountText, gradeName, gradeText, sackPrice } from '../../shared/orderRules.js';
 import { rupees } from '../../shared/api.js';
 import { Dialog, Empty } from '../../shared/ui/kit.jsx';
 import GradeShares from './GradeShares.jsx';
@@ -32,9 +32,9 @@ function Lot({ lot, kg, setKg, less, mandi, onOpen, onReport }) {
       </button>
       <div className="lot-body">
         <button type="button" className="lot-text" onClick={onOpen}>
-          <span className="row between"><h3 className="cut">{lot.name}</h3>{!lot.mix && <span className={`grade g${lot.grade}`}>Grade {lot.grade}</span>}</span>
+          <span className="row between"><h3 className="cut">{lot.name}</h3><span className={`grade g${lot.grade}`}>{gradeName(lot)}</span></span>
           <span className="farm cut">{shortPlace(lot)}</span>
-          {lot.mix && <GradeShares mix={lot.mix} brief />}
+          {lot.mix && <GradeShares mix={lot.mix} />}
         </button>
         <div className="lot-buy"><Price lot={lot} less={less} mandi={mandi} /><Stepper lot={lot} kg={kg} setKg={setKg} /></div>
         {lot.heapPass && <button type="button" className="pass-btn" onClick={onReport}><ShieldCheck size={15} /> Heap Pass report and photos</button>}
