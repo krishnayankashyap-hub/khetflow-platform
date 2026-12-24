@@ -83,7 +83,7 @@ export async function quote({ items, address }) {
   const farms = {};
   snaps.forEach((snap, i) => {
     const l = checkStock(snap, lines[i].kg);
-    const farm = (farms[l.farmerId] ||= { farmerId: l.farmerId, farmName: l.farmName || 'Farm', farmerName: l.farmerName || '', farmAddress: l.farmLocation || '', items: [], stockKg: 0 });
+    const farm = (farms[l.farmerId] ||= { farmerId: l.farmerId, farmName: l.farmName || 'Farm', farmerName: l.farmerName || '', farmAddress: l.farmLocation || '', items: [], stockKg: 0, ...(l.simulated ? { simulated: true } : {}) });
     farm.items.push({ listingId: snap.id, name: l.name, grade: l.grade === 'C' ? 'C' : 'B', ...(l.heapPass ? { heapPass: l.heapPass } : {}), ...(l.sackKg ? { sackKg: Number(l.sackKg) } : {}), ...(l.mix ? { mix: l.mix } : {}), pricePerKg: Number(l.price), kg: lines[i].kg });
     farm.stockKg += Number(l.quantity);
   });
@@ -106,7 +106,8 @@ export async function quote({ items, address }) {
       const fit = fitsRun(r, { farmCoords, destCoords, kg });
       return fit && { runId: r.id, departAt: r.departAt.toMillis(), vehicleType: r.vehicleType || '', from: r.fromName, to: r.toName, fee: calculatePooledFee(route.distanceKm, fit.detourKm, kg), ...fit, times: { pickup: timeAt(r, fit.pickAt), drop: timeAt(r, fit.dropAt) } };
     }).filter((o) => o && o.fee < soloFee).sort((a, b) => a.fee - b.fee);
-    const pool = options[0] || null;
+    // Sample lots never take space in a real truck.
+    const pool = farm.simulated ? null : options[0] || null;
     const highway = await highwayOption({ farmCoords, destCoords, kg, produceValue, mandiAvg, soloFee, runs: onTheRoad });
     return {
       ...farm, kg, produceValue, farmCoords, destCoords, distanceKm: route.distanceKm, durationMin: route.durationMin, distanceIsEstimate: route.source !== 'osrm', routeText: route.source === 'osrm' ? packRoute(route.geometry) : '',
@@ -137,6 +138,7 @@ export async function placeOrders(actor, body) {
   if (earlier.exists) return earlier.data().result;
 
   const q = await quote(body);
+  if (method === 'online' && q.farms.some((f) => f.simulated)) throw new UserError('Sample lots can only be tried with pay on delivery.', 409, 'payments');
   const small = q.farms.find((f) => !f.minimum.ok);
   if (small) throw new UserError(`${small.farmName}: ${small.minimum.message}`, 400, 'minimum', { farmerId: small.farmerId });
 
@@ -200,6 +202,7 @@ export async function placeOrders(actor, body) {
         landed: landedCost({ kg: farm.kg, produceValue: farm.produceValue, deliveryFee, mandiPerKg: farm.landed.mandiPerKg }),
         payment: { method, state: online ? PAYMENT_STATE.UNPAID : PAYMENT_STATE.POD_PENDING, testMode: online && paymentsTestMode() },
         checkoutId: checkoutRef?.id || '',
+        ...(farm.simulated ? { simulated: true } : {}),
         runId: pool ? pool.runId : '', pooled: Boolean(pool), pooledRiderId: run?.riderId || '',
         respondBy: inMinutes(online ? PAYMENT_WINDOW_MINUTES : FARMER_RESPONSE_MINUTES),
         events: [event('order_placed', by)],

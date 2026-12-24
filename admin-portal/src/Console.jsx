@@ -70,8 +70,10 @@ export default function Console({ admin }) {
     setLoadingTrial(false);
   };
   const hideTrial = () => { setTrial(null); open('home'); };
+  // Sample orders are listed with their mark, but they never count as sales.
+  const onlySamples = isSimulated(orders);
   const count = trial ? {} : { complaints: complaints.filter((c) => c.status !== 'resolved').length, orders: orders.filter(isStuck).length, money: orders.filter((o) => o.payment?.state === 'REFUND_DUE').length + payouts.filter((p) => [p.farmerState, p.riderState, p.firstRiderState].includes('due')).length, people: buses.filter((b) => b.state === 'waiting').length };
-  const shared = { orders, complaints, payouts, farmers, businesses, riders, buses, settings, listings, runs, health, checkHealth, act, open, focus, setFocus, ...trial };
+  const shared = { orders, complaints, payouts, farmers: farmers.filter((f) => !f.id.startsWith('sample-')), businesses, riders, buses, settings, listings, runs, health, checkHealth, act, open, focus, setFocus, counted: onlySamples ? orders : orders.filter((o) => !o.simulated), ...trial, ...(trial ? { counted: trial.orders } : {}) };
   const Page = { home: Overview, live: LiveMap, insights: Insights, orders: Orders, complaints: Complaints, money: Money, people: People, listings: Listings, runs: Runs, grader: Grader, system: System, clean: CleanData, log: Log }[page];
 
   return (
@@ -81,7 +83,7 @@ export default function Console({ admin }) {
         {NAV.map(([id, label, Icon]) => <button key={id} className="nav" aria-current={page === id ? 'page' : undefined} onClick={() => open(id)}><Icon size={18} />{label}{count[id] > 0 && <span className="count num">{count[id]}</span>}</button>)}
         <div style={{ marginTop: 'auto' }}><p className="small cut" style={{ padding: '0 12px 6px' }}>{admin.name || 'Admin'}</p><button className="nav" onClick={() => signOut(auth)}><LogOut size={18} />Log out</button></div>
       </nav>
-      <main className="main">{isSimulated(shared.orders) ? <div className="note warn row between wrap" role="note"><span><b>Simulated trial data.</b> These sample orders show how KhetFlow works. They are not real sales.</span>{trial && <button type="button" className="btn small line" onClick={hideTrial}>Back to real orders</button>}</div>
+      <main className="main">{trial || onlySamples ? <div className="note warn row between wrap" role="note"><span><b>Simulated trial data.</b> These sample orders show how KhetFlow works. They are not real sales.</span>{trial && <button type="button" className="btn small line" onClick={hideTrial}>Back to real orders</button>}</div>
         : page === 'home' && <div className="row" style={{ justifyContent: 'flex-end' }}><button type="button" className="btn small line" disabled={loadingTrial} onClick={showTrial}>{loadingTrial ? 'Loading…' : 'Show simulated trial'}</button></div>}<Page key={`${page}${trial ? '-trial' : ''}`} {...shared} /></main>
       <nav className="tabbar" aria-label="Main">{NAV.map(([id, label, Icon]) => <button key={id} aria-current={page === id ? 'page' : undefined} onClick={() => open(id)}><Icon size={20} />{label}{count[id] > 0 && <span className="count num">{count[id]}</span>}</button>)}</nav>
     </div>

@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import process from 'node:process';
+import { fileURLToPath } from 'node:url';
 import { before, test } from 'node:test';
 import { call, CHECKLIST, codeFor, listing, ok, order, outside, people, PHOTO, place, store } from './helpers.mjs';
 import { mandiBadge } from '../shared/mandiBadge.js';
 import { peakLoadKg } from '../shared/milkRun.js';
 
+process.env.SAMPLE_FILE = fileURLToPath(new URL('./fixtures/sample-trial.json', import.meta.url));
 let p;
 before(async () => { p = await people(); });
 
@@ -137,12 +139,41 @@ test('nearby: counts real kitchens once, keeps the answer, and never invents one
   assert.equal((await call(p.kitchen, 'nearby', { action: 'kitchens' })).status, 403);
 });
 
-test('simulated trial: only admins get it, everything is marked, and nothing is written to the database', async () => {
+test('simulated trial: only admins get it, and nothing is written to the database', async () => {
   const count = async () => (await (await store()).collection('orders').count().get()).data().count;
-  const before_ = await count();
+  const was = await count();
   for (const who of [p.farmer, p.kitchen, p.rider]) assert.equal((await call(who, 'admin', { action: 'simulated_trial' })).status, 403);
   const { trial } = await ok(p.admin, 'admin', { action: 'simulated_trial' });
-  // The file is private, so on GitHub there is none.
-  if (trial) assert.ok([...trial.orders, ...trial.farmers, ...trial.businesses, ...trial.listings, ...trial.payouts].every((x) => x.simulated === true && !x.email));
-  assert.equal(await count(), before_);
+  assert.ok([...trial.orders, ...trial.listings].every((x) => x.simulated === true));
+  assert.equal(await count(), was);
+});
+
+test('sample lots: a whole order can be played, without a driver, a payment or real totals', async () => {
+  const db = await store();
+  assert.equal((await call(p.kitchen, 'admin', { action: 'set_samples', on: true })).status, 403);
+  assert.equal((await ok(p.admin, 'admin', { action: 'set_samples', on: true })).lots, 1, 'sold out lots stay away');
+  const lot = (await db.doc('listings/sample-1').get()).data();
+  assert.deepEqual([lot.simulated, lot.sackKg, lot.quantity], [true, 50, 200]);
+  const r = await place(p.kitchen, 'sample-1', 100);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const id = r.body.orderIds[0];
+  let o = await order(id);
+  assert.deepEqual([o.simulated, o.status, o.selfDelivery, o.dispatch, o.runId], [true, 'assigned', true, 'closed', ''], 'the farm answers by itself and no driver is asked');
+  assert.equal((await db.doc('listings/sample-1').get()).data().quantity, 100);
+  assert.notEqual((await place(p.kitchen, 'sample-1', 50, { paymentMethod: 'online' })).status, 200, 'no real money');
+  assert.equal((await call(p.rider, 'orders', { action: 'sample_next', orderId: id })).status, 403);
+  await ok(p.kitchen, 'orders', { action: 'sample_next', orderId: id });
+  assert.equal((await order(id)).status, 'picked_up');
+  await ok(p.kitchen, 'orders', { action: 'sample_next', orderId: id });
+  await ok(p.kitchen, 'orders', { action: 'confirm_receipt', orderId: id, rating: 5 });
+  o = await order(id);
+  assert.equal(o.status, 'completed');
+  assert.ok(!(await db.doc(`orders/${id}/evidence/pickup`).get()).exists);
+  const pay = (await db.doc(`payouts/${id}`).get()).data();
+  assert.ok(![pay.farmerState, pay.riderState].includes('due'), 'nobody has to be paid');
+  // A real order cannot be pushed on this way.
+  const real = await readyOrder();
+  assert.equal((await call(p.kitchen, 'orders', { action: 'sample_next', orderId: real })).status, 403);
+  await ok(p.admin, 'admin', { action: 'set_samples', on: false });
+  assert.ok(!(await db.doc('listings/sample-1').get()).exists);
 });

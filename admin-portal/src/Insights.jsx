@@ -26,7 +26,7 @@ function Change({ now, before }) {
   return <span className="small muted">{pct === 0 ? 'Same as' : `${pct > 0 ? '▲' : '▼'} ${Math.abs(pct)}% from`} the period before</span>;
 }
 
-export default function Insights({ orders }) {
+export default function Insights({ counted: orders }) {
   const [period, setPeriod] = useState('30');
   const [measure, setMeasure] = useState('money');
   const [focus, setFocus] = useState(null);

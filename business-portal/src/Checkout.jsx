@@ -30,7 +30,7 @@ function FarmBlock({ farm, lines, setKg, way, setWay }) {
       {lines.map((l) => (
         <div key={l.id} className="cart-line">
           <div className="cart-pic">{l.listing.image ? <img src={l.listing.image} alt="" /> : null}</div>
-          <div className="grow"><h3 className="cut">{l.listing.name}{!l.listing.mix && <span className="muted">, Grade {l.listing.grade}</span>}</h3><p className="small muted num">{l.listing.sackKg ? `${rupees(sackPrice(l.listing))} / ${l.listing.sackKg} kg sack` : `${rupees(l.listing.price)}/kg`}</p>{l.listing.mix && <GradeShares mix={l.listing.mix} brief />}</div>
+          <div className="grow"><h3 className="cut">{l.listing.name}{!l.listing.mix && <span className="muted">, Grade {l.listing.grade}</span>}</h3><p className="cart-price num"><b>{rupees(l.listing.price)} per kg</b>{l.listing.sackKg > 0 && `, ${rupees(sackPrice(l.listing))} for a ${l.listing.sackKg} kg sack`}</p>{l.listing.mix && <GradeShares mix={l.listing.mix} brief />}</div>
           <div className="cart-set"><Stepper lot={l.listing} kg={l.kg} setKg={setKg} /><b className="num">{rupees(l.kg * l.listing.price)}</b></div>
         </div>
       ))}
@@ -46,7 +46,7 @@ function FarmBlock({ farm, lines, setKg, way, setWay }) {
           <em>Saves {rupees(farm.soloFee - dropShown.fee)}</em></label>}
         {drop && farm.highway.drops.length > 1 && <div className="switch stops" role="group" aria-label="Where do you collect?">{farm.highway.drops.map((d) => <button key={d.name} type="button" aria-pressed={d.name === way} onClick={() => setWay(d.name)}>{d.name}, {d.awayKm} km</button>)}</div>}
         {farm.pool && <label className="way"><input type="radio" name={`d-${farm.farmerId}`} checked={pooled} onChange={() => setWay('pool')} /><Users size={18} /><b>Share a truck</b><span className="num price">{rupees(farm.pool.fee)}</span><small>{farm.pool.vehicleType || 'Truck'} from {farm.pool.from}, leaves {whenText(farm.pool.departAt)}</small><em>Saves {rupees(farm.soloFee - farm.pool.fee)}</em></label>}
-        <label className={`way ${farm.pool ? '' : 'highway'}`}><input type="radio" name={`d-${farm.farmerId}`} checked={!drop && !(pooled && farm.pool)} onChange={() => setWay('own')} /><Truck size={18} /><b>Own delivery</b><span className="num price">{rupees(farm.soloFee)}</span><small>A driver comes when the farmer has packed</small></label>
+        <label className={`way ${farm.pool ? '' : 'highway'}`}><input type="radio" name={`d-${farm.farmerId}`} checked={!drop && !(pooled && farm.pool)} onChange={() => setWay('own')} /><Truck size={18} /><b>To your door</b><span className="num price">{rupees(farm.soloFee)}</span><small>A driver comes when the farmer has packed</small></label>
       </fieldset>
       <details className="landed"><summary><span>With delivery <b className="num">{rupees(cost.perKg)}/kg</b></span>{cost.mandiPerKg > 0 && <span className={`badge ${tone}`}>{cost.savingPercent > 0 ? `${cost.savingPercent}% below mandi` : 'Not cheaper than mandi'}</span>}<ChevronDown size={17} className="turn" /></summary>
         <dl><div><dt>Produce</dt><dd>{rupees(cost.producePerKg)}</dd></div><div><dt>Delivery</dt><dd>{rupees(cost.deliveryPerKg)}</dd></div><div><dt>Your cost</dt><dd>{rupees(cost.perKg)}</dd></div>{cost.mandiPerKg && <div><dt>Mandi</dt><dd>{rupees(cost.mandiPerKg)}</dd></div>}</dl>
@@ -91,20 +91,22 @@ export default function Checkout({ lines, setKg, setCart, profile, payConfig, go
   if (!lines.length) return <><div className="page-head"><h1>Cart</h1></div><div className="card"><Empty title="Your cart is empty"><p>Add produce from the market to see its full cost with delivery.</p><button className="btn" onClick={() => go('market')}>Go to market</button></Empty></div></>;
 
   const farms = quote?.farms || [];
-  const dropOf = (f) => f.highway?.drops.find((d) => d.name === ways[f.farmerId]);
-  const feeOf = (f) => dropOf(f)?.fee ?? (ways[f.farmerId] === 'pool' && f.pool ? f.pool.fee : f.soloFee);
+  // The highway is by far the cheapest way, so it is chosen first. The card says clearly that the kitchen collects.
+  const wayOf = (f) => ways[f.farmerId] ?? f.highway?.drops[0]?.name ?? 'own';
+  const dropOf = (f) => f.highway?.drops.find((d) => d.name === wayOf(f));
+  const feeOf = (f) => dropOf(f)?.fee ?? (wayOf(f) === 'pool' && f.pool ? f.pool.fee : f.soloFee);
   const produce = farms.reduce((s, f) => s + f.produceValue, 0);
   const delivery = farms.reduce((s, f) => s + feeOf(f), 0);
   const ready = quote && !pricing && farms.every((f) => f.minimum.ok);
 
   const order = () => run(async () => {
     try {
-      const made = await callApi(auth, 'orders', { action: 'place', items, address, phone, paymentMethod: method, requestId: request.current, pooledFarmers: farms.filter((f) => ways[f.farmerId] === 'pool' && f.pool).map((f) => f.farmerId), highway: Object.fromEntries(farms.filter(dropOf).map((f) => [f.farmerId, dropOf(f).name])) });
+      const made = await callApi(auth, 'orders', { action: 'place', items, address, phone, paymentMethod: method, requestId: request.current, pooledFarmers: farms.filter((f) => wayOf(f) === 'pool' && f.pool).map((f) => f.farmerId), highway: Object.fromEntries(farms.filter(dropOf).map((f) => [f.farmerId, dropOf(f).name])) });
       request.current = newRequestId();
       setCart({});
       showOrder(made.orderIds[0]);
       if (method === 'online') await payCheckout(auth, made.checkoutId, profile);
-      else toast('Order placed. The farmer has 15 minutes to accept it.');
+      else toast(farms.every((f) => f.simulated) ? 'Sample order placed. The farm has accepted it.' : 'Order placed. The farmer has 15 minutes to accept it.');
     } catch (err) {
       if (['stock', 'price', 'pool'].includes(err.code)) { request.current = newRequestId(); if (err.data?.listingId) setKg(err.data.listingId, err.data.available || 0); }
       throw err;
@@ -117,9 +119,10 @@ export default function Checkout({ lines, setKg, setCart, profile, payConfig, go
       <div className="checkout">
         <div className="stack">
           {problem && <div className="note bad">{problem.message}</div>}
+          {farms.some((f) => f.simulated) && <div className="note"><b>Sample lot in your cart.</b> This order is only played. Nothing is delivered or paid.</div>}
           {!quote && !problem && <div className="card pad row"><div className="spin" /> Working out the road and the delivery…</div>}
           {problem && <section className="card pad stack">{lines.map((l) => <div key={l.id} className="row between wrap"><h3 className="grow">{l.listing.name}</h3><Stepper lot={l.listing} kg={l.kg} setKg={setKg} /></div>)}</section>}
-          {farms.map((f) => <FarmBlock key={f.farmerId} farm={f} lines={lines.filter((l) => l.listing.farmerId === f.farmerId)} setKg={setKg} way={ways[f.farmerId] || 'own'} setWay={(v) => setWays({ ...ways, [f.farmerId]: v })} />)}
+          {farms.map((f) => <FarmBlock key={f.farmerId} farm={f} lines={lines.filter((l) => l.listing.farmerId === f.farmerId)} setKg={setKg} way={wayOf(f)} setWay={(v) => setWays({ ...ways, [f.farmerId]: v })} />)}
         </div>
         <aside className="card summary">
           {editing ? <div className="stack">

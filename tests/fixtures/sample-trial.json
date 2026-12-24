@@ -1,0 +1,57 @@
+{
+ "orders": [
+  {
+   "id": "o1",
+   "simulated": true
+  }
+ ],
+ "farmers": [
+  {
+   "id": "f1",
+   "farmerName": "Test Farmer",
+   "farmName": "Test Farm",
+   "location": "Mirza, Kamrup, Assam",
+   "phone": "9000000201",
+   "simulated": true
+  }
+ ],
+ "businesses": [
+  {
+   "id": "b1",
+   "simulated": true
+  }
+ ],
+ "payouts": [],
+ "listings": [
+  {
+   "id": "l1",
+   "farmerId": "f1",
+   "name": "Onion",
+   "grade": "B",
+   "price": 20,
+   "sackKg": 50,
+   "quantity": 200,
+   "status": "active",
+   "farmName": "Test Farm",
+   "farmLocation": "Mirza, Kamrup, Assam",
+   "image": "",
+   "description": "",
+   "simulated": true
+  },
+  {
+   "id": "l2",
+   "farmerId": "f1",
+   "name": "Potato",
+   "grade": "B",
+   "price": 14,
+   "sackKg": 50,
+   "quantity": 0,
+   "status": "sold_out",
+   "farmName": "Test Farm",
+   "farmLocation": "Mirza, Kamrup, Assam",
+   "image": "",
+   "description": "",
+   "simulated": true
+  }
+ ]
+}

@@ -1,5 +1,4 @@
 // Admin actions. Every one is checked against the admins list and written to the audit log.
-import fs from 'node:fs';
 import process from 'node:process';
 import { normalizeOrder, PAYMENT_STATE, SCHEMA_VERSION } from '../shared/orderRules.js';
 import { cleanData, deleteItem } from './_lib/cleanup.js';
@@ -7,6 +6,7 @@ import { getMandi } from './_lib/mandi.js';
 import { paymentsReady, paymentsTestMode, stepOrder, sweepExpired } from './_lib/orders.js';
 import { razorpay } from './_lib/payments.js';
 import { db, endpoint, FieldValue, log, number, PROFILE_COLLECTION, requireRole, text, Timestamp, UserError } from './_lib/server.js';
+import { showSamples, simulatedTrial } from './_lib/trial.js';
 
 
 const admin = (action, fn) => async (user, body) => {
@@ -27,17 +27,6 @@ const needReason = (b) => {
   if (r.length < 5) throw new UserError('Please write a short reason. It is saved in the log.');
   return r;
 };
-
-// Sample orders for showing the admin portal. They are a file on the server, never in the database, so they cannot mix with
-// real orders. The file holds names and is not in the repository, so it can be missing.
-function simulatedTrial() {
-  try {
-    const trial = JSON.parse(fs.readFileSync(new URL('./_private/simulated-trial.json', import.meta.url), 'utf8'));
-    return trial.orders.every((o) => o.simulated === true) ? trial : null;
-  } catch {
-    return null;
-  }
-}
 
 export default endpoint({
   simulated_trial: async (user) => {
@@ -160,6 +149,13 @@ export default endpoint({
   set_demo: admin('set_demo', async (who, b) => {
     await db().collection('settings').doc('app').set({ singlePhoto: b.on === true, updatedAt: Timestamp.now() }, { merge: true });
     return { target: 'settings/app', details: { singlePhoto: b.on === true } };
+  }),
+
+  // Puts the sample lots of the simulated trial on the market. They are marked, and their orders are only played.
+  set_samples: admin('set_samples', async (who, b) => {
+    const lots = await showSamples(b.on === true);
+    await db().collection('settings').doc('app').set({ sampleLots: b.on === true, updatedAt: Timestamp.now() }, { merge: true });
+    return { target: 'settings/app', details: { sampleLots: b.on === true, lots }, result: { lots } };
   }),
 
   set_listing: admin('set_listing', async (who, b) => {

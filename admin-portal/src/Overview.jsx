@@ -6,10 +6,10 @@ import { hasDrivers, results } from './results.js';
 // ₹51,690.50, not ₹51,690.5
 const rupees = (n) => (Number.isInteger(n) ? plain(n) : `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 
-export default function Overview({ buses, orders, complaints, payouts, listings, runs, riders, farmers, businesses, health, open }) {
+export default function Overview({ buses, counted, orders, complaints, payouts, listings, runs, riders, farmers, businesses, health, open }) {
   const day = new Date(); day.setHours(0, 0, 0, 0);
   const today = orders.filter((o) => toMs(o.createdAt) >= day.getTime());
-  const r = results(orders);
+  const r = results(counted);
   const drivers = hasDrivers({ riders, runs, orders });
   const count = (list, fn) => list.filter(fn).length;
   const todo = [

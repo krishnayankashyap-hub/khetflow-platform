@@ -70,7 +70,7 @@ export default function Desk({ user }) {
     const newest = (a, b) => toMs(b.createdAt) - toMs(a.createdAt);
     const stops = [
       onSnapshot(doc(db, 'businesses', user.uid), (s) => setProfile(s.data() || null), lost('Your profile')),
-      onSnapshot(query(collection(db, 'listings'), where('status', '==', 'active')), (s) => setListings(rows(s).filter(isListingLive)), lost('The market')),
+      onSnapshot(query(collection(db, 'listings'), where('status', '==', 'active')), (s) => setListings(rows(s).filter((l) => l.sackKg > 0 && isListingLive(l))), lost('The market')),
       onSnapshot(query(collection(db, 'orders'), where('businessId', '==', user.uid)), (s) => setOrders(rows(s).map(normalizeOrder).sort(newest)), lost('Your orders')),
       onSnapshot(query(collection(db, 'complaints'), where('uid', '==', user.uid)), (s) => setComplaints(rows(s).sort(newest)), lost('Your complaints'))
     ];
@@ -120,7 +120,7 @@ export default function Desk({ user }) {
       </header>
       <Arrivals orders={orders} side="kitchen" firestore={STORE} db={db} words={arrivalWords} onOpen={showOrder} />
       <main className="main">
-        {orders.some((x) => x.simulated) && <p className="note warn simulated"><b>Simulated trial data.</b> Sample orders, not real sales.</p>}
+        {orders.length > 0 && orders.every((x) => x.simulated) && <p className="note warn simulated"><b>Simulated trial data.</b> Sample orders, not real sales.</p>}
         {page === 'market' && <Market {...shared} />}
         {page === 'cart' && <Checkout {...shared} />}
         {page === 'orders' && <Orders {...shared} openId={openOrder} setOpenId={setOpenOrder} />}

@@ -60,10 +60,12 @@ for (const [n, o] of data.orders.entries()) {
   const [farmer, kitchen] = [people[o.farmer], people[o.kitchen]];
   const [farmerName, farmLocation] = data.farmers[o.farmer];
   const placed = Date.parse(o.at);
+  // Our own small copy, so nothing depends on another website.
   const picture = data.photos[o.photo];
+  const image = picture.file ? `data:image/jpeg;base64,${readFileSync(picture.file).toString('base64')}` : picture.url;
   const listing = db().collection('listings').doc(`trial-${String(n + 1).padStart(2, '0')}`);
   const kg = (o.sacks + (o.extra || 0)) * o.sackKg;
-  await listing.set({ farmerId: farmer.uid, farmerName, farmName: `${farmerName}'s Farm`, farmLocation, name: o.crop, grade: o.grade, price: o.price, originalPrice: o.price, sackKg: o.sackKg, quantity: kg, initialQuantity: kg, status: 'active', image: picture.url, description: `Grade ${o.grade}, in sacks of ${o.sackKg} kg. Sample photo: ${picture.credit}`, simulated: true, createdAt: Timestamp.now(), updatedAt: Timestamp.now() });
+  await listing.set({ farmerId: farmer.uid, farmerName, farmName: `${farmerName}'s Farm`, farmLocation, name: o.crop, grade: o.grade, price: o.price, originalPrice: o.price, sackKg: o.sackKg, quantity: kg, initialQuantity: kg, status: 'active', image, description: `Grade ${o.grade}, in sacks of ${o.sackKg} kg. Sample photo: ${picture.credit}`, createdAt: Timestamp.now(), updatedAt: Timestamp.now() });
   const { orderIds: [id] } = await call(kitchen, 'orders', { action: 'place', items: [{ listingId: listing.id, kg: o.sacks * o.sackKg }], address: data.kitchens[o.kitchen][2], phone: phone(50 + Object.keys(data.kitchens).indexOf(o.kitchen)), paymentMethod: 'cod', requestId: `trial-order-${n + 1}-${placed}` });
   await call(farmer, 'orders', { action: 'farmer_accept', orderId: id });
   await call(farmer, 'orders', { action: 'mark_ready', orderId: id, selfDelivery: true });
@@ -82,7 +84,8 @@ for (const [n, o] of data.orders.entries()) {
   await ref.update({ events, createdAt: at(placed), updatedAt: at(t), respondBy: at(placed + 15 * MIN), simulated: true });
   await Promise.all([
     db().doc(`payouts/${id}`).update({ createdAt: at(t), simulated: true }),
-    listing.update({ createdAt: at(placed - (190 + ((n * 37) % 150)) * MIN), updatedAt: at(placed) }),
+    // Marked only now, because the server answers orders for marked lots by itself.
+    listing.update({ simulated: true, createdAt: at(placed - (190 + ((n * 37) % 150)) * MIN), updatedAt: at(placed) }),
     ref.collection('evidence').doc('pickup').delete()
   ]);
   const log = await db().collection('audit_log').where('target', '==', farmer.uid).get();

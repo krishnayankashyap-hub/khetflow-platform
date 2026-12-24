@@ -21,6 +21,7 @@ export function results(orders) {
   };
 }
 
-export const isSimulated = (list) => list.some((x) => x.simulated === true);
+// True when nothing but samples is there.
+export const isSimulated = (list) => list.length > 0 && list.every((x) => x.simulated === true);
 // Pages and columns about drivers stay away while nobody drives.
 export const hasDrivers = ({ riders, runs, orders }) => riders.length > 0 || runs.length > 0 || orders.some((o) => o.riderId && !o.selfDelivery);

@@ -16,7 +16,7 @@ test('results: every total is the sum of the completed orders, and the money add
 });
 
 test('results: simulated orders are recognised, and driver pages hide only while nobody drives', () => {
-  assert.deepEqual([isSimulated([order()]), isSimulated([order(), order({ simulated: true })])], [false, true]);
+  assert.deepEqual([isSimulated([order()]), isSimulated([order({ simulated: true })]), isSimulated([order(), order({ simulated: true })])], [false, true, false]);
   const none = { riders: [], runs: [], orders: [order({ riderId: 'f1', selfDelivery: true })] };
   assert.deepEqual([hasDrivers(none), hasDrivers({ ...none, orders: [order({ riderId: 'r1' })] })], [false, true]);
   assert.ok(!buildTimeline(order({ selfDelivery: true })).some((s) => s.key === 'rider_accept'));

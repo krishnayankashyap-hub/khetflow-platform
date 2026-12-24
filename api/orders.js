@@ -1,6 +1,7 @@
 import { mandiPerKg, getMandi } from './_lib/mandi.js';
 import { placeOrders, quote, stepOrder, sweepExpired } from './_lib/orders.js';
 import { db, endpoint, event, photo, requireRole, spendDailyAllowance, text, Timestamp, UserError } from './_lib/server.js';
+import { answerSample, nextSampleStep } from './_lib/trial.js';
 import { isWholeSacks, normalizeOrder, ORDER_STATUS } from '../shared/orderRules.js';
 import crypto from 'node:crypto';
 
@@ -30,7 +31,13 @@ export default endpoint({
     const actor = await requireRole(user, 'business');
     // Stops one account from locking up everyone's stock with fake orders.
     await spendDailyAllowance(user.uid, 'orders', 60);
-    return placeOrders(actor, body);
+    const made = await placeOrders(actor, body);
+    // Sample farms answer at once. If that fails, the order simply runs out after 15 minutes.
+    await Promise.all(made.orderIds.map(async (id) => {
+      const order = (await db().collection('orders').doc(id).get()).data();
+      if (order?.simulated && order.status === ORDER_STATUS.PLACED) await answerSample(id, order).catch((err) => console.error('sample order', err.message));
+    }));
+    return made;
   },
   cancel: step('business', 'cancel', reason),
   confirm_receipt: step('business', 'confirm_receipt', (b) => ({ rating: b.rating })),
@@ -45,6 +52,12 @@ export default endpoint({
   deliver: step('rider', 'deliver', deliverData),
   handover: step('rider', 'handover', pickupData),
   carry_on: step('rider', 'carry_on', reason),
+
+  // Moves a sample order one step on, because nobody really drives it.
+  sample_next: async (user, body) => {
+    await nextSampleStep(await requireRole(user, 'business'), text(body.orderId, 60) || '-');
+    return {};
+  },
 
   // Called when a countdown reaches zero on someone's screen.
   sweep: async () => ({ expired: await sweepExpired() }),

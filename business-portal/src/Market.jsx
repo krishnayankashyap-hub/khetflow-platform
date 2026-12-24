@@ -16,8 +16,8 @@ const shortPlace = (l) => [l.farmName, (l.farmLocation || '').split(',')[0]].fil
 function Price({ lot, less, mandi }) {
   return (
     <div className="lot-price">
-      <span className="price num">{rupees(lot.sackKg ? sackPrice(lot) : lot.price)}</span><span className="per">{lot.sackKg ? `/ ${lot.sackKg} kg sack` : '/ kg'}</span>
-      {lot.sackKg > 0 && <p className="less num">{rupees(lot.price)}/kg {less > 0 && <s>{rupees(mandi)}</s>}</p>}
+      <p className="sack-price"><span className="price num">{rupees(lot.sackKg ? sackPrice(lot) : lot.price)}</span><span className="per">{lot.sackKg ? `for a ${lot.sackKg} kg sack` : 'for 1 kg'}</span></p>
+      {lot.sackKg > 0 && <p className="kg num"><b>{rupees(lot.price)} per kg</b>{less > 0 && <small>Mandi <s>{rupees(mandi)}</s></small>}</p>}
     </div>
   );
 }
@@ -58,6 +58,7 @@ function Details({ lot, kg, setKg, less, mandi, onClose, onReport }) {
           </dl>
           {lot.mix && <><GradeShares mix={lot.mix} kg={lot.sackKg} /><p className="small muted">These sacks are not sorted. Every sack was checked on the ground and while it was filled.</p></>}
           {lot.heapPass && <button type="button" className="btn line" onClick={onReport}><PackageCheck size={17} /> See the Heap Pass report and photos</button>}
+          {lot.simulated && <p className="small muted">Sample lot: you can try a whole order, but nothing is really delivered or paid. {lot.description}</p>}
           <div className="details-buy"><span><small className="muted">{kg > 0 ? amountText({ kg, sackKg: lot.sackKg }) : 'Choose how much'}</small><b className="num">{kg > 0 ? rupees(kg * lot.price) : rupees(lot.sackKg ? sackPrice(lot) : lot.price)}</b></span><Stepper big lot={lot} kg={kg} setKg={setKg} /></div>
         </div>
       </div>
@@ -107,6 +108,7 @@ export default function Market({ listings, mandi, lines, setKg, go, search, setS
         <label className="sort"><SlidersHorizontal size={15} /><select aria-label="Sort" value={sort} onChange={(e) => setSort(e.target.value)}><option value="best">Best first</option><option value="price">Lowest price</option><option value="new">Newest</option><option value="stock">Most stock</option></select></label>
         <span className={`badge ${badge.live ? 'good' : ''}`} title={badge.detail}>{badge.label}</span>
       </div>
+      {shown.some((l) => l.simulated) && <p className="small muted samples">{shown.every((l) => l.simulated) ? 'These are sample lots.' : 'Some of these are sample lots.'} You can try a whole order with them. Nothing is delivered or paid.</p>}
       {!shown.length ? (
         <Empty title={listings.length ? 'Nothing matches your search' : 'No produce is listed right now'}><p>{listings.length ? 'Try another crop or clear the filters.' : 'New lots appear here as soon as farmers list them.'}</p>{listings.length > 0 && <button className="btn line" onClick={() => { setSearch(''); setCrop(''); setChecked(false); }}>Clear filters</button>}</Empty>
       ) : (
