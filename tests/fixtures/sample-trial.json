@@ -53,5 +53,41 @@
    "description": "",
    "simulated": true
   }
- ]
+ ],
+ "heaps": {
+  "own": {
+   "crop": "onion",
+   "cropName": "Onion",
+   "kgEach": 50,
+   "minutes": 5,
+   "report": {
+    "percent": {
+     "B": 97,
+     "C": 3,
+     "R": 0
+    },
+    "kg": {
+     "B": 145.5,
+     "C": 4.5,
+     "R": 0,
+     "total": 150
+    },
+    "sacks": 3,
+    "checked": 3,
+    "kgEach": 50,
+    "pieces": 90,
+    "margin": 5
+   },
+   "photos": [
+    {
+     "n": 0,
+     "sack": 1,
+     "step": "ground",
+     "side": 1,
+     "marks": [],
+     "image": "data:image/jpeg;base64,/9j/4AAQ"
+    }
+   ]
+  }
+ }
 }

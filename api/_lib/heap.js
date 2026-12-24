@@ -86,7 +86,7 @@ const busyWith = (p) => p.now.walk.length > 0 || p.now.fills.length > 0;
 export const heapActions = {
   async heap_current(user) {
     await requireRole(user, 'farmer');
-    const all = (await passes().where('farmerId', '==', user.uid).get()).docs.filter((d) => d.data().v === VERSION);
+    const all = (await passes().where('farmerId', '==', user.uid).get()).docs.filter((d) => d.data().v === VERSION && !d.data().simulated);
     const open = all.find((d) => d.data().status === 'open');
     if (open) return view(open.id, open.data());
     // A finished report waits here until the heap is listed.

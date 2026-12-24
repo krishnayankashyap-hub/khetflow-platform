@@ -271,7 +271,7 @@ npm run emulators
 npm test
 ```
 
-The tests use a private database on your computer: 139 checks for orders, money, database rules, grading, voice, roads, highway trips and live trucks. `scripts/virtual-assam.mjs` fills that database with a **virtual Assam**: real towns and real roads, with invented farms, kitchens and drivers that move by themselves.
+The tests use a private database on your computer: 140 checks for orders, money, database rules, grading, voice, roads, highway trips and live trucks. `scripts/virtual-assam.mjs` fills that database with a **virtual Assam**: real towns and real roads, with invented farms, kitchens and drivers that move by themselves.
 
 ## Where the project stands
 

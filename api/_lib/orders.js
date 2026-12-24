@@ -285,7 +285,8 @@ export async function stepOrder(actor, orderId, action, data = {}) {
     }
     if (action === 'mark_ready') {
       const farmer = (await tx.get(db().collection('farmers').doc(order.farmerId))).data() || {};
-      const self = Boolean(data.selfDelivery && farmer.hasTransport);
+      // Sacks of a sample order never ring for real drivers.
+      const self = Boolean(order.simulated || (data.selfDelivery && farmer.hasTransport));
       const runOpen = run && ['open', 'active'].includes(run.status);
       if (self || runOpen) {
         // A pooled order already has its truck, and a farmer with a vehicle may deliver it personally.
@@ -340,7 +341,7 @@ export async function stepOrder(actor, orderId, action, data = {}) {
         // The rider now holds KhetFlow's share of the money until it is handed over.
         const payee = order.selfDelivery ? 'farmers' : 'riders';
         const keeps = payFor(order, order.riderId) + (order.selfDelivery ? farmerEarning(order) : 0);
-        extraWrites.push({ cashDue: payee, amount: Math.round((order.totalAmount - keeps) * 100) / 100 });
+        if (!order.simulated) extraWrites.push({ cashDue: payee, amount: Math.round((order.totalAmount - keeps) * 100) / 100 });
       }
       if (data.photo) extraWrites.push({ evidence: 'delivery', photos: [data.photo], notes: '' });
     }

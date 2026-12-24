@@ -6,7 +6,7 @@ import { getMandi } from './_lib/mandi.js';
 import { paymentsReady, paymentsTestMode, stepOrder, sweepExpired } from './_lib/orders.js';
 import { razorpay } from './_lib/payments.js';
 import { db, endpoint, FieldValue, log, number, PROFILE_COLLECTION, requireRole, text, Timestamp, UserError } from './_lib/server.js';
-import { showSamples, simulatedTrial } from './_lib/trial.js';
+import { giveSampleLot, showSamples, simulatedTrial } from './_lib/trial.js';
 
 
 const admin = (action, fn) => async (user, body) => {
@@ -156,6 +156,12 @@ export default endpoint({
     const lots = await showSamples(b.on === true);
     await db().collection('settings').doc('app').set({ sampleLots: b.on === true, updatedAt: Timestamp.now() }, { merge: true });
     return { target: 'settings/app', details: { sampleLots: b.on === true, lots }, result: { lots } };
+  }),
+
+  // For a demo with two phones: this farmer gets a sample heap lot and answers its orders personally.
+  give_sample: admin('give_sample', async (who, b) => {
+    const sacks = await giveSampleLot(text(b.uid, 80) || '-');
+    return { target: b.uid, details: { sacks }, result: { sacks } };
   }),
 
   set_listing: admin('set_listing', async (who, b) => {

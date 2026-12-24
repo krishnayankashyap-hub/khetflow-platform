@@ -1,7 +1,7 @@
 import { mandiPerKg, getMandi } from './_lib/mandi.js';
 import { placeOrders, quote, stepOrder, sweepExpired } from './_lib/orders.js';
 import { db, endpoint, event, photo, requireRole, spendDailyAllowance, text, Timestamp, UserError } from './_lib/server.js';
-import { answerSample, nextSampleStep } from './_lib/trial.js';
+import { answerSample, isSampleFarm, nextSampleStep } from './_lib/trial.js';
 import { isWholeSacks, normalizeOrder, ORDER_STATUS } from '../shared/orderRules.js';
 import crypto from 'node:crypto';
 
@@ -35,7 +35,7 @@ export default endpoint({
     // Sample farms answer at once. If that fails, the order simply runs out after 15 minutes.
     await Promise.all(made.orderIds.map(async (id) => {
       const order = (await db().collection('orders').doc(id).get()).data();
-      if (order?.simulated && order.status === ORDER_STATUS.PLACED) await answerSample(id, order).catch((err) => console.error('sample order', err.message));
+      if (order?.simulated && isSampleFarm(order.farmerId) && order.status === ORDER_STATUS.PLACED) await answerSample(id, order).catch((err) => console.error('sample order', err.message));
     }));
     return made;
   },

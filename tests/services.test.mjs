@@ -177,3 +177,29 @@ test('sample lots: a whole order can be played, without a driver, a payment or r
   await ok(p.admin, 'admin', { action: 'set_samples', on: false });
   assert.ok(!(await db.doc('listings/sample-1').get()).exists);
 });
+
+test('sample heap lot of a real farmer: the farmer answers and delivers, and no driver, cash or scan is touched', async () => {
+  const db = await store();
+  assert.equal((await call(p.farmer, 'admin', { action: 'give_sample', uid: p.farmer.uid })).status, 403);
+  assert.equal((await ok(p.admin, 'admin', { action: 'give_sample', uid: p.farmer.uid })).sacks, 3);
+  const lot = (await db.doc('listings/sample-own').get()).data();
+  assert.deepEqual([lot.farmerId, lot.simulated, lot.heapPass, lot.mix.B, lot.quantity], [p.farmer.uid, true, 'sample-heap-own', 97, 150]);
+  assert.equal((await ok(p.farmer, 'scan', { action: 'heap_current' })).pass, null, 'it is not a scan of this farmer');
+  const id = (await place(p.kitchen, 'sample-own', 50)).body.orderIds[0];
+  assert.equal((await order(id)).status, 'placed', 'it waits for the farmer');
+  assert.equal((await call(p.kitchen, 'orders', { action: 'sample_next', orderId: id })).status, 409);
+  const cash = (await db.doc(`farmers/${p.farmer.uid}`).get()).data().cashDue || 0;
+  await ok(p.farmer, 'orders', { action: 'farmer_accept', orderId: id });
+  await ok(p.farmer, 'orders', { action: 'mark_ready', orderId: id });
+  const o = await order(id);
+  assert.deepEqual([o.status, o.selfDelivery, o.dispatch, o.riderId], ['assigned', true, 'closed', p.farmer.uid], 'no driver is asked');
+  await ok(p.farmer, 'orders', { action: 'farmer_pickup', orderId: id, checklist: CHECKLIST, photos: [PHOTO] });
+  await ok(p.farmer, 'orders', { action: 'farmer_deliver', orderId: id, code: await codeFor(id, 'business'), collected: true, mode: 'cash' });
+  await ok(p.kitchen, 'orders', { action: 'confirm_receipt', orderId: id, rating: 5 });
+  assert.equal((await order(id)).status, 'completed');
+  assert.equal((await db.doc(`farmers/${p.farmer.uid}`).get()).data().cashDue || 0, cash, 'nobody owes KhetFlow money for a sample');
+  await ok(p.admin, 'admin', { action: 'set_samples', on: true });
+  assert.ok((await db.doc('listings/sample-own').get()).exists, 'filling the shelves leaves it alone');
+  await ok(p.admin, 'admin', { action: 'set_samples', on: false });
+  assert.ok(!(await db.doc('listings/sample-own').get()).exists);
+});
