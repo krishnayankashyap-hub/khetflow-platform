@@ -4,6 +4,7 @@ import {
   LineChart, Globe, Loader2, Wallet, ShieldCheck, Banknote, Star, CloudRain, Trophy, Medal,
   TrendingUp, BarChart2, Tag, ChevronLeft, ChevronRight
 } from 'lucide-react';
+import HowItWorks from './HowItWorks';
 
 const teamMembers = [
   { name: "Krishnayan Kashyap Pathak", role: "Team Leader Founder & Core System Architect" },
@@ -172,33 +173,6 @@ export default function KhetFlowFullPortfolio() {
     { label: 'Environment Saving Targeted', hindi: 'पर्यावरण की सुरक्षा', value: useCounter(1500), prefix: '', suffix: ' Tons', color: 'text-emerald-500' },
     { label: 'Business Savings on Raw Materials', hindi: 'व्यापारियों की बड़ी बचत', value: useCounter(40), prefix: 'Up to ', suffix: '%', color: 'text-amber-500' },
     { label: 'Farmer Extra Income', hindi: 'किसानों की अतिरिक्त आय', value: useCounter(30), prefix: '+', suffix: '%', color: 'text-blue-600' }
-  ];
-
-  const imperfectProduceCards = [
-    {
-      title: 'Scars & Rain-Marks',
-      desc: 'Surface marking from weather and handling. No effect on taste, texture or yield.',
-      img: '/imperfect/cauliflower.jpg',
-      alt: 'Fresh cauliflower with minor weather scars and rain-marks'
-    },
-    {
-      title: 'Skin-Out',
-      desc: 'Outer skin split or shed in storage. The onion underneath is untouched.',
-      img: '/imperfect/onions.jpg',
-      alt: 'Red onions with shed outer papery skin revealing clean bulbs'
-    },
-    {
-      title: 'Bulged & Pinched',
-      desc: 'Grown against a stone or a stem. Rejected on shape, identical once sliced.',
-      img: '/imperfect/gourd.jpg',
-      alt: 'Unevenly shaped bottle gourd with natural surface marks over mandi crates'
-    },
-    {
-      title: 'Broken Ends & Too Small',
-      desc: 'Off-spec on length or grade. Exactly the same carrot in a stock or a mirepoix.',
-      img: '/imperfect/carrots.jpg',
-      alt: 'Short, uneven, and broken-end fresh carrots held in farmer hands'
-    }
   ];
 
   const portals = [
@@ -470,52 +444,7 @@ export default function KhetFlowFullPortfolio() {
           </div>
         </section>
 
-        {/* --- THE PRODUCE: WHAT IMPERFECT LOOKS LIKE --- */}
-        <section id="the-produce" className="py-5 sm:py-14 md:py-24 px-2.5 sm:px-6 bg-[#EEF5E6] border-y border-[#E0EAD4] text-left">
-          <div className="max-w-7xl mx-auto">
-            <div className="max-w-2xl mb-3.5 sm:mb-8 md:mb-12">
-              <p className="text-[9px] md:text-xs font-extrabold tracking-[0.14em] uppercase text-[#17513B] mb-1 md:mb-3">
-                The Produce
-              </p>
-              <h2 className="text-[22px] sm:text-4xl md:text-[52px] font-black tracking-[-0.025em] text-[#18221D] leading-[1.15] mb-1.5 md:mb-5 max-w-[540px]">
-                This is what{' '}
-                <span className="inline-block bg-[#CFEAB1] text-[#154834] px-1.5 md:px-2.5 py-0.5 rounded-md md:rounded-lg leading-tight">
-                  imperfect
-                </span>{' '}
-                looks like.
-              </h2>
-              <p className="text-[11px] sm:text-sm md:text-[16px] text-[#4C5851] font-medium leading-[1.45] md:leading-[1.65] max-w-[600px]">
-                Around 30% of a farmer&apos;s harvest goes unsold on appearance alone &mdash; too small, misshapen, rain-marked, scarred. The food is unaffected. Only the grading standard says otherwise, and once it is chopped, pur&eacute;ed or fried, nobody can tell the difference.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-4 gap-1.5 sm:gap-4 lg:gap-6">
-              {imperfectProduceCards.map((item) => (
-                <article
-                  key={item.title}
-                  className="group bg-white rounded-lg sm:rounded-xl md:rounded-2xl border border-[#DCE6D3] shadow-[0_2px_12px_rgba(20,50,30,0.04)] hover:shadow-[0_12px_28px_rgba(20,50,30,0.09)] hover:-translate-y-1 transition-all duration-300 overflow-hidden flex flex-col"
-                >
-                  <div className="aspect-square sm:aspect-[4/3] w-full overflow-hidden bg-[#E5ECD9]">
-                    <img
-                      src={item.img}
-                      alt={item.alt}
-                      loading="lazy"
-                      className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-                    />
-                  </div>
-                  <div className="p-1.5 sm:p-4 md:p-6 flex-1 bg-white">
-                    <h3 className="text-[7.5px] sm:text-[10px] md:text-[11px] font-black tracking-[0.02em] md:tracking-[0.07em] uppercase text-[#17513B] leading-[1.2] mb-0.5 md:mb-2">
-                      {item.title}
-                    </h3>
-                    <p className="text-[7.5px] sm:text-[12px] md:text-[13px] leading-[1.3] sm:leading-[1.5] md:leading-[1.6] text-[#526058] font-medium">
-                      {item.desc}
-                    </p>
-                  </div>
-                </article>
-              ))}
-            </div>
-          </div>
-        </section>
+        <HowItWorks />
 
         {/* --- PORTALS SECTION --- */}
         <main id="portals" className="py-12 md:py-24 px-3 md:px-6 max-w-7xl mx-auto relative scroll-mt-24 md:scroll-mt-32">
