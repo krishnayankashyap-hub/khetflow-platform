@@ -130,7 +130,7 @@ export default function Checkout({ lines, setKg, setCart, profile, payConfig, go
       setCart({});
       showOrder(made.orderIds[0]);
       if (method === 'online') await payCheckout(auth, made.checkoutId, profile);
-      else toast(farms.every((f) => f.farmerId.startsWith('sample-')) ? 'Sample order placed. The farm has accepted it.' : 'Order placed. The farmer has 15 minutes to accept it.');
+      else toast(farms.every((f) => f.farmerId.startsWith('sample-')) ? 'Order placed. The farm has accepted it.' : 'Order placed. The farmer has 15 minutes to accept it.');
     } catch (err) {
       if (['stock', 'price', 'pool'].includes(err.code)) { request.current = newRequestId(); if (err.data?.listingId) setKg(err.data.listingId, err.data.available || 0); }
       throw err;
