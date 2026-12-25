@@ -1,7 +1,7 @@
 // A box for a place, with suggestions while typing. Typing freely still works; a picked place also brings its exact spot.
 import { useEffect, useId, useRef, useState } from 'react';
 import { haversineKm } from '../geoRouting.js';
-import { lastPlaces, rememberPlace, searchPlaces, stopPlaces } from '../places.js';
+import { joinPlaces, lastPlaces, ownPlaces, rememberPlace, searchPlaces, stopPlaces } from '../places.js';
 import './place.css';
 
 const PIN = 'M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21ZM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z';
@@ -22,6 +22,7 @@ export default function PlaceInput({ value, onText, onPick, near, stops = false,
   const id = useId();
   const box = useRef(null);
   const [open, setOpen] = useState(false);
+  const [mine, setMine] = useState({ key: '', list: [] });
   const [got, setGot] = useState({ key: '', list: [] });
   const [at, setAt] = useState(-1);
   const typed = value.trim();
@@ -33,16 +34,18 @@ export default function PlaceInput({ value, onText, onPick, near, stops = false,
     const stop = new AbortController();
     const slow = setTimeout(() => stop.abort(), 7_000);
     let live = true;
+    const point = nearKey ? nearKey.split(',').map(Number) : undefined;
+    ownPlaces(typed, point).catch(() => []).then((list) => live && setMine({ key, list }));
     const timer = setTimeout(() => {
-      searchPlaces(typed, { near: nearKey ? nearKey.split(',').map(Number) : undefined, signal: stop.signal }).catch(() => []).then((list) => live && setGot({ key, list }));
+      searchPlaces(typed, { near: point, signal: stop.signal }).catch(() => []).then((list) => live && setGot({ key, list }));
     }, 220);
     return () => { live = false; clearTimeout(timer); clearTimeout(slow); stop.abort(); };
   }, [open, typed, nearKey, key]);
 
-  const asking = typed.length > 1 && got.key !== key;
-  // Highway stops first. One stands for the area with the same name. Until the answer comes, the last list stays.
+  const asking = typed.length > 1 && mine.key !== key;
+  // Highway stops first. One stands for the area with the same name. The places in the app come at once, others are added below them.
   const own = stops && typed.length > 1 ? stopPlaces(typed) : [];
-  const found = typed.length < 2 ? (open ? lastPlaces().map((p) => ({ ...p, kind: 'recent' })) : []) : [...own, ...got.list.filter((p) => !own.some((o) => o.title === p.title && p.kind === 'place'))].slice(0, 6);
+  const found = typed.length < 2 ? (open ? lastPlaces().map((p) => ({ ...p, kind: 'recent' })) : []) : joinPlaces(own, mine.list.filter((p) => !own.some((o) => o.title === p.title && p.kind === 'place')), got.key === key ? got.list.filter((p) => !own.some((o) => o.title === p.title && p.kind === 'place')) : []);
 
   // On a phone the keyboard covers half of the screen, so the box moves up.
   const show = () => { setOpen(true); setAt(-1); if (window.innerWidth < 768) setTimeout(() => box.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 250); };

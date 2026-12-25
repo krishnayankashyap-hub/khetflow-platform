@@ -1,7 +1,7 @@
 // Picked places: the list is tidy, and the exact spot is used only for the address it belongs to.
 import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
-import { pinCoords, pinOf, stopPlaces, tidyPlaces } from '../shared/places.js';
+import { joinPlaces, ownPlaces, pinCoords, pinOf, stopPlaces, tidyPlaces } from '../shared/places.js';
 import { call, listing, ok, outside, people, store } from './helpers.mjs';
 
 let p;
@@ -18,6 +18,17 @@ test('suggestions: twins are dropped, other countries too, and Dispur is called 
   assert.equal(list[1].text, 'Khanapara bus station, Khanapara, Guwahati, Assam');
   assert.equal(list[1].kind, 'bus');
   assert.deepEqual(stopPlaces('khana').map((p) => p.title), ['Khanapara']);
+});
+
+test('places in the app: they need no outside service and forgive spelling', async () => {
+  const names = async (typed, near) => (await ownPlaces(typed, near)).map((p) => p.title);
+  assert.equal((await names('khana'))[0], 'Khanapara');
+  assert.match((await names('paltan bazaar'))[0], /^Paltan Ba/);
+  for (const typed of ['azara', 'mirza', 'chaygaon', 'boko', 'beltola', 'jorhat', 'tezpur', 'nalbari', 'lokhra', 'six mile']) assert.equal((await names(typed))[0]?.toLowerCase().replace('chh', 'ch'), typed, typed);
+  const [first] = await ownPlaces('khanapara');
+  assert.equal(first.text, 'Khanapara, Guwahati, Assam');
+  assert.deepEqual(await ownPlaces('zzqx'), []);
+  assert.equal(joinPlaces([first], [{ ...first, sub: 'Dispur' }]).length, 1);
 });
 
 test('pin: it belongs to its own words only', () => {

@@ -4,7 +4,7 @@ const GEO_CACHE_KEY = 'kf_geo_cache_v1';
 const memGeoCache = new Map();
 const memRouteCache = new Map();
 
-const KNOWN_LOCALITIES = [
+export const KNOWN_LOCALITIES = [
   ['azara', [26.1246, 91.6152]],
   ['khanapara', [26.1190, 91.8234]],
   ['bhetapara', [26.1277, 91.7766]],

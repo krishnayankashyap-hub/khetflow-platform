@@ -1,5 +1,6 @@
 // Suggestions while someone types a place, like in a taxi app: areas, bus stops, hospitals, shops and roads from
-// OpenStreetMap. Photon is a free search service made for typing. The North East is asked first, then the rest of India.
+// OpenStreetMap. The places of Assam come with the app, so they are there at once and always. Photon, a free search service,
+// adds more of them and the rest of India. It is sometimes down, and then nothing waits for it.
 import { haversineKm, isValidCoords } from './geoRouting.js';
 import { STOPS } from './highway.js';
 
@@ -43,17 +44,51 @@ export const stopPlaces = (typed) => {
   return STOPS.filter((s) => s.name.toLowerCase().startsWith(word)).slice(0, 3).map((s) => ({ title: s.name, sub: '', text: s.name, coords: s.coords, kind: 'stop' }));
 };
 
+// "Paltan Baazar", "Paltan Bazaar" and "paltan bazar" are the same words.
+const plain = (s) => s.toLowerCase().normalize('NFD').replace(/[^a-z0-9 ]+/g, ' ').replace(/([a-z])\1+/g, '$1').replace(/\s+/g, ' ').trim();
+const LETTERS = { p: 'place', o: 'place', b: 'bus', t: 'train', h: 'health', s: 'shop' };
+let book = null;
+const openBook = () => (book ||= import('./assamPlaces.js').then((m) => m.default.map(([title, lat, lon, kind, area]) => {
+  const sub = [area, 'Assam'].filter(Boolean).join(', ');
+  return { words: ` ${plain(title)}`, area: kind === 'p', place: { title, sub, text: `${title}, ${sub}`.slice(0, 118), coords: [lat, lon], kind: LETTERS[kind] } };
+})).catch((err) => { book = null; throw err; }));
+
+export async function ownPlaces(typed, near = GUWAHATI) {
+  const words = plain(typed);
+  if (words.length < 2) return [];
+  const found = [];
+  for (const row of await openBook()) {
+    const i = row.words.indexOf(` ${words}`);
+    if (i < 0) continue;
+    // The name starts like that, then areas before single spots, then what is close.
+    found.push({ place: row.place, points: (i ? 60 : 0) + (row.words.length === words.length + 1 ? 0 : 25) + (row.area ? 0 : 20) + Math.min(90, haversineKm(near, row.place.coords) / 3) });
+  }
+  return joinPlaces(found.sort((a, b) => a.points - b.points).slice(0, 30).map((f) => f.place));
+}
+
+// One list out of several. The same name close by is the same place.
+export function joinPlaces(...lists) {
+  const all = [];
+  for (const p of lists.flat()) if (!all.some((k) => plain(k.title) === plain(p.title) && (k.sub === p.sub || haversineKm(k.coords, p.coords) < 3))) all.push(p);
+  return all.slice(0, SHOWN);
+}
+
 const known = new Map();
+// After a failed answer the service is left alone for a while.
+const REST_MS = 120_000;
+let restUntil = 0;
 export async function searchPlaces(typed, { near, signal } = {}) {
   const text = typed.trim().replace(/\s+/g, ' ');
   if (text.length < 2) return [];
   const [lat, lon] = (near || GUWAHATI).map((n) => Math.round(n * 20) / 20);
   const key = `${text.toLowerCase()}|${lat}|${lon}`;
   if (known.has(key)) return known.get(key);
+  if (Date.now() < restUntil) return [];
   let places = [];
   for (const area of [`&bbox=${NORTH_EAST}`, '']) {
-    const res = await fetch(`${SERVICE}?q=${encodeURIComponent(text)}&lang=en&limit=12&lat=${lat}&lon=${lon}${area}`, { signal });
-    if (!res.ok) throw new Error(`place search ${res.status}`);
+    let res;
+    try { res = await fetch(`${SERVICE}?q=${encodeURIComponent(text)}&lang=en&limit=12&lat=${lat}&lon=${lon}${area}`, { signal }); } catch (err) { if (!signal?.aborted) restUntil = Date.now() + REST_MS; throw err; }
+    if (!res.ok) { restUntil = Date.now() + REST_MS; throw new Error(`place search ${res.status}`); }
     places = tidyPlaces((await res.json()).features);
     if (places.length) break;
   }
