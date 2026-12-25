@@ -1,11 +1,14 @@
 // Profile editor for the farmer and rider apps, including the UPI ID used for payouts.
 import { useState } from 'react';
+import { pinOf } from '../places.js';
+import PlaceInput from './PlaceInput.jsx';
 
 const box = { width: '100%', marginTop: 4, minHeight: 46, padding: '8px 12px', border: '1px solid #cbd5e1', borderRadius: 10, fontSize: 16, background: '#fff', color: '#0f172a' };
 const button = { flex: 1, minHeight: 48, borderRadius: 12, border: '1px solid #cbd5e1', background: '#fff', fontWeight: 700, fontSize: 15, cursor: 'pointer' };
 
 export default function ProfileDialog({ title, profile, fields, onSave, onClose }) {
   const [form, setForm] = useState(() => Object.fromEntries(fields.map(([key]) => [key, profile?.[key] || ''])));
+  const [pin, setPin] = useState(profile?.pin || null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const save = async (e) => {
@@ -16,6 +19,8 @@ export default function ProfileDialog({ title, profile, fields, onSave, onClose 
       if (!/^[6-9]\d{9}$/.test(clean.phone)) return setError('Enter a valid 10-digit mobile number.');
     }
     if (clean.upiId && !/^[\w.-]{2,}@[a-zA-Z]{2,}$/.test(clean.upiId)) return setError('This UPI ID does not look right. Example: name@bank');
+    // The exact spot counts only for the address it was picked with.
+    if ('location' in clean) clean.pin = pin?.text === clean.location ? pin : null;
     setBusy(true);
     try { await onSave(clean); return onClose(); } catch { setError('Could not save. Check your internet and try again.'); return setBusy(false); }
   };
@@ -26,7 +31,8 @@ export default function ProfileDialog({ title, profile, fields, onSave, onClose 
         {fields.map(([key, label, hint, options]) => (
           <label key={key} style={{ fontSize: 14, fontWeight: 650 }}>{label}
             {options ? <select style={box} value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })}>{options.map((o) => <option key={o} value={o}>{o}</option>)}</select>
-              : <input style={box} required={key !== 'upiId'} maxLength={key === 'location' ? 200 : 80} inputMode={key === 'phone' ? 'tel' : 'text'} value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />}
+              : key === 'location' ? <PlaceInput style={box} required maxLength={200} aria-label={label} value={form[key]} onText={(v) => setForm((f) => ({ ...f, [key]: v }))} onPick={(p) => { setForm((f) => ({ ...f, [key]: p.text })); setPin(pinOf(p)); }} />
+              : <input style={box} required={key !== 'upiId'} maxLength={80} inputMode={key === 'phone' ? 'tel' : 'text'} value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />}
             {hint && <span style={{ display: 'block', fontWeight: 400, color: '#526077', fontSize: 13, marginTop: 3 }}>{hint}</span>}
           </label>
         ))}

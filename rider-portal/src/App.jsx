@@ -5,6 +5,7 @@ import { createUserWithEmailAndPassword, onAuthStateChanged, signInWithEmailAndP
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { Globe } from 'lucide-react';
 import Mark from '../../shared/ui/Mark.jsx';
+import Splash from '../../shared/ui/Splash.jsx';
 import Dashboard from './components/Dashboard.jsx';
 import { auth, db } from './firebase/config';
 import { LANGUAGES, tx } from './lib/text';
@@ -73,7 +74,7 @@ function Login({ isNew }) {
 function OnlyDrivers({ children }) {
   const [user, setUser] = useState(undefined);
   useEffect(() => onAuthStateChanged(auth, setUser), []);
-  if (user === undefined) return <div className="wait"><Mark size={64} /></div>;
+  if (user === undefined) return <Splash />;
   return user ? children : <Navigate to="/login" replace />;
 }
 

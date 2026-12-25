@@ -60,7 +60,7 @@ export default function HeapReport({ id, onClose }) {
               </figure>
             ))}
           </div>
-          {pass.simulated ? <p className="note"><b>Sample report.</b> KhetFlow&apos;s real grader checked practice photos for it, not these sacks. A real report has the farmer&apos;s own live photos of every sack.</p> : <p className="small muted">{r.each ? 'For every sack the farmer walked around the produce on the ground, then took photos while filling it. The photos are live, not from the gallery.' : 'KhetFlow chose the sacks at random while they were being filled, and the farmer did not know which one was next.'} {r.pieces} pieces were graded in {r.checked} sacks, from {time(r.startedAt)} to {time(r.finishedAt)}. This is an estimate from photos: it cannot see rot hidden inside a piece, and the weight comes from the number of sacks.</p>}
+          {!pass.simulated && <p className="small muted">{r.each ? 'For every sack the farmer walked around the produce on the ground, then took photos while filling it. The photos are live, not from the gallery.' : 'KhetFlow chose the sacks at random while they were being filled, and the farmer did not know which one was next.'} {r.pieces} pieces were graded in {r.checked} sacks, from {time(r.startedAt)} to {time(r.finishedAt)}. This is an estimate from photos: it cannot see rot hidden inside a piece, and the weight comes from the number of sacks.</p>}
         </div>
       )}
     </Dialog>

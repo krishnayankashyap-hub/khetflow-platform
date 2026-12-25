@@ -23,6 +23,9 @@ import { KHETSCORE_START, LOAN_SCORE, INSURANCE_SCORE } from './lib/khetScore';
 import { suggestedPrice } from './lib/price';
 import { cropIn, tx } from './lib/text';
 import ProfileDialog from '../../shared/ui/ProfileDialog.jsx';
+import PlaceInput from '../../shared/ui/PlaceInput.jsx';
+import Splash from '../../shared/ui/Splash.jsx';
+import { pinOf } from '../../shared/places.js';
 import { callApi, fetchMandi, rupees, toMs } from '../../shared/api.js';
 import { cropInfo as getCropIntel, cropKey, TICKER_CROPS } from '../../shared/cropData.js';
 import { fetchRoadRoute, unpackRoute } from '../../shared/geoRouting.js';
@@ -755,24 +758,6 @@ function LanguageSelector() {
   );
 }
 
-function KhetFlowLoader() {
-  const text1 = "KHETFLOW";
-  const text2 = ".COM";
-  return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50 font-sans fixed inset-0 z-[100]">
-      <div className="flex items-baseline">
-        {text1.split('').map((char, i) => (
-          <span key={`t1-${i}`} className="text-4xl md:text-6xl font-black text-emerald-600 opacity-0 animate-reveal" style={{ animationDelay: `${i * 0.05}s`, animationFillMode: 'forwards', animationDuration: '0.2s' }}>{char}</span>
-        ))}
-        {text2.split('').map((char, i) => (
-          <span key={`t2-${i}`} className="text-sm md:text-2xl font-black text-emerald-500 opacity-0 animate-reveal ml-[1px]" style={{ animationDelay: `${(text1.length + i) * 0.05}s`, animationFillMode: 'forwards', animationDuration: '0.2s' }}>{char}</span>
-        ))}
-      </div>
-      <style>{`@keyframes reveal { 0% { opacity: 0; transform: scale(0.9) translateY(8px); } 100% { opacity: 1; transform: scale(1) translateY(0); } } .animate-reveal { animation-name: reveal; }`}</style>
-    </div>
-  );
-}
-
 // --- Weather ---
 function getClusterCoords(loc = '') {
   const lower = (loc || '').toLowerCase();
@@ -1211,13 +1196,13 @@ function PremiumButton({ children, onClick, variant = 'primary', loading = false
   );
 }
 
-function PremiumInput({ label, error, icon, helperText, ...props }) {
+function PremiumInput({ label, error, icon, helperText, as: Box = 'input', ...props }) {
   return (
     <div className="w-full space-y-1">
       {label && <label className="block text-xs font-bold text-slate-700">{label}</label>}
       <div className="relative flex items-center">
         {icon && <div className="absolute left-3.5 text-slate-400 z-10">{icon}</div>}
-        <input {...props} className={`w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 ${icon ? 'pl-10' : ''} outline-none font-medium text-slate-800 placeholder:text-slate-400 text-sm`} />
+        <Box {...props} className={`w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 ${icon ? 'pl-10' : ''} outline-none font-medium text-slate-800 placeholder:text-slate-400 text-sm`} />
       </div>
       {error && <p className="text-xs font-bold text-rose-500 mt-1">{error}</p>}
       {helperText && !error && <p className="text-xs font-bold text-slate-400 mt-1">{helperText}</p>}
@@ -1275,6 +1260,7 @@ function AuthPage({ isLogin }) {
     farmName: '',
     phone: '',
     location: '',
+    pin: null,
     hasTransport: false,
     vehicleType: '',
     vehiclePlate: ''
@@ -1314,6 +1300,7 @@ function AuthPage({ isLogin }) {
           phone: phoneDigits || '',
           farmerPhone: phoneDigits || '',
           location: form.location.trim(),
+          pin: form.pin,
           userType: 'farmer',
           hasTransport: form.hasTransport,
           vehicleType: form.hasTransport ? form.vehicleType : '',
@@ -1388,7 +1375,7 @@ function AuthPage({ isLogin }) {
                 <PremiumInput label={t('password')} name="password" type="password" placeholder="••••••••" icon={<ShieldCheck className="w-4 h-4" />} value={form.password} onChange={(e) => setForm({...form, password: e.target.value})} required />
                 {!isLogin && (
                   <div className="space-y-3">
-                    <PremiumInput label={t('location')} name="location" type="text" placeholder={t('locationPlaceholder')} icon={<MapPin className="w-4 h-4" />} value={form.location} onChange={(e) => setForm({...form, location: e.target.value})} required />
+                    <PremiumInput as={PlaceInput} aria-label={t('location')} label={t('location')} name="location" type="text" placeholder={t('locationPlaceholder')} icon={<MapPin className="w-4 h-4" />} value={form.location} onText={(location) => setForm((f) => ({ ...f, location, pin: null }))} onPick={(p) => setForm((f) => ({ ...f, location: p.text, pin: pinOf(p) }))} required />
                     <label className="flex items-center gap-2.5 text-xs text-slate-700 font-bold cursor-pointer">
                       <input type="checkbox" checked={form.hasTransport} onChange={(e) => setForm({...form, hasTransport: e.target.checked})} className="w-4 h-4 text-emerald-600 rounded border-slate-300 accent-emerald-600" />
                       {t('ownTransport')}
@@ -1444,7 +1431,7 @@ function ProtectedRoute({ children }) {
     const unsubscribe = onAuthStateChanged(auth, (u) => { setUser(u); setLoading(false); });
     return unsubscribe;
   }, []);
-  if (loading) return <KhetFlowLoader />;
+  if (loading) return <Splash />;
   return user ? children : <Navigate to="/login" />;
 }
 
@@ -1673,7 +1660,7 @@ function Dashboard() {
 
   const rates = (mandi?.rates || []).filter((r) => r.crop.toLowerCase().includes(searchTerm)).sort((a, b) => Number(b.official) - Number(a.official));
   const pageName = (id) => (id === 'support' ? tx(lang, 'support') : t({ transactions: 'payments', khetscore: 'khetScore' }[id] || id));
-  if (loading) return <KhetFlowLoader />;
+  if (loading) return <Splash />;
 
   return (
     <div className="min-h-dvh phone-room md:pb-16 font-sans">
@@ -2060,7 +2047,7 @@ function Dashboard() {
         )}
 
         {/* --- TRANSPORT POOLING TAB --- */}
-        {view === 'transport' && <TrucksPanel place={farmerData?.location} lang={lang} />}
+        {view === 'transport' && <TrucksPanel place={farmerData?.location} pin={farmerData?.pin} lang={lang} onFixPlace={() => setShowProfile(true)} />}
         {view === 'support' && user && <SupportPanel uid={user.uid} orders={orders} orderId={reportOrder} setOrderId={setReportOrder} lang={lang} notify={showNotice} />}
       </main>
 

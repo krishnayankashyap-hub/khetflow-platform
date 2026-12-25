@@ -110,7 +110,6 @@ export default function Market({ listings, mandi, lines, setKg, go, search, setS
         <label className="sort"><SlidersHorizontal size={15} /><select aria-label="Sort" value={sort} onChange={(e) => setSort(e.target.value)}><option value="best">Best first</option><option value="price">Lowest price</option><option value="new">Newest</option><option value="stock">Most stock</option></select></label>
         <span className={`badge ${badge.live ? 'good' : ''}`} title={badge.detail}>{badge.label}</span>
       </div>
-      {shown.some((l) => l.simulated) && <p className="small muted samples">{shown.every((l) => l.simulated) ? 'These are sample lots.' : 'Some of these are sample lots.'} You can try a whole order with them. Nothing is delivered or paid.</p>}
       {!shown.length ? (
         <Empty title={listings.length ? 'Nothing matches your search' : 'No produce is listed right now'}><p>{listings.length ? 'Try another crop or clear the filters.' : 'New lots appear here as soon as farmers list them.'}</p>{listings.length > 0 && <button className="btn line" onClick={() => { setSearch(''); setCrop(''); setChecked(false); }}>Clear filters</button>}</Empty>
       ) : (

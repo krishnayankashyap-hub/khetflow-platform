@@ -9,11 +9,16 @@ service cloud.firestore {
     function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
     function shortText(d, key, max) { return !(key in d) || (d[key] is string && d[key].size() <= max); }
 
+    // The exact spot of a picked address, together with the words it belongs to.
+    function pinOk(d) {
+      return d.get('pin', null) == null || (d.pin is map && d.pin.keys().hasOnly(['text', 'lat', 'lon']) && d.pin.text is string && d.pin.text.size() <= 300
+        && d.pin.lat is number && d.pin.lat >= -90 && d.pin.lat <= 90 && d.pin.lon is number && d.pin.lon >= -180 && d.pin.lon <= 180);
+    }
     function cleanProfile(d) {
       return !d.keys().hasAny(['verified', 'suspended', 'cashDue', 'stats', 'busCheck', 'busNumber', 'busLicence', 'busGoodsKg', 'busNote'])
         && shortText(d, 'phone', 15) && shortText(d, 'location', 200) && shortText(d, 'address', 300)
         && shortText(d, 'farmerName', 80) && shortText(d, 'farmName', 80) && shortText(d, 'businessName', 100)
-        && shortText(d, 'riderName', 80) && shortText(d, 'ownerName', 80) && shortText(d, 'email', 120);
+        && shortText(d, 'riderName', 80) && shortText(d, 'ownerName', 80) && shortText(d, 'email', 120) && pinOk(d);
     }
 
     match /admins/{uid} { allow read: if isMe(uid) || isAdmin(); }
@@ -23,12 +28,12 @@ service cloud.firestore {
       allow create: if isMe(uid) && cleanProfile(request.resource.data)
         && request.resource.data.get('totalEarnings', 0) == 0 && request.resource.data.get('khetScore', 300) == 300;
       allow update: if isMe(uid)
-        && changed().hasOnly(['farmerName', 'farmName', 'phone', 'farmerPhone', 'location', 'hasTransport', 'vehicleType', 'vehiclePlate', 'upiId']);
+        && changed().hasOnly(['farmerName', 'farmName', 'phone', 'farmerPhone', 'location', 'pin', 'hasTransport', 'vehicleType', 'vehiclePlate', 'upiId']) && pinOk(request.resource.data);
     }
     match /businesses/{uid} {
       allow read: if isMe(uid) || isAdmin();
       allow create: if isMe(uid) && cleanProfile(request.resource.data);
-      allow update: if isMe(uid) && changed().hasOnly(['businessName', 'ownerName', 'phone', 'businessPhone', 'address', 'gstin']);
+      allow update: if isMe(uid) && changed().hasOnly(['businessName', 'ownerName', 'phone', 'businessPhone', 'address', 'pin', 'gstin']) && pinOk(request.resource.data);
     }
     match /riders/{uid} {
       allow read: if isMe(uid) || isAdmin();

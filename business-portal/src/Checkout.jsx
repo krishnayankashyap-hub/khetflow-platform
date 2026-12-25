@@ -4,7 +4,9 @@ import { VEHICLE_NAMES } from '../../shared/highway.js';
 import { clockTime } from '../../shared/live.js';
 import { callApi, newRequestId, rupees, whenText } from '../../shared/api.js';
 import { gradeName, sackPrice, stockLeft, toSacks } from '../../shared/orderRules.js';
+import { pinCoords, pinOf } from '../../shared/places.js';
 import { Empty, Field, toast, useAction } from '../../shared/ui/kit.jsx';
+import PlaceInput from '../../shared/ui/PlaceInput.jsx';
 import GradeShares from './GradeShares.jsx';
 import Stepper from './Stepper.jsx';
 import { auth } from './firebase/config';
@@ -13,12 +15,12 @@ import { payCheckout } from './razorpay.js';
 const day = (ms) => (new Date(ms).toDateString() === new Date().toDateString() ? 'today' : new Date(ms).toLocaleDateString('en-IN', { weekday: 'short' }));
 
 // The kitchen types where on the highway it collects. The nearest stop is filled in first, so there is always a price.
-function CollectAt({ name, asked, problem, nearest, onSet }) {
+function CollectAt({ name, asked, problem, nearest, near, onSet }) {
   const [typed, setTyped] = useState(name);
-  const set = () => { if (typed.trim().length > 2 && typed.trim() !== name) onSet(typed.trim()); };
+  const set = () => { if (typed.trim().length > 2 && ![name, asked].includes(typed.trim())) onSet(typed.trim()); };
   return (
     <form className="collect-at" onSubmit={(e) => { e.preventDefault(); set(); }}>
-      <Field label="Your place on the highway"><span className="collect-row"><input className="input" value={typed} maxLength={80} placeholder="For example Lokhra, Guwahati" enterKeyHint="done" onChange={(e) => setTyped(e.target.value)} onBlur={set} />{![name, asked].includes(typed.trim()) && <button className="btn small line">Set</button>}</span></Field>
+      <Field label="Your place on the highway"><span className="collect-row"><PlaceInput className="input" stops near={near} aria-label="Your place on the highway" value={typed} maxLength={118} placeholder="For example Lokhra, Guwahati" enterKeyHint="done" onText={setTyped} onPick={(p) => { setTyped(p.text); onSet(p.text, p.coords); }} onBlur={set} />{![name, asked].includes(typed.trim()) && <button className="btn small line">Set</button>}</span></Field>
       {problem && <div className="problem" role="alert"><p className="small">{problem}</p><button type="button" className="btn small line" onMouseDown={(e) => e.preventDefault()} onClick={() => onSet(nearest.name)}>Use {nearest.name}, {nearest.awayKm} km from you</button></div>}
     </form>
   );
@@ -59,7 +61,7 @@ function FarmBlock({ farm, lines, setKg, way, setWay, collectAt, setCollectAt })
           {!wrong && <><small className="num">{rupees(dropShown.parts.fixed)} fixed + {dropShown.parts.km} km × ₹{dropShown.parts.perKm.toFixed(2)} = <b>{rupees(dropShown.fee)}</b></small>
           {dropShown.next ? <small className="next-ride">{dropShown.next.vehicleType === 'bus' ? <Bus size={14} /> : <Truck size={14} />} Next {VEHICLE_NAMES[dropShown.next.vehicleType] || 'vehicle'} reaches {dropShown.name} {day(dropShown.next.dropAt)}, {clockTime(dropShown.next.dropAt)}</small> : <small className="next-ride">We tell you the time as soon as a vehicle is found.</small>}
           <em>Saves {rupees(farm.soloFee - dropShown.fee)}</em></>}</label>}
-        {drop && <CollectAt key={`${drop.name}${wrong || ''}`} name={wrong ? collectAt : drop.name} asked={collectAt} problem={wrong} nearest={drop} onSet={setCollectAt} />}
+        {drop && <CollectAt key={`${drop.name}${wrong || ''}`} name={wrong ? collectAt : drop.name} asked={collectAt} problem={wrong} nearest={drop} near={farm.destCoords} onSet={setCollectAt} />}
         {farm.pool && <label className="way"><input type="radio" name={`d-${farm.farmerId}`} checked={pooled} onChange={() => setWay('pool')} /><Users size={18} /><b>Share a truck</b><span className="num price">{rupees(farm.pool.fee)}</span><small>{farm.pool.vehicleType || 'Truck'} from {farm.pool.from}, leaves {whenText(farm.pool.departAt)}</small><em>Saves {rupees(farm.soloFee - farm.pool.fee)}</em></label>}
         <label className={`way ${farm.pool ? '' : 'highway'}`}><input type="radio" name={`d-${farm.farmerId}`} checked={!drop && !(pooled && farm.pool)} onChange={() => setWay('own')} /><Truck size={18} /><b>To your door</b><span className="num price">{rupees(farm.soloFee)}</span><small>A driver comes when the farmer has packed</small></label>
       </fieldset>
@@ -79,11 +81,15 @@ export default function Checkout({ lines, setKg, setCart, profile, payConfig, go
   const [pricing, setPricing] = useState(false);
   const [editing, setEditing] = useState(!profile.address || !profile.phone);
   const [ways, setWays] = useState({});
-  const [collectAt, setCollectAt] = useState('');
+  const [pin, setPin] = useState(profile.pin || null);
+  // Where the kitchen collects on the highway: the words, and the exact spot when it was picked from the list.
+  const [{ collectAt, collectPin }, setCollect] = useState({ collectAt: '', collectPin: null });
+  const setCollectAt = (text, coords = null) => setCollect({ collectAt: text, collectPin: coords });
   const [busy, run] = useAction();
   const request = useRef(newRequestId());
   const items = useMemo(() => lines.map((l) => ({ listingId: l.id, kg: l.kg })), [lines]);
-  const cartKey = JSON.stringify([items, lines.map((l) => l.listing.price), address.trim(), collectAt]);
+  const cartKey = JSON.stringify([items, lines.map((l) => l.listing.price), address.trim(), collectAt, collectPin, pin]);
+  const where = { address, pin: pinCoords(pin, address.trim()), collectAt, collectPin };
 
   useEffect(() => {
     if (!items.length) return undefined;
@@ -91,7 +97,7 @@ export default function Checkout({ lines, setKg, setCart, profile, payConfig, go
     setPricing(true);
     const timer = setTimeout(async () => {
       try {
-        const q = await callApi(auth, 'orders', { action: 'quote', items, address, collectAt });
+        const q = await callApi(auth, 'orders', { action: 'quote', items, ...where });
         if (live) { setQuote(q); setProblem(null); }
       } catch (err) {
         if (live) { setQuote(null); setProblem(err); }
@@ -119,7 +125,7 @@ export default function Checkout({ lines, setKg, setCart, profile, payConfig, go
 
   const order = () => run(async () => {
     try {
-      const made = await callApi(auth, 'orders', { action: 'place', items, address, collectAt, phone, paymentMethod: method, requestId: request.current, pooledFarmers: farms.filter((f) => wayOf(f) === 'pool' && f.pool).map((f) => f.farmerId), highway: Object.fromEntries(farms.filter(dropOf).map((f) => [f.farmerId, dropOf(f).name])) });
+      const made = await callApi(auth, 'orders', { action: 'place', items, ...where, phone, paymentMethod: method, requestId: request.current, pooledFarmers: farms.filter((f) => wayOf(f) === 'pool' && f.pool).map((f) => f.farmerId), highway: Object.fromEntries(farms.filter(dropOf).map((f) => [f.farmerId, dropOf(f).name])) });
       request.current = newRequestId();
       setCart({});
       showOrder(made.orderIds[0]);
@@ -143,7 +149,7 @@ export default function Checkout({ lines, setKg, setCart, profile, payConfig, go
         </div>
         <aside className="card summary">
           {editing ? <div className="stack">
-            <Field label="Delivery address" hint="Include the area and city"><input className="input" value={address} maxLength={200} onChange={(e) => setAddress(e.target.value)} /></Field>
+            <Field label="Delivery address" hint="Include the area and city"><PlaceInput className="input" aria-label="Delivery address" value={address} maxLength={200} onText={setAddress} onPick={(p) => { setAddress(p.text); setPin(pinOf(p)); }} /></Field>
             <Field label="Mobile number for the driver"><input className="input" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>
             {address.trim().length >= 5 && phone.replace(/\D/g, '').length >= 10 && <button type="button" className="btn line small" onClick={() => setEditing(false)}>Done</button>}
           </div> : <div className="row to"><MapPin size={19} /><div className="grow"><b className="cut">{address}</b><p className="small muted num">{phone}</p></div><button type="button" className="link" onClick={() => setEditing(true)}>Change</button></div>}

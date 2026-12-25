@@ -1,7 +1,7 @@
 // Orders: pricing, stock and every status change. All changes run inside a database transaction.
 import crypto from 'node:crypto';
 import process from 'node:process';
-import { calculateDeliveryFee, calculatePooledFee, findOnMap, geocodeStrict, haversineKm } from '../../shared/geoRouting.js';
+import { calculateDeliveryFee, calculatePooledFee, findOnMap, geocodeStrict, haversineKm, isValidCoords, normalizeCoords } from '../../shared/geoRouting.js';
 import { calculateKhetScore } from '../../shared/khetScore.js';
 import { farEnough, highwayFee, highwayFeeParts, NEAR_ROAD_KM, nearStops, placeName, placeOnRoad, stopNamed, stopsFor, stopText, timeAt } from '../../shared/highway.js';
 import { findRoad } from './roads.js';
@@ -11,6 +11,7 @@ import {
   checkMinimumOrder, checkTransition, farmerEarning, FARMER_RESPONSE_MINUTES, isWholeSacks, landedCost, LISTING_STATUS, nextPaymentState,
   normalizeOrder, ORDER_STATUS, payFor, PAYMENT_STATE, PAYMENT_WINDOW_MINUTES, PLATFORM_FEE_RATE, riderEarning as riderFee, SCHEMA_VERSION, suggestBiggerOrder
 } from '../../shared/orderRules.js';
+import { pinCoords } from '../../shared/places.js';
 import { getMandi, mandiPerKg } from './mandi.js';
 import { db, event, FieldValue, text, Timestamp, UserError } from './server.js';
 
@@ -28,8 +29,16 @@ const driverShare = (fee) => Math.floor(fee * (1 - PLATFORM_FEE_RATE));
 
 const MAP_HEADERS = { 'User-Agent': 'KhetFlow/1.0 (+https://khetflow.com)' };
 
-export async function locate(address, what) {
+// A place that was picked from the suggestions brings its exact spot. It counts only when it lies near the written
+// address, so nobody gets a cheap delivery with a spot somewhere else.
+const PIN_KM = 15;
+export async function locate(address, what, pin = null) {
   const coords = await geocodeStrict(address, MAP_HEADERS);
+  if (isValidCoords(pin)) {
+    const spot = normalizeCoords(pin).map((n) => Math.round(n * 1e5) / 1e5);
+    const fits = (c) => c && haversineKm(spot, c) <= PIN_KM;
+    if (!coords || fits(coords) || fits(await findOnMap(address, MAP_HEADERS))) return spot;
+  }
   if (!coords) throw new UserError(`We could not find ${what} on the map. Please add the area and city.`, 400, 'address');
   return coords;
 }
@@ -63,11 +72,11 @@ function checkStock(snap, kg) {
 
 // The place on the highway that the kitchen typed, or what is wrong with it. The road to the stops around that place shows
 // where the main road passes it.
-async function typedStop(typed, from, destCoords) {
+async function typedStop(typed, pin, from, destCoords) {
   const name = placeName(typed);
   const awayKm = (coords) => Math.round(haversineKm(destCoords, coords) * 10) / 10;
   const known = stopNamed(name);
-  const coords = known?.coords || await findOnMap(typed, MAP_HEADERS);
+  const coords = known?.coords || pin || await findOnMap(typed, MAP_HEADERS);
   if (!coords) return { problem: `We could not find "${name}" on the map. Please add the area, for example "Lokhra, Guwahati".` };
   if (!farEnough(from.coords, coords)) return { problem: `${name} is next to the farmer's own stop. Please type a place nearer to you.` };
   if (known) return { stop: { name, coords, awayKm: awayKm(coords) } };
@@ -83,10 +92,10 @@ async function typedStop(typed, from, destCoords) {
 
 // The cheapest way: the farmer brings the sacks to a stop on the highway, the kitchen collects them at another one.
 // The kitchen may type where. Until then, or when that place does not work, the nearest stops are used.
-async function highwayOption({ farmCoords, destCoords, kg, produceValue, mandiAvg, soloFee, runs, collectAt }) {
+async function highwayOption({ farmCoords, destCoords, kg, produceValue, mandiAvg, soloFee, runs, collectAt, collectPin }) {
   const stops = stopsFor(farmCoords, destCoords);
   if (!stops) return null;
-  const typed = collectAt ? await typedStop(collectAt, stops.from, destCoords) : {};
+  const typed = collectAt ? await typedStop(collectAt, collectPin, stops.from, destCoords) : {};
   const priced = (list) => Promise.all(list.map(async (to) => {
     const way = to.way || await findRoad([stops.from.coords, to.coords]);
     const fee = highwayFee(way.distanceKm, kg);
@@ -102,7 +111,7 @@ async function highwayOption({ farmCoords, destCoords, kg, produceValue, mandiAv
 }
 
 // Works out price, distance, delivery fee and Milk Run options for each farm in the cart.
-export async function quote({ items, address, collectAt }) {
+export async function quote({ items, address, pin, collectAt, collectPin }) {
   const lines = readLines(items);
   const place = text(address, 200);
   if (place.length < 5) throw new UserError('Please enter the full delivery address.', 400, 'address');
@@ -114,15 +123,17 @@ export async function quote({ items, address, collectAt }) {
     farm.items.push({ listingId: snap.id, name: l.name, grade: l.grade === 'C' ? 'C' : 'B', ...(l.heapPass ? { heapPass: l.heapPass } : {}), ...(l.sackKg ? { sackKg: Number(l.sackKg) } : {}), ...(l.mix ? { mix: l.mix } : {}), pricePerKg: Number(l.price), kg: lines[i].kg });
     farm.stockKg += Number(l.quantity);
   });
-  const [destCoords, mandi, onTheRoad] = await Promise.all([
-    locate(place, 'the delivery address'),
+  const [destCoords, mandi, onTheRoad, farmers] = await Promise.all([
+    locate(place, 'the delivery address', pin),
     getMandi(place),
-    runsOnTheRoad()
+    runsOnTheRoad(),
+    db().getAll(...Object.keys(farms).map((id) => db().collection('farmers').doc(id)))
   ]);
+  const farmPin = (farm) => pinCoords(farmers.find((d) => d.id === farm.farmerId)?.data()?.pin, farm.farmAddress);
   const runs = onTheRoad.filter((r) => r.status === 'open' && r.acceptsPooled && r.departAt?.toMillis() > Date.now() + 30 * 60_000);
 
   const result = await Promise.all(Object.values(farms).map(async (farm) => {
-    const farmCoords = await locate(farm.farmAddress, `${farm.farmName}'s address`);
+    const farmCoords = await locate(farm.farmAddress, `${farm.farmName}'s address`, farmPin(farm));
     if (haversineKm(farmCoords, destCoords) > FARTHEST_KM) throw new UserError(`This address looks too far from ${farm.farmName}. Please write the area and the city, for example "Lalmati, Guwahati".`, 400, 'address');
     const route = await findRoad([farmCoords, destCoords]);
     const kg = Math.round(farm.items.reduce((s, i) => s + i.kg, 0) * 10) / 10;
@@ -136,7 +147,7 @@ export async function quote({ items, address, collectAt }) {
     }).filter((o) => o && o.fee < soloFee).sort((a, b) => a.fee - b.fee);
     // Sample lots never take space in a real truck.
     const pool = farm.simulated ? null : options[0] || null;
-    const highway = await highwayOption({ farmCoords, destCoords, kg, produceValue, mandiAvg, soloFee, runs: onTheRoad, collectAt: text(collectAt, 80) });
+    const highway = await highwayOption({ farmCoords, destCoords, kg, produceValue, mandiAvg, soloFee, runs: onTheRoad, collectAt: text(collectAt, 120), collectPin: isValidCoords(collectPin) ? normalizeCoords(collectPin) : null });
     return {
       ...farm, kg, produceValue, farmCoords, destCoords, distanceKm: route.distanceKm, durationMin: route.durationMin, distanceIsEstimate: route.source !== 'osrm', routeText: route.source === 'osrm' ? packRoute(route.geometry) : '',
       soloFee,

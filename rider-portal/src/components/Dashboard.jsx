@@ -9,6 +9,7 @@ import { fitsRun, unpackRoute } from '../../../shared/milkRun.js';
 import { normalizeOrder, ORDER_STATUS as S } from '../../../shared/orderRules.js';
 import Mark from '../../../shared/ui/Mark.jsx';
 import ProfileDialog from '../../../shared/ui/ProfileDialog.jsx';
+import Splash from '../../../shared/ui/Splash.jsx';
 import TripMap from '../../../shared/ui/TripMap.jsx';
 import { auth, db } from '../firebase/config';
 import { busReady, fitsVehicle, riderPay, VEHICLES } from '../lib/riderPay';
@@ -113,7 +114,7 @@ export default function Dashboard({ lang, languagePick }) {
 
   const here = useLiveTruck({ uid: user?.uid, rider, orders, run, roads });
 
-  if (!rider || !runs) return <div className="wait"><Mark size={64} /></div>;
+  if (!rider || !runs) return <Splash />;
 
   // The app opens on the trip, unless goods from a single job are already waiting or on board.
   const single = (status) => orders.some((o) => o.status === status && !o.runId);

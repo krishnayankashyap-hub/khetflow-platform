@@ -10,6 +10,7 @@ import { isActiveOrder, isListingLive, normalizeOrder, sackCount, toSacks } from
 import { toast } from '../../shared/ui/kit.jsx';
 import Arrivals from '../../shared/ui/Arrivals.jsx';
 import Mark from '../../shared/ui/Mark.jsx';
+import Splash from '../../shared/ui/Splash.jsx';
 import { useAlertState } from '../../shared/ui/useAlerts.js';
 import Account from './Account.jsx';
 import Checkout from './Checkout.jsx';
@@ -46,9 +47,6 @@ const NAV = [['market', 'Market', Store], ['orders', 'Orders', Package], ['price
 function readCart(uid) {
   try { return JSON.parse(localStorage.getItem(`kf_cart_${uid}`)) || {}; } catch { return {}; }
 }
-
-// The shape of the page while the market is loading.
-const Skeleton = () => <div className="store" role="status" aria-label="Loading"><div className="top-bar"><div className="top-in"><Mark size={30} /></div></div><div className="main"><div className="market">{Array.from({ length: 8 }, (_, i) => <div key={i} className="ghost" />)}</div></div></div>;
 
 export default function Desk({ user }) {
   const [page, setPageNow] = useState('market');
@@ -93,7 +91,7 @@ export default function Desk({ user }) {
     return next;
   });
 
-  if (profile === undefined || (profile === null && !waited) || !listings || !orders) return <Skeleton />;
+  if (profile === undefined || (profile === null && !waited) || !listings || !orders) return <Splash />;
   if (!profile) return <div className="center"><div className="card pad stack"><h2>This login is not a business account</h2><p>Please log in with a business account, or create one.</p><button className="btn" onClick={() => signOut(auth)}>Log out</button></div></div>;
 
   const active = orders.filter(isActiveOrder);

@@ -2,6 +2,7 @@
 import crypto from 'node:crypto';
 import { haversineKm, isValidCoords, normalizeCoords } from '../shared/geoRouting.js';
 import { busGoodsKg, nearStops, planHandover, splitPay, stopText, timeAt } from '../shared/highway.js';
+import { pinCoords } from '../shared/places.js';
 import { DEFAULT_DETOUR_KM, fitsRun, locateOnRoute, matchLoad, nearbyLoads, otherRoutes, packRoute, planRun, runStops, spaceLeftKg } from '../shared/milkRun.js';
 import { amountText, normalizeOrder, ORDER_STATUS, sackCount } from '../shared/orderRules.js';
 import { locate, riderFee, stepOrder } from './_lib/orders.js';
@@ -56,9 +57,9 @@ async function readTrip(actor, body) {
   const max = vehicleMaxKg(actor.profile);
   const freeKg = number(body.freeKg, { min: 5, max: 15000, name: 'free space in kg' });
   if (freeKg > max) throw new UserError(`${actor.profile.vehicleType === 'bus' ? 'This bus' : `A ${actor.profile.vehicleType}`} can carry at most ${max} kg of goods. Please check the free space.`);
-  // With "use my location" the exact place is known, so it is not looked up by name again.
-  const here = isValidCoords(body.fromCoords) ? normalizeCoords(body.fromCoords) : null;
-  const [fromCoords, toCoords] = await Promise.all([here || locate(fromName, 'your start place'), locate(toName, 'your end place')]);
+  // With "use my location" or a picked place the exact spot is known, so it is not looked up by name again.
+  const spot = (coords) => (isValidCoords(coords) ? normalizeCoords(coords) : null);
+  const [fromCoords, toCoords] = await Promise.all([spot(body.fromCoords) || locate(fromName, 'your start place'), spot(body.toCoords) || locate(toName, 'your end place')]);
   if (haversineKm(fromCoords, toCoords) < 1) throw new UserError('The start and end are the same place. Please check them.');
   const route = await findRoad([fromCoords, toCoords]);
   return { fromName, toName, freeKg, fromCoords, toCoords, maxDetourKm: number(body.maxDetourKm ?? DEFAULT_DETOUR_KM, { min: 1, max: 40, name: 'detour' }), distanceKm: route.distanceKm, durationMin: route.durationMin, routeText: packRoute(route.geometry), routeSource: route.source, mainRoadOnly: actor.profile.vehicleType === 'bus' || body.mainRoadOnly === true };
@@ -221,7 +222,8 @@ export default endpoint({
   // For farmers: trucks with space that will pass their farm.
   near_farm: async (user, body) => {
     const actor = await requireRole(user, 'farmer');
-    const coords = await locate(text(body.place, 120) || actor.profile.location, 'your farm');
+    const place = text(body.place, 200) || actor.profile.location;
+    const coords = await locate(place, 'your farm', pinCoords(actor.profile.pin, place));
     const stop = nearStops(coords)[0] || null;
     const trucks = (await runsOnTheRoad()).map((r) => {
       const atStop = stop && locateOnRoute(r.route, stop.coords);
@@ -229,6 +231,6 @@ export default endpoint({
       const near = !r.mainRoadOnly && matchLoad(r, { farmCoords: coords, destCoords: r.toCoords });
       return (passes || near) && { id: r.id, from: r.fromName, to: r.toName, departAt: r.departAt.toMillis(), passAt: passes ? timeAt(r, atStop.alongKm) : 0, vehicleType: r.vehicleType, riderName: r.riderName, spaceLeftKg: spaceLeftKg(r), freeKg: r.freeKg, detourKm: near ? near.detourKm : 0 };
     }).filter((t) => t && t.spaceLeftKg > 0 && (t.passAt || t.departAt) > Date.now() - 5 * 60_000).sort((a, b) => (a.passAt || a.departAt) - (b.passAt || b.departAt));
-    return { trucks, stop: stop && { name: stop.name, awayKm: stop.awayKm, coords: stop.coords } };
+    return { trucks, farm: coords, stop: stop && { name: stop.name, awayKm: stop.awayKm, coords: stop.coords } };
   }
 });

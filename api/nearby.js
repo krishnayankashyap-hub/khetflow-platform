@@ -1,5 +1,6 @@
 // How many kitchens are near the farmer's farm, counted on OpenStreetMap. Saved for 30 days for each area.
 import { geocodeStrict } from '../shared/geoRouting.js';
+import { pinCoords } from '../shared/places.js';
 import { db, endpoint, requireRole } from './_lib/server.js';
 
 const RADIUS_KM = 8;
@@ -20,7 +21,7 @@ async function countAround([lat, lon]) {
 export default endpoint({
   async kitchens(user) {
     const { profile } = await requireRole(user, 'farmer');
-    const coords = await geocodeStrict(profile.location, HEADERS);
+    const coords = pinCoords(profile.pin, profile.location) || await geocodeStrict(profile.location, HEADERS);
     if (!coords) return none;
     // About 1 km squares, so neighbours share one answer.
     const [lat, lon] = coords.map((n) => Number(n).toFixed(2));

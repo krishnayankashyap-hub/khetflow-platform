@@ -38,6 +38,7 @@ function Lot({ l, lang, onPrice, onStock, onToggle, onCode, onRemove }) {
           {state && !l.hiddenByAdmin
             ? <button type="button" onClick={mainAct} className={`${small} flex-1 border-emerald-600 bg-emerald-600 text-white`}><MainIcon className="w-4 h-4" /> {mainLabel}</button>
             : <button type="button" onClick={onPrice} disabled={l.hiddenByAdmin} className={`${small} flex-1 border-slate-200 text-slate-700 hover:bg-slate-50 disabled:opacity-40`}>{tx(lang, 'changePrice')}</button>}
+          <button type="button" onClick={onCode} aria-label={tx(lang, 'code')} title={tx(lang, 'code')} className={`${small} w-10 md:w-auto md:px-2.5 border-slate-200 text-slate-700 hover:bg-slate-50`}><QrCode className="w-4 h-4 text-emerald-700" /><span className="hidden md:inline">{tx(lang, 'code')}</span></button>
           <button type="button" onClick={() => setMore(true)} aria-label={tx(lang, 'more')} className={`${small} w-10 border-slate-200 text-slate-700 hover:bg-slate-50`}><MoreHorizontal className="w-4 h-4" /></button>
         </div>
       </div>
@@ -47,7 +48,6 @@ function Lot({ l, lang, onPrice, onStock, onToggle, onCode, onRemove }) {
             <h2 className="text-lg font-black text-slate-900 px-1 mb-2">{cropIn(lang, l.name)}</h2>
             {!l.hiddenByAdmin && <><button type="button" className="item" onClick={onPrice}><IndianRupee className="w-5 h-5 text-emerald-700" /> {tx(lang, 'changePrice')}</button>
             <button type="button" className="item" onClick={mainAct}><MainIcon className="w-5 h-5 text-emerald-700" /> {mainLabel}</button></>}
-            <button type="button" className="item" onClick={onCode}><QrCode className="w-5 h-5 text-emerald-700" /> {tx(lang, 'code')}</button>
             <button type="button" className="item out" onClick={onRemove}><Trash2 className="w-5 h-5" /> {tx(lang, 'remove')}</button>
           </div>
         </div>

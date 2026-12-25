@@ -10,6 +10,7 @@ import { auth } from '../firebase/config';
 import { placeName, whereAmI } from '../lib/place';
 import { busReady, maxKg, riderPay } from '../lib/riderPay';
 import { tx } from '../lib/text';
+import PlaceInput from '../../../shared/ui/PlaceInput.jsx';
 import TripMap from '../../../shared/ui/TripMap.jsx';
 import Stage, { Swipe } from './Stage.jsx';
 import './rider.css';
@@ -47,13 +48,14 @@ function Planner({ rider, runs, openJobs, lang, notify, onAllJobs, onCreated, on
   const ready = busReady(rider);
   const last = runs[0];
   const [me, locateMe] = useMe(notify);
-  const [trip, setTrip] = useState(() => ({ from: '', to: '', fromCoords: null, freeKg: Math.min(last?.freeKg || 200, max), leave: 'now', departAt: localTime(Date.now() + HOUR), maxDetourKm: last?.maxDetourKm || 12, acceptsPooled: last ? last.acceptsPooled !== false : true, mainRoadOnly: bus || Boolean(last?.mainRoadOnly) }));
+  const [trip, setTrip] = useState(() => ({ from: '', to: '', fromCoords: null, toCoords: null, freeKg: Math.min(last?.freeKg || 200, max), leave: 'now', departAt: localTime(Date.now() + HOUR), maxDetourKm: last?.maxDetourKm || 12, acceptsPooled: last ? last.acceptsPooled !== false : true, mainRoadOnly: bus || Boolean(last?.mainRoadOnly) }));
   const [plan, setPlan] = useState(null);
   const [picked, setPicked] = useState({});
   const [road, setRoad] = useState(null);
   const [busy, setBusy] = useState('');
   const [looked, setLooked] = useState(0);
-  const set = (k, v) => setTrip((t) => ({ ...t, [k]: v, ...(k === 'from' ? { fromCoords: null } : {}) }));
+  const set = (k, v) => setTrip((t) => ({ ...t, [k]: v, ...(['from', 'to'].includes(k) ? { [`${k}Coords`]: null } : {}) }));
+  const pick = (k) => (p) => setTrip((t) => ({ ...t, [k]: p.text, [`${k}Coords`]: p.coords }));
 
   // Trips this driver makes often, newest first.
   const usual = useMemo(() => [...new Map(runs.map((r) => [`${r.fromName}|${r.toName}`.toLowerCase(), r])).values()].slice(0, 3), [runs]);
@@ -61,7 +63,7 @@ function Planner({ rider, runs, openJobs, lang, notify, onAllJobs, onCreated, on
   const leaveAt = (t) => (t.leave === 'now' ? Date.now() : t.leave === 'hour' ? Date.now() + HOUR : new Date(t.departAt).getTime());
   const run = async (name, fn) => { setBusy(name); try { await fn(); } catch (err) { notify(err.message, 'error'); } setBusy(''); };
   const check = (t = trip) => run('check', async () => {
-    const found = await callApi(auth, 'runs', { action: 'preview', from: t.from, to: t.to, fromCoords: t.fromCoords, freeKg: Number(t.freeKg), maxDetourKm: t.maxDetourKm, mainRoadOnly: t.mainRoadOnly, departAt: leaveAt(t) });
+    const found = await callApi(auth, 'runs', { action: 'preview', from: t.from, to: t.to, fromCoords: t.fromCoords, toCoords: t.toCoords, freeKg: Number(t.freeKg), maxDetourKm: t.maxDetourKm, mainRoadOnly: t.mainRoadOnly, departAt: leaveAt(t) });
     setPicked(Object.fromEntries(found.loads.map((l) => [l.orderId, true])));
     setRoad(null);
     setPlan(found);
@@ -72,7 +74,7 @@ function Planner({ rider, runs, openJobs, lang, notify, onAllJobs, onCreated, on
     const name = await placeName(at).catch(() => '');
     setTrip((t) => ({ ...t, from: name || 'My location', fromCoords: at }));
   });
-  const choose = (from, to) => { const t = { ...trip, from, to, fromCoords: null }; setTrip(t); check(t); };
+  const choose = (from, to, fromCoords = null, toCoords = null) => { const t = { ...trip, from, to, fromCoords, toCoords }; setTrip(t); check(t); };
 
   const offered = useMemo(() => (plan ? [...plan.loads, ...(plan.handovers || []), ...plan.near] : []), [plan]);
   const taken = useMemo(() => offered.filter((l) => picked[l.orderId]), [offered, picked]);
@@ -98,7 +100,7 @@ function Planner({ rider, runs, openJobs, lang, notify, onAllJobs, onCreated, on
 
   const begin = () => run('begin', async () => {
     const departAt = leaveAt(trip);
-    const { runId } = await callApi(auth, 'runs', { action: 'create', from: trip.from, to: trip.to, fromCoords: trip.fromCoords, freeKg: Number(trip.freeKg), maxDetourKm: Math.max(trip.maxDetourKm, ...taken.map((l) => Math.ceil(l.detourKm))), acceptsPooled: trip.acceptsPooled, mainRoadOnly: trip.mainRoadOnly, departAt });
+    const { runId } = await callApi(auth, 'runs', { action: 'create', from: trip.from, to: trip.to, fromCoords: trip.fromCoords, toCoords: trip.toCoords, freeKg: Number(trip.freeKg), maxDetourKm: Math.max(trip.maxDetourKm, ...taken.map((l) => Math.ceil(l.detourKm))), acceptsPooled: trip.acceptsPooled, mainRoadOnly: trip.mainRoadOnly, departAt });
     let missed = 0;
     for (const l of taken) await callApi(auth, 'runs', { action: 'add', runId, orderId: l.orderId }).catch(() => { missed += 1; });
     if (trip.leave === 'now') await callApi(auth, 'runs', { action: 'start', runId }).catch(() => {});
@@ -107,18 +109,18 @@ function Planner({ rider, runs, openJobs, lang, notify, onAllJobs, onCreated, on
   });
 
   if (!plan) return (
-    <Stage key="ask" map={<TripMap height="100%" inset={INSET} me={me} onLocate={locateMe} tags={openJobs.filter((o) => o.farmCoords).slice(0, 30).map((o) => ({ id: o.id, coords: o.farmCoords, label: rupees(riderPay(o)), title: `${o.farmName} → ${o.businessName}` }))} onTag={onAllJobs} />}
+    <Stage key="ask" map={<TripMap height="100%" inset={INSET} start={trip.fromCoords} end={trip.toCoords} me={me} onLocate={locateMe} tags={openJobs.filter((o) => o.farmCoords).slice(0, 30).map((o) => ({ id: o.id, coords: o.farmCoords, label: rupees(riderPay(o)), title: `${o.farmName} → ${o.businessName}` }))} onTag={onAllJobs} />}
       foot={<><button type="button" className="btn-secondary" onClick={onAllJobs} title={tx(lang, 'freeNow')} aria-label={tx(lang, 'freeNow')}><List size={18} /> {tx(lang, 'jobs')}{openJobs.length > 0 && ` (${openJobs.length})`}</button>{!ready ? <button type="button" className={rider.busCheck === 'waiting' ? 'btn-secondary' : 'btn-primary'} onClick={onBus}><Bus size={18} /> {tx(lang, rider.busCheck === 'waiting' ? 'busAgain' : 'busFirst')}</button> : <button form="ask-trip" className="btn-primary" disabled={Boolean(busy)}>{busy === 'check' ? tx(lang, 'roadWait') : <>{tx(lang, 'showRoad')} <ArrowRight size={18} /></>}</button>}</>}>
       <h2>{tx(lang, 'tripTitle')}</h2>
       {!ready && <div className="say warn">{rider.busCheck === 'waiting' ? tx(lang, 'busWait') : rider.busCheck === 'refused' ? tx(lang, 'busNo', { why: rider.busNote || '' }) : tx(lang, 'busHelp')}</div>}
       <form id="ask-trip" className="kf ask" onSubmit={(e) => { e.preventDefault(); check(); }}>
         <div className="ways">
           <i className="way-line" aria-hidden="true" />
-          <label><span className="way-dot start" aria-hidden="true" /><input className="form-input" required minLength={3} maxLength={120} aria-label={tx(lang, 'from')} placeholder={tx(lang, 'from')} value={trip.from} onChange={(e) => set('from', e.target.value)} /></label>
-          <label><span className="way-dot end" aria-hidden="true" /><input className="form-input" required minLength={3} maxLength={120} aria-label={tx(lang, 'to')} placeholder={tx(lang, 'to')} value={trip.to} onChange={(e) => set('to', e.target.value)} /></label>
+          <label><span className="way-dot start" aria-hidden="true" /><PlaceInput className="form-input" stops stopWord={tx(lang, 'hwStop')} near={me} required minLength={3} maxLength={120} aria-label={tx(lang, 'from')} placeholder={tx(lang, 'from')} value={trip.from} onText={(v) => set('from', v)} onPick={pick('from')} /></label>
+          <label><span className="way-dot end" aria-hidden="true" /><PlaceInput className="form-input" stops stopWord={tx(lang, 'hwStop')} near={me} required minLength={3} maxLength={120} aria-label={tx(lang, 'to')} placeholder={tx(lang, 'to')} value={trip.to} onText={(v) => set('to', v)} onPick={pick('to')} /></label>
           <button type="button" className="gps" disabled={busy === 'gps'} onClick={here} aria-label={tx(lang, 'gps')} title={tx(lang, 'gps')}><LocateFixed size={19} /></button>
         </div>
-        {usual.length > 0 && <div className="chips scroll" role="group" aria-label={tx(lang, 'usual')}>{usual.map((r) => <button key={r.id} type="button" disabled={Boolean(busy)} onClick={() => choose(r.fromName, r.toName)}>{r.fromName.split(',')[0]} <ArrowRight size={13} /> {r.toName.split(',')[0]}</button>)}</div>}
+        {usual.length > 0 && <div className="chips scroll" role="group" aria-label={tx(lang, 'usual')}>{usual.map((r) => <button key={r.id} type="button" disabled={Boolean(busy)} onClick={() => choose(r.fromName, r.toName, r.fromCoords, r.toCoords)}>{r.fromName.split(',')[0]} <ArrowRight size={13} /> {r.toName.split(',')[0]}</button>)}</div>}
         <label className="kg-row"><span>{tx(lang, 'space')}<small className="num">{tx(lang, 'sacksFree', { n: Math.floor(Number(trip.freeKg) / 50) })}</small></span><input type="range" aria-label={tx(lang, 'space')} min={5} max={max} step={5} value={trip.freeKg} onChange={(e) => set('freeKg', e.target.value)} style={{ '--part': `${(trip.freeKg / max) * 100}%` }} /><input className="kg num" type="number" inputMode="numeric" required min={5} max={max} aria-label={tx(lang, 'space')} value={trip.freeKg} onChange={(e) => set('freeKg', e.target.value)} /></label>
         <div className="switch3" role="group" aria-label={tx(lang, 'leave')}>{[['now', 'now'], ['hour', 'inHour'], ['time', 'pickTime']].map(([id, key]) => <button key={id} type="button" aria-pressed={trip.leave === id} onClick={() => set('leave', id)}>{tx(lang, key)}</button>)}</div>
         {trip.leave === 'time' && <input className="form-input" type="datetime-local" aria-label={tx(lang, 'leave')} required value={trip.departAt} onChange={(e) => set('departAt', e.target.value)} />}

@@ -149,6 +149,12 @@ test('listings: only honest changes by the owner', async () => {
 });
 test('people cannot raise their own score, earnings or badge', async () => {
   await assertSucceeds(updateDoc(doc(as('f1'), 'farmers/f1'), { location: 'Azara' }));
+  // The exact spot of a picked address.
+  for (const [who, path] of [['f1', 'farmers/f1'], ['b1', 'businesses/b1']]) {
+    await assertSucceeds(updateDoc(doc(as(who), path), { pin: { text: 'Azara', lat: 26.12, lon: 91.61 } }));
+    await assertSucceeds(updateDoc(doc(as(who), path), { pin: null }));
+    for (const pin of ['here', { text: 'Azara', lat: 200, lon: 91 }, { text: 'Azara', lat: 26, lon: 91, more: 1 }, { lat: 26, lon: 91 }]) await assertFails(updateDoc(doc(as(who), path), { pin }));
+  }
   for (const bad of [{ khetScore: 900 }, { totalEarnings: 1e6 }, { verified: true }, { cashDue: 0 }]) await assertFails(updateDoc(doc(as('f1'), 'farmers/f1'), bad));
   await assertFails(updateDoc(doc(as('b1'), 'businesses/b1'), { verified: true }));
   await assertFails(setDoc(doc(as('f9'), 'farmers/f9'), { farmerName: 'New', khetScore: 900 }));

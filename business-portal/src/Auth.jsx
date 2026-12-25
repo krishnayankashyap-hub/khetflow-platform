@@ -3,7 +3,9 @@ import { createUserWithEmailAndPassword, sendPasswordResetEmail, signInWithEmail
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { ShieldCheck, Truck, Wallet } from 'lucide-react';
 import Mark from '../../shared/ui/Mark.jsx';
+import { pinOf } from '../../shared/places.js';
 import { Field, toast, useAction } from '../../shared/ui/kit.jsx';
+import PlaceInput from '../../shared/ui/PlaceInput.jsx';
 import { auth, db } from './firebase/config';
 
 const PHONE_DOMAIN = '@khetflow-phone.com';
@@ -19,7 +21,7 @@ const friendly = (err) => {
 
 export default function Auth() {
   const [isNew, setIsNew] = useState(false);
-  const [form, setForm] = useState({ id: '', password: '', businessName: '', ownerName: '', phone: '', address: '' });
+  const [form, setForm] = useState({ id: '', password: '', businessName: '', ownerName: '', phone: '', address: '', pin: null });
   const [busy, run] = useAction();
   const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
 
@@ -40,7 +42,7 @@ export default function Auth() {
         if (!/^[6-9]\d{9}$/.test(phone)) throw new Error('Enter a valid 10-digit mobile number.');
         if (form.password.length < 8) throw new Error('Please use at least 8 characters for the password.');
         const { user } = await createUserWithEmailAndPassword(auth, email, form.password);
-        await setDoc(doc(db, 'businesses', user.uid), { email, businessName: form.businessName.trim(), ownerName: form.ownerName.trim(), phone, businessPhone: phone, address: form.address.trim(), userType: 'business', createdAt: serverTimestamp() });
+        await setDoc(doc(db, 'businesses', user.uid), { email, businessName: form.businessName.trim(), ownerName: form.ownerName.trim(), phone, businessPhone: phone, address: form.address.trim(), pin: form.pin, userType: 'business', createdAt: serverTimestamp() });
       } catch (err) {
         throw new Error(friendly(err));
       }
@@ -76,7 +78,7 @@ export default function Auth() {
           </>}
           <Field label="Email or mobile number"><input className="input" name="identifier" required autoComplete="username" value={form.id} onChange={set('id')} /></Field>
           {isNew && form.id.includes('@') && <Field label="Mobile number"><input className="input" name="phone" required inputMode="tel" autoComplete="tel" value={form.phone} onChange={set('phone')} /></Field>}
-          {isNew && <Field label="Delivery address" hint="Include the area and city, for example: Paltan Bazar, Guwahati"><input className="input" name="address" required minLength={5} maxLength={300} autoComplete="street-address" value={form.address} onChange={set('address')} /></Field>}
+          {isNew && <Field label="Delivery address" hint="Include the area and city, for example: Paltan Bazar, Guwahati"><PlaceInput className="input" name="address" aria-label="Delivery address" required minLength={5} maxLength={300} value={form.address} onText={(address) => setForm((f) => ({ ...f, address, pin: null }))} onPick={(p) => setForm((f) => ({ ...f, address: p.text, pin: pinOf(p) }))} /></Field>}
           <Field label="Password" hint={isNew ? 'At least 8 characters' : ''}><input className="input" name="password" type="password" required autoComplete={isNew ? 'new-password' : 'current-password'} value={form.password} onChange={set('password')} /></Field>
           <button className="btn full" disabled={busy}>{busy ? 'Please wait…' : isNew ? 'Create account' : 'Log in'}</button>
           <div className="row between wrap">
