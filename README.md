@@ -14,6 +14,8 @@
 ### <img src="https://raw.githubusercontent.com/Tarikul-Islam-Anik/Animated-Fluent-Emojis/master/Emojis/Food/Tomato.png" alt="Tomato" width="28" /> **From Surplus Stock ➔ Business Profit**  
 ### <img src="https://raw.githubusercontent.com/Tarikul-Islam-Anik/Animated-Fluent-Emojis/master/Emojis/Travel%20and%20places/Globe%20Showing%20Asia-Australia.png" alt="Globe" width="28" /> **Building a Zero-Waste & Financially Inclusive Future**
 
+explanation video with real world pilot trial - https://drive.google.com/file/d/1HoyeYxAH9-oGP9eV0Nr5IOWHFcncRh5Y/view?usp=sharing
+
 <br/>
 
 [![Live Demo](https://img.shields.io/badge/🌐_Live_Demo-khetflow.com-2ea44f?style=for-the-badge&logo=googlechrome&logoColor=white)](https://khetflow.com)
