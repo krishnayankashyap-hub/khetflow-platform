@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { IndianRupee, Maximize2, Pause, Play, Sprout, Store, TrendingUp, Truck, Volume2, VolumeX } from 'lucide-react';
+import { IndianRupee, Maximize2, Pause, Play, RotateCcw, RotateCw, Sprout, Store, TrendingUp, Truck, Volume2, VolumeX } from 'lucide-react';
 
 const PARTS = [
   {
@@ -53,7 +53,9 @@ const useDesktop = () => useSyncExternalStore((tell) => {
   return () => desktop.removeEventListener('change', tell);
 }, () => desktop.matches);
 
-// One video with its three buttons. It loads when it is near and plays while it is on screen.
+const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+// One video with its timeline and buttons. It loads when it is near and plays while it is on screen.
 function Clip({ part, loud, onLoud, onEnd, onProgress }) {
   const box = useRef(null);
   const video = useRef(null);
@@ -61,6 +63,9 @@ function Clip({ part, loud, onLoud, onEnd, onProgress }) {
   const stopped = useRef(false); // the visitor paused it, so scrolling must not start it again
   const [size, setSize] = useState(null); // null until the video is near: nothing loads before that
   const [playing, setPlaying] = useState(false);
+  const [time, setTime] = useState(0);
+  const [length, setLength] = useState(0);
+  const [whole, setWhole] = useState(false); // full screen: the browser shows its own timeline there
   const start = () => video.current?.play().catch(() => {});
 
   useEffect(() => {
@@ -82,6 +87,12 @@ function Clip({ part, loud, onLoud, onEnd, onProgress }) {
 
   useEffect(() => { if (video.current) video.current.muted = !loud; }, [loud]);
 
+  useEffect(() => {
+    const change = () => setWhole(document.fullscreenElement === video.current);
+    document.addEventListener('fullscreenchange', change);
+    return () => document.removeEventListener('fullscreenchange', change);
+  }, []);
+
   // On phones the same video element plays every part, so the sound stays on when the next part starts
   useEffect(() => {
     if (size === null) return;
@@ -90,6 +101,7 @@ function Clip({ part, loud, onLoud, onEnd, onProgress }) {
   }, [part.id, size]);
 
   const toggle = () => {
+    if (whole) return; // the browser's own controls handle the click
     stopped.current = !video.current.paused;
     if (stopped.current) video.current.pause(); else start();
   };
@@ -98,7 +110,24 @@ function Clip({ part, loud, onLoud, onEnd, onProgress }) {
     if (!loud) { video.current.currentTime = 0; stopped.current = false; start(); }
     onLoud(!loud);
   };
-  const full = () => (video.current.requestFullscreen ? video.current.requestFullscreen() : video.current.webkitEnterFullscreen?.());
+  const full = () => (video.current.requestFullscreen ? video.current.requestFullscreen().catch(() => {}) : video.current.webkitEnterFullscreen?.());
+  const tick = () => {
+    const v = video.current;
+    setTime(v.currentTime);
+    onProgress?.(v.currentTime / v.duration || 0);
+  };
+  const seek = (to) => {
+    const v = video.current;
+    if (!v.duration) return;
+    v.currentTime = Math.min(Math.max(to, 0), v.duration);
+    tick();
+  };
+  const skip = (by) => seek(video.current.currentTime + by);
+  const keys = (e) => {
+    const by = { ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5 }[e.key];
+    if (by) { e.preventDefault(); skip(by); }
+  };
+  const round = 'relative h-11 w-11 shrink-0 inline-flex items-center justify-center rounded-full bg-white hover:bg-[#F6FAF1] border border-[#D5E2CB] text-[#17513B] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#17513B]';
   const button = 'h-11 px-3 min-[380px]:px-4 inline-flex items-center justify-center gap-1.5 min-[380px]:gap-2 rounded-full bg-white hover:bg-[#F6FAF1] border border-[#D5E2CB] text-[#17513B] text-[13px] font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#17513B]';
 
   return (
@@ -112,15 +141,44 @@ function Clip({ part, loud, onLoud, onEnd, onProgress }) {
           muted
           playsInline
           preload="metadata"
+          controls={whole}
           onClick={toggle}
-          onPlay={() => setPlaying(true)}
-          onPause={() => setPlaying(false)}
-          onTimeUpdate={() => onProgress?.(video.current.currentTime / video.current.duration || 0)}
+          onPlay={() => { setPlaying(true); if (whole) stopped.current = false; }}
+          onPause={() => { setPlaying(false); if (whole && !video.current.ended) stopped.current = true; }}
+          onVolumeChange={() => { if (whole) onLoud(!video.current.muted); }}
+          onEmptied={() => { setTime(0); setLength(0); }}
+          onLoadedMetadata={() => setLength(video.current.duration)}
+          onTimeUpdate={tick}
           onEnded={() => { if (onEnd) onEnd(); else { onLoud(false); start(); } }}
           className="absolute inset-0 h-full w-full scale-[1.006] object-cover cursor-pointer"
         />
       </div>
-      <div className="mt-3 flex flex-wrap gap-2">
+      <div className="mt-2 flex items-center gap-2">
+        <button type="button" onClick={() => skip(-5)} aria-label={`Back 5 seconds: ${part.who}`} className={round}>
+          <RotateCcw className="w-7 h-7" strokeWidth={1.6} aria-hidden="true" />
+          <span className="absolute text-[10px] font-extrabold" aria-hidden="true">5</span>
+        </button>
+        <input
+          type="range"
+          min="0"
+          max={length || 1}
+          step="0.05"
+          value={Math.min(time, length)}
+          disabled={!length}
+          onChange={(e) => seek(Number(e.target.value))}
+          onKeyDown={keys}
+          aria-label={`Timeline: ${part.who}`}
+          aria-valuetext={`${clock(time)} of ${clock(length)}`}
+          className="how-seek min-w-0 flex-1"
+          style={{ '--done': `${length ? (time / length) * 100 : 0}%` }}
+        />
+        <button type="button" onClick={() => skip(5)} aria-label={`Forward 5 seconds: ${part.who}`} className={round}>
+          <RotateCw className="w-7 h-7" strokeWidth={1.6} aria-hidden="true" />
+          <span className="absolute text-[10px] font-extrabold" aria-hidden="true">5</span>
+        </button>
+        <span className="w-[58px] shrink-0 text-right text-[13px] font-bold tabular-nums text-[#17513B]">{length ? `${clock(Math.ceil(length - time))} left` : ''}</span>
+      </div>
+      <div className="mt-2 flex flex-wrap gap-2">
         <button type="button" onClick={toggle} aria-label={`${playing ? 'Pause' : 'Play'} the video: ${part.who}`} className={button}>
           {playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
           {playing ? 'Pause' : 'Play'}
@@ -189,7 +247,7 @@ function OnePlayer() {
         })}
       </div>
       <Clip part={part} loud={loud} onLoud={setLoud} onEnd={() => setNow((now + 1) % PARTS.length)} onProgress={progress} />
-      <div className="mt-4 min-h-[128px] sm:min-h-0">
+      <div className="mt-4 min-h-[122px] sm:min-h-0">
         <h3 className="text-[20px] font-black tracking-[-0.015em] text-[#18221D] leading-[1.25] mb-1">{part.title}</h3>
         <p className="text-[15px] text-[#4C5851] font-medium leading-[1.55]">{part.text}</p>
       </div>
