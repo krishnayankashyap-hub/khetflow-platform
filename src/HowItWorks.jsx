@@ -63,8 +63,13 @@ function Clip({ part, loud, onLoud, onEnd, onProgress }) {
   const stopped = useRef(false); // the visitor paused it, so scrolling must not start it again
   const [size, setSize] = useState(null); // null until the video is near: nothing loads before that
   const [playing, setPlaying] = useState(false);
-  const [time, setTime] = useState(0);
   const [length, setLength] = useState(0);
+  const [left, setLeft] = useState(0); // whole seconds, so the text changes once a second
+  const bar = useRef(null);
+  const fill = useRef(null);
+  const dot = useRef(null);
+  const line = useRef({ shown: 0, next: null, drag: false, resume: false, frame: 0 });
+  const latest = useRef(null);
   const [whole, setWhole] = useState(false); // full screen: the browser shows its own timeline there
   const start = () => video.current?.play().catch(() => {});
 
@@ -95,8 +100,7 @@ function Clip({ part, loud, onLoud, onEnd, onProgress }) {
 
   // On phones the same video element plays every part, so the sound stays on when the next part starts
   useEffect(() => {
-    if (size === null) return;
-    video.current.load();
+    if (size === null) return; // a new src loads by itself
     if (visible.current && !stopped.current) start();
   }, [part.id, size]);
 
@@ -111,18 +115,57 @@ function Clip({ part, loud, onLoud, onEnd, onProgress }) {
     onLoud(!loud);
   };
   const full = () => (video.current.requestFullscreen ? video.current.requestFullscreen().catch(() => {}) : video.current.webkitEnterFullscreen?.());
-  const tick = () => {
+
+  // The timeline is drawn on every screen frame, outside React, so it glides instead of jumping
+  const wake = () => { if (!line.current.frame) line.current.frame = requestAnimationFrame(() => { line.current.frame = 0; latest.current?.(); }); };
+  const draw = () => {
     const v = video.current;
-    setTime(v.currentTime);
-    onProgress?.(v.currentTime / v.duration || 0);
+    if (!v) return;
+    const total = v.duration || 0;
+    const goal = line.current.next ?? v.currentTime;
+    const gap = goal - line.current.shown;
+    line.current.shown = line.current.drag || Math.abs(gap) < 0.12 || calm() ? goal : line.current.shown + gap * 0.25;
+    const share = total ? line.current.shown / total : 0;
+    fill.current.style.transform = `scaleX(${share})`;
+    dot.current.style.transform = `translateX(${share * 100}%)`;
+    if (!line.current.drag) bar.current.value = goal;
+    setLeft(Math.max(0, Math.ceil(total - goal)));
+    onProgress?.(share);
+    if (!v.paused || line.current.drag || line.current.next !== null || line.current.shown !== goal) wake();
   };
+  useEffect(() => { latest.current = draw; });
+  useEffect(() => { const l = line.current; return () => { cancelAnimationFrame(l.frame); l.frame = 0; }; }, []);
+
+  // One jump at a time: while the video is still jumping, only the newest place is remembered
   const seek = (to) => {
     const v = video.current;
     if (!v.duration) return;
-    v.currentTime = Math.min(Math.max(to, 0), v.duration);
-    tick();
+    line.current.next = Math.min(Math.max(to, 0), v.duration - 0.05);
+    if (!v.seeking) v.currentTime = line.current.next;
+    wake();
   };
-  const skip = (by) => seek(video.current.currentTime + by);
+  const arrived = () => {
+    const v = video.current;
+    if (line.current.next !== null && Math.abs(line.current.next - v.currentTime) > 0.02) v.currentTime = line.current.next;
+    else line.current.next = null;
+    wake();
+  };
+  const skip = (by) => seek((line.current.next ?? video.current.currentTime) + by);
+  const grab = () => {
+    if (line.current.drag || !length) return;
+    line.current.drag = true;
+    line.current.resume = !video.current.paused;
+    video.current.pause();
+    const drop = () => {
+      window.removeEventListener('pointerup', drop);
+      window.removeEventListener('pointercancel', drop);
+      line.current.drag = false;
+      if (line.current.resume) video.current?.play().catch(() => setPlaying(false));
+      latest.current?.();
+    };
+    window.addEventListener('pointerup', drop);
+    window.addEventListener('pointercancel', drop);
+  };
   const keys = (e) => {
     const by = { ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5 }[e.key];
     if (by) { e.preventDefault(); skip(by); }
@@ -143,12 +186,12 @@ function Clip({ part, loud, onLoud, onEnd, onProgress }) {
           preload="metadata"
           controls={whole}
           onClick={toggle}
-          onPlay={() => { setPlaying(true); if (whole) stopped.current = false; }}
-          onPause={() => { setPlaying(false); if (whole && !video.current.ended) stopped.current = true; }}
+          onPlay={() => { setPlaying(true); wake(); if (whole) stopped.current = false; }}
+          onPause={() => { if (line.current.drag) return; setPlaying(false); if (whole && !video.current.ended) stopped.current = true; }}
           onVolumeChange={() => { if (whole) onLoud(!video.current.muted); }}
-          onEmptied={() => { setTime(0); setLength(0); }}
-          onLoadedMetadata={() => setLength(video.current.duration)}
-          onTimeUpdate={tick}
+          onEmptied={() => { line.current.shown = 0; line.current.next = null; setLength(0); wake(); }}
+          onLoadedMetadata={() => { setLength(video.current.duration); wake(); }}
+          onSeeked={arrived}
           onEnded={() => { if (onEnd) onEnd(); else { onLoud(false); start(); } }}
           className="absolute inset-0 h-full w-full scale-[1.006] object-cover cursor-pointer"
         />
@@ -158,25 +201,34 @@ function Clip({ part, loud, onLoud, onEnd, onProgress }) {
           <RotateCcw className="w-7 h-7" strokeWidth={1.6} aria-hidden="true" />
           <span className="absolute text-[10px] font-extrabold" aria-hidden="true">5</span>
         </button>
-        <input
-          type="range"
-          min="0"
-          max={length || 1}
-          step="0.05"
-          value={Math.min(time, length)}
-          disabled={!length}
-          onChange={(e) => seek(Number(e.target.value))}
-          onKeyDown={keys}
-          aria-label={`Timeline: ${part.who}`}
-          aria-valuetext={`${clock(time)} of ${clock(length)}`}
-          className="how-seek min-w-0 flex-1"
-          style={{ '--done': `${length ? (time / length) * 100 : 0}%` }}
-        />
+        <div className="relative h-11 min-w-0 flex-1">
+          <input
+            ref={bar}
+            type="range"
+            min="0"
+            max={length || 1}
+            step="any"
+            defaultValue="0"
+            disabled={!length}
+            onPointerDown={grab}
+            onChange={(e) => seek(Number(e.target.value))}
+            onKeyDown={keys}
+            aria-label={`Timeline: ${part.who}`}
+            aria-valuetext={`${clock(left)} left of ${clock(length)}`}
+            className="how-seek peer absolute inset-0 h-full w-full"
+          />
+          <div className="pointer-events-none absolute inset-x-[9px] top-1/2 -mt-[3px] h-1.5 rounded-full bg-[#CBDCBF] overflow-hidden" aria-hidden="true">
+            <div ref={fill} className="h-full w-full origin-left bg-[#00A870]" style={{ transform: 'scaleX(0)' }} />
+          </div>
+          <div ref={dot} className="pointer-events-none absolute inset-x-[9px] top-1/2 will-change-transform peer-focus-visible:[&>span]:ring-2 peer-focus-visible:[&>span]:ring-[#17513B]" style={{ transform: 'translateX(0%)' }} aria-hidden="true">
+            <span className="absolute -left-[9px] -top-[9px] h-[18px] w-[18px] rounded-full border-[3px] border-white bg-[#17513B] shadow-[0_1px_5px_rgba(20,50,30,0.35)]" />
+          </div>
+        </div>
         <button type="button" onClick={() => skip(5)} aria-label={`Forward 5 seconds: ${part.who}`} className={round}>
           <RotateCw className="w-7 h-7" strokeWidth={1.6} aria-hidden="true" />
           <span className="absolute text-[10px] font-extrabold" aria-hidden="true">5</span>
         </button>
-        <span className="w-[58px] shrink-0 text-right text-[13px] font-bold tabular-nums text-[#17513B]">{length ? `${clock(Math.ceil(length - time))} left` : ''}</span>
+        <span className="w-[58px] shrink-0 text-right text-[13px] font-bold tabular-nums text-[#17513B]">{length ? `${clock(left)} left` : ''}</span>
       </div>
       <div className="mt-2 flex flex-wrap gap-2">
         <button type="button" onClick={toggle} aria-label={`${playing ? 'Pause' : 'Play'} the video: ${part.who}`} className={button}>

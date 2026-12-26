@@ -2,10 +2,8 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Timeline under the videos in "See how it works" */
-.how-seek { -webkit-appearance: none; appearance: none; height: 44px; margin: 0; background: transparent; cursor: pointer; touch-action: pan-y; }
-.how-seek::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, #00a870 var(--done), #cbdcbf var(--done)); }
-.how-seek::-moz-range-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, #00a870 var(--done), #cbdcbf var(--done)); }
-.how-seek::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin-top: -6px; border-radius: 50%; background: #17513b; border: 3px solid #fff; box-shadow: 0 1px 5px rgb(20 50 30 / 0.35); }
-.how-seek::-moz-range-thumb { box-sizing: border-box; width: 18px; height: 18px; border-radius: 50%; background: #17513b; border: 3px solid #fff; box-shadow: 0 1px 5px rgb(20 50 30 / 0.35); }
-.how-seek:focus-visible { outline: 2px solid #17513b; outline-offset: -8px; border-radius: 12px; }
+/* Timeline under the videos in "See how it works": the real slider is invisible, a smooth bar is drawn on top */
+.how-seek { -webkit-appearance: none; appearance: none; margin: 0; opacity: 0; cursor: pointer; touch-action: pan-y; }
+.how-seek::-webkit-slider-runnable-track { height: 44px; }
+.how-seek::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 44px; }
+.how-seek::-moz-range-thumb { box-sizing: border-box; width: 18px; height: 44px; border: 0; }
