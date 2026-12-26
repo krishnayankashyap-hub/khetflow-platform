@@ -68,7 +68,7 @@ function Clip({ part, loud, onLoud, onEnd, onProgress }) {
   const bar = useRef(null);
   const fill = useRef(null);
   const dot = useRef(null);
-  const line = useRef({ shown: 0, next: null, drag: false, resume: false, frame: 0 });
+  const line = useRef({ shown: 0, next: null, drag: false, resume: false, frame: 0, sent: 0 });
   const latest = useRef(null);
   const [whole, setWhole] = useState(false); // full screen: the browser shows its own timeline there
   const start = () => video.current?.play().catch(() => {});
@@ -136,17 +136,18 @@ function Clip({ part, loud, onLoud, onEnd, onProgress }) {
   useEffect(() => { latest.current = draw; });
   useEffect(() => { const l = line.current; return () => { cancelAnimationFrame(l.frame); l.frame = 0; }; }, []);
 
-  // One jump at a time: while the video is still jumping, only the newest place is remembered
+  const jump = () => { line.current.sent = performance.now(); video.current.currentTime = line.current.next; };
+  // While dragging, a jump may finish before the next one starts, but on a slow network it gives way after 0.4 seconds
   const seek = (to) => {
     const v = video.current;
     if (!v.duration) return;
     line.current.next = Math.min(Math.max(to, 0), v.duration - 0.05);
-    if (!v.seeking) v.currentTime = line.current.next;
+    if (!line.current.drag || !v.seeking || performance.now() - line.current.sent > 400) jump();
     wake();
   };
   const arrived = () => {
     const v = video.current;
-    if (line.current.next !== null && Math.abs(line.current.next - v.currentTime) > 0.02) v.currentTime = line.current.next;
+    if (line.current.next !== null && Math.abs(line.current.next - v.currentTime) > 0.02) jump();
     else line.current.next = null;
     wake();
   };
@@ -160,6 +161,7 @@ function Clip({ part, loud, onLoud, onEnd, onProgress }) {
       window.removeEventListener('pointerup', drop);
       window.removeEventListener('pointercancel', drop);
       line.current.drag = false;
+      if (line.current.next !== null && video.current) jump(); // where the finger let go always wins
       if (line.current.resume) video.current?.play().catch(() => setPlaying(false));
       latest.current?.();
     };
