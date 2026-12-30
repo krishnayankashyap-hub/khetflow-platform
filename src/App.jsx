@@ -406,12 +406,7 @@ export default function KhetFlowFullPortfolio() {
             <div className="mb-2.5 md:mb-6 inline-block">
               <p className="-mx-1 sm:mx-0 whitespace-nowrap text-[2.05vw] sm:text-xs lg:text-sm font-semibold text-slate-500 leading-[1.7]">
                 Transforming{' '}
-                <span className="text-emerald-700 font-bold opacity-80 relative inline-block mx-0.5">
-                  ₹90,000+ Crore
-                  <svg className="absolute -bottom-1 left-0 w-full h-1.5 md:h-2 text-emerald-500" viewBox="0 0 100 8" preserveAspectRatio="none">
-                    <path d="M0 4 Q 25 1 50 4 T 100 4" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" />
-                  </svg>
-                </span>{' '}
+                <span className="text-emerald-700 font-bold">₹90,000+ Crore</span>{' '}
                 of India's Food Waste into Farmer Wealth
               </p>
             </div>
