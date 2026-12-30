@@ -29,7 +29,7 @@ When the grader is not sure, it uses its best guess. In a heap, only sure answer
 
 ## 3. The KhetFlow grader
 
-The grader is built from two open vision models (DINOv2-small and MobileNetV4-small) that turn a piece into 4,160 numbers. KhetFlow's own learned weights turn those numbers into a decision. For each crop, a crop expert and a general grader decide together.
+The grader is built from two open vision models (DINOv2-small and MobileNetV4-small) that turn a piece into 4,160 numbers. KhetFlow's own learned weights turn those numbers into a decision. For each crop, a crop expert and a general grader decide together. Onions have a second expert, see below.
 
 It answers only for crops that it has learned. On crops it was never taught, it was often wrong, so for those it never guesses.
 
@@ -54,9 +54,45 @@ The crop rows use the middle distance. "All pictures" also includes near and far
 - They are for **good or bad**. For onions it also tells sprouted from rotten: right on 31 of 32 onions from photos it had not seen. For other crops that is left to the outside AI, and without it a bad piece is shown as Grade C.
 - They come from open photo sets, not from farms in Assam. Real use can be lower.
 - The potato photos are small pictures from a sorting line in Europe.
-- The onion exam is small: 194 good and 33 bad onions from 56 photos, labelled by eye. See `GRADING-PHOTOS.md`.
+- The onion exam in this table is small: 194 good and 33 bad onions from 56 photos, labelled by eye. See `GRADING-PHOTOS.md`. It was too kind, as the next part shows.
 - On crops it was never taught it is still unreliable, so it does not judge them.
 - A photo cannot show rot inside a piece that looks fine.
+
+### The second onion expert
+
+The first onion expert learned from only 33 bad onions, most of them sprouted. On 1,006 photos from markets in Pune, it passed most onions with rot or black mould. So a second expert was trained on those photos. If either of them is alarmed, the onion is bad (`together` in `api/_lib/quality.js`). One single expert for everything was worse: it forgot the sprouted ones (94% to 67%).
+
+| Exam, on photos that were not in the lessons | First expert | Both together |
+|---|---|---|
+| Bad onions from Pune (1,960) | 39.0% found | 96.4% found |
+| Healthy onions from Pune (2,306) | 94.3% right | 93.9% right |
+| Bad onions placed inside healthy piles | 28% found | 90% found |
+| Onions by other photographers, healthy | | 94.8% right |
+| Onions by other photographers, bad | 84.8% found | 84.8% found |
+
+All Pune onions together: 4,055 of 4,266 right (95.1%).
+
+Limits: 1 in 10 bad onions inside a pile is still missed. The exam cloths were never in the lessons, but some of the same onions seem to have been photographed on more than one cloth, so the result can be a little too kind. About 1 in 100 cut-out pieces is not an onion. Only 12 pieces are checked in each Heap Pass photo. No photo in these lessons comes from a farm in Assam.
+
+### Closed sacks
+
+The finder often took a closed sack for one big onion or potato. Such photos got a grade, and could even be sold as Grade B. Now a small extra check (`sack` in the learned weights, the same for every crop) knows closed sacks: jute, plastic, paper and nets. A sack gets no grade. If a photo shows mostly sacks and fewer than 5 clear pieces, the farmer is asked to open the sack and go closer.
+
+It learned from 190 pieces of 33 photos of sacks, and 627 pieces of visible produce, among them rotten fruit. 110 of those are practice pictures, put together from sack cloth and a heap, because free photos of open sacks are rare.
+
+| Exam, on photos that were not in the lessons, with the rule of a real sale (5 clear pieces) | Before | Now |
+|---|---|---|
+| Closed sacks that were accepted (7 photos) | 4 | 0 |
+| Open sacks accepted (8 views from 2 photos) | 4 | 4 |
+| Open jute sacks accepted (5 views of 1 photo, seen once before the last training) | 2 | 2 |
+| Heaps and piles accepted (13 photos, 10 of them from Assam) | 13 | 13 |
+| Rotten apples and bananas taken for a sack (115) | | 0 |
+
+Limits: the exam is small. Open sacks that are far away are still refused, as before, because their pieces are too small. A closed net with large pieces close up can look like open produce. The check cannot know what lies under the pieces that can be seen.
+
+### A first look at photos from Assam
+
+On 30 December 2026, the grader was tested on 163 pieces from 14 free photos taken in Assam, most of them at Beltola market in Guwahati, labelled by eye before any grade was seen. The first expert alone got 153 of 160 healthy pieces right. With the second onion expert it is 150 of 160: 17 instead of 20 of 20 onions, all from one photo with a strong colour filter. Only 3 bad pieces were found, all recognised, which is far too few to say anything about rot. These are market photos, not farm photos.
 
 ### On real market photos
 
@@ -82,12 +118,14 @@ To rebuild the built-in grader from a list of photos, use `scripts/train-grader.
 | Tomato photos | *Tomato Fruit Disease Dataset*, [tomatica on Hugging Face](https://huggingface.co/datasets/tomatica/tomato-fruit-disease) | CC BY 4.0 |
 | Market tomatoes and potatoes | *India, Koyambedu Market, Tomatoes 02* and *06* (McKay Savage), *Patates.jpg*, *Potato with sprouts.jpg* (ZooFari) and *Sprouted potatoes of salem.jpg* (Thamizhpparithi Maari), Wikimedia Commons | CC BY 2.0, public domain, CC BY-SA 4.0 |
 | Onion photos | 54 photos, listed in [GRADING-PHOTOS.md](GRADING-PHOTOS.md) | Creative Commons |
+| Second onion expert | 1,040 of the 16,300 photos in Kulkarni, Pawale, Suryawanshi, *Image Dataset of Red and White Onion Bulbs and Leaves*, [Zenodo 20254934](https://zenodo.org/records/20254934) | CC BY 4.0 |
+| Closed sacks and produce for the sack check | 71 photos, listed in [GRADING-PHOTOS.md](GRADING-PHOTOS.md) | Creative Commons, public domain |
 | Apple, banana and lime photos | *Fruit Quality, Good vs Bad*, [Zenodo 17609211](https://zenodo.org/records/17609211), from FruitNet by Meshram and Patil | CC BY 4.0 |
 | Counting model | [D-FINE large, Objects365](https://huggingface.co/onnx-community/dfine_l_obj365-ONNX), from [ustc-community](https://huggingface.co/ustc-community/dfine-large-obj365). Weights stored as 8-bit numbers | Apache 2.0 |
 | Vision model | [DINOv2-small](https://huggingface.co/facebook/dinov2-small), Meta. Weights stored as 8-bit numbers | Apache 2.0 |
 | Vision model | [MobileNetV4-small](https://huggingface.co/timm/mobilenetv4_conv_small.e2400_r224_in1k), timm. Inner layers added as outputs | Apache 2.0 |
 
-The small pictures in `tests/fixtures` are cut from the first three sets. `potato-pile.jpg` (Patates.jpg) and `potato-sprouted.jpg` (Potato with sprouts.jpg) are public domain photos from Wikimedia Commons.
+The small pictures in `tests/fixtures` are cut from the first three sets. `onion-mould.jpg` is from the second onion set. `sack-closed.jpg` (Aloo in Plastic Sack, Kolkata, Biswarup Ganguly, CC BY 3.0) and `sack-open.jpg` (Cochabamba, Wochenmarkt feria2, kiki-bolivien, CC BY-SA 2.0) are from Wikimedia Commons, resized. `potato-pile.jpg` (Patates.jpg) and `potato-sprouted.jpg` (Potato with sprouts.jpg) are public domain photos from Wikimedia Commons.
 
 ## Heap Pass
 

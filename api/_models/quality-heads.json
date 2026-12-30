@@ -7,7 +7,9 @@
   "tomato",
   "potato",
   "onion",
-  "rot:onion"
+  "rot:onion",
+  "also:onion",
+  "sack"
  ],
  "widths": [
   3392,

@@ -105,7 +105,7 @@ export default function HeapPass({ lang, onClose, onComplete, onFew }) {
       try { after = (await heap('walk', { id: pass.id, image, place })).pass; } catch (err) {
         problem = err;
         // A picture without clear pieces, or one that looks like the last, is left out.
-        if (!['empty', 'unclear', 'same'].includes(err.code)) break;
+        if (!['empty', 'unclear', 'same', 'sack'].includes(err.code)) break;
       }
     }
     if (!after) throw problem || new Error('Please try again.');

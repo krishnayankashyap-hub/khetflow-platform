@@ -65,8 +65,8 @@ for (const c of [...crops, 'all']) {
 }
 
 if (flag === '--save') {
-  // The weights that tell rotten from damaged are kept as they are.
-  const kept = Object.entries(shipped().heads).filter(([name]) => name.startsWith('rot:') && crops.includes(name.slice(4)));
+  // The weights that tell rotten from damaged, a crop's second expert and the check for closed sacks are kept as they are.
+  const kept = Object.entries(shipped().heads).filter(([name]) => name === 'sack' || (/^(rot|also):/.test(name) && crops.includes(name.split(':')[1])));
   const heads = [['general', learn(rows)], ...crops.map((c) => [c, learn(rows.filter((r) => r.crop === c))]), ...kept];
   const total = widths[0] + widths[1];
   const [mean, sd] = [new Float32Array(total), new Float32Array(total)];

@@ -1,6 +1,6 @@
 // Heap Pass on the server. Every sack is checked: a walk around the produce on the ground, then photos while it is filled.
 // The phone only sends photos. The server grades them, counts the sacks and writes the report, so nobody can change it.
-import { lookAt } from './look.js';
+import { closedSack, FEWEST_PIECES, lookAt } from './look.js';
 import { alike, fingerprint, openPhoto, smallCopy } from './picture.js';
 import { db, number, requireRole, spendDailyAllowance, text, Timestamp, UserError } from './server.js';
 import { CROP_DATA, cropKey } from '../../shared/cropData.js';
@@ -9,7 +9,6 @@ import { countPhoto, FILL_LEVELS, makeReport, MAX_SACKS, photosNeeded, sackResul
 const VERSION = 2;
 const MAX_CHARS = 2_600_000;
 const PHOTOS_PER_DAY = 400;
-const FEWEST_PIECES = 5;
 const DAY_MS = 86_400_000;
 const KEEP_REPORT_MS = 2 * DAY_MS;
 const passes = () => db().collection('heap_passes');
@@ -65,6 +64,7 @@ async function addPhoto(user, body, allowed, add, label) {
   await spendDailyAllowance(user.uid, 'scan', PHOTOS_PER_DAY);
   const seen = await lookAt(img, p.crop, { quick: true });
   const counts = countPhoto(seen.pieces);
+  if (pieces(counts) < FEWEST_PIECES && seen.sacks > 0) throw closedSack();
   if (pieces(counts) < FEWEST_PIECES) throw new UserError('Too few pieces are clear in this photo. Go closer, in good light, and try again.', 422, 'unclear');
   const n = p.photos.length;
   const sack = p.done.length + 1;

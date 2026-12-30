@@ -67,6 +67,7 @@ test('voice: every spoken line exists in all five languages', () => {
   assert.equal(whyKey('The picture hardly moved. Walk slowly around'), 'whyMoved');
   assert.equal(whyKey('The camera is not ready yet.'), 'whyCamera');
   assert.equal(whyKey('Something odd'), 'whyScreen');
+  assert.equal(whyKey('Only a closed sack can be seen. Open the sack, go closer and take the photo again.'), 'whySack');
   assert.equal(inHindiLetters('নমস্কাৰ'), 'नमस्कार');
 });
 test('places are found by their sound, in any script', async () => {

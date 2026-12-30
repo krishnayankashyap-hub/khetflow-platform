@@ -18,6 +18,8 @@ const LIKELY = 0.6;
 export const MIN_EACH = 25;
 export const PASS_MARK = 0.9;
 const MAX_SAMPLES = 600;
+// From here on, a piece counts as a closed sack.
+const SACK = 0.6;
 
 const file = (name) => new URL(`../_models/${name}`, import.meta.url);
 let eyes = null;
@@ -123,7 +125,20 @@ async function taughtCrops() {
 }
 export const forgetTaught = () => { taught = { at: 0, crops: new Map() }; };
 
+// Some crops have a second expert, trained on another kind of damage: for onions the first one knows sprouts, the second
+// one rot and black mould. One alarm is enough. When neither of them is alarmed, both count the same.
+const together = (one, two) => (two === undefined ? one : Math.max(one, two) > LIKELY ? Math.max(one, two) : (one + two) / 2);
+
 const verdict = (bad) => ({ good: bad <= LIKELY, sure: Math.max(bad, 1 - bad) >= SURE });
+
+// A closed sack is not a piece of produce, but the finder often takes it for one big onion or potato. The head "sack"
+// has learned the difference. It is the same for every crop.
+const isSack = (f) => Boolean(shipped().heads.sack) && judge(shipped().heads.sack, f) > SACK;
+export async function sackPieces(img, squares) {
+  const out = [];
+  for (let i = 0; i < squares.length; i += 8) (await look(squares.slice(i, i + 8).map((square) => asInput(cut(img, square, SIDE))))).forEach((f) => out.push(isSack(f)));
+  return out;
+}
 
 // Judges cut-out pieces of one crop. Gives null for a crop that was never learned, never a guess.
 export async function judgePieces(crop, img, squares) {
@@ -137,8 +152,8 @@ export async function judgePieces(crop, img, squares) {
   const rot = heads[`rot:${key}`];
   for (let i = 0; i < inputs.length; i += 8) {
     (await look(inputs.slice(i, i + 8))).forEach((f) => {
-      const v = verdict(extra.has(key) ? judge(extra.get(key), unpack(pack(f))) : (judge(heads[key], f) + judge(heads.general, f)) / 2);
-      out.push({ ...v, rotten: !v.good && Boolean(rot) && judge(rot, f) > 0.5 });
+      const v = verdict(extra.has(key) ? judge(extra.get(key), unpack(pack(f))) : together((judge(heads[key], f) + judge(heads.general, f)) / 2, heads[`also:${key}`] && judge(heads[`also:${key}`], f)));
+      out.push({ ...v, rotten: !v.good && Boolean(rot) && judge(rot, f) > 0.5, sack: isSack(f) });
     });
   }
   return out;

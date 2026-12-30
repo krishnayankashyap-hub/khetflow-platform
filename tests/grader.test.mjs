@@ -122,6 +122,19 @@ test('scan: onions are graded by our own grader, with no outside help', async ()
   assert.deepEqual(good.pieces.map((x) => x.grade), ['B']);
   const sprouted = await ok(p.farmer, 'scan', { action: 'look', image: photo('onion-sprouted'), crop: 'Onion' });
   assert.deepEqual(sprouted.pieces.map((x) => x.grade), ['C']);
+  // The first onion expert was fooled by black mould. The second one knows it.
+  const mould = await ok(p.farmer, 'scan', { action: 'look', image: photo('onion-mould'), crop: 'Onion' });
+  assert.ok(mould.pieces.length && mould.pieces.every((x) => x.grade !== 'B'), JSON.stringify(mould.pieces.map((x) => x.grade)));
   const rotten = await ok(p.farmer, 'scan', { action: 'look', image: photo('onion-rotten'), crop: 'Onion' });
   assert.ok(rotten.pieces.some((x) => x.grade === 'R'), JSON.stringify(rotten.pieces.map((x) => x.grade)));
+});
+test('scan: a closed sack is refused, an open one is graded', async () => {
+  // Nobody can see what is inside. Before, every sack was taken for one big onion or potato, and got a grade.
+  for (const crop of ['Potato', 'Onion', 'Cauliflower']) {
+    const closed = await call(p.farmer, 'scan', { action: 'look', image: photo('sack-closed'), crop });
+    assert.deepEqual([closed.status, closed.body.code], [422, 'sack'], crop);
+    assert.match(closed.body.error, /closed sack/);
+  }
+  const open = await ok(p.farmer, 'scan', { action: 'look', image: photo('sack-open'), crop: 'Potato' });
+  assert.ok(open.checked >= 5, `${open.checked} checked`);
 });

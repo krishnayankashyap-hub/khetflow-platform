@@ -119,3 +119,12 @@ test('heap pass: starting over is counted and shown', async () => {
   assert.equal((await db.doc(`heap_passes/${second.id}`).get()).data().tries, 2);
   assert.equal((await go('walk', { id: first.id, image: photo(true) })).status, 409);
 });
+test('heap pass: a closed sack adds nothing to the report', async () => {
+  const sack = `data:image/jpeg;base64,${fs.readFileSync(new URL('fixtures/sack-closed.jpg', import.meta.url)).toString('base64')}`;
+  const { id } = await pass('start', { crop: 'potato', kgEach: 50 });
+  const r = await go('walk', { id, image: sack });
+  assert.deepEqual([r.status, r.body.code], [422, 'sack']);
+  const now = await pass('current');
+  assert.deepEqual([now.id, now.walked, now.done.length], [id, 0, 0], 'the farmer can open the sack and go on');
+  await go('stop', { id });
+});
