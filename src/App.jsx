@@ -65,7 +65,7 @@ const BrandLoader = () => {
 const HandUnderline = ({ children }) => (
   <span className="relative inline-block whitespace-nowrap">
     {children}
-    <svg className="absolute left-0 -bottom-1.5 md:-bottom-2 w-full h-2 md:h-3 text-emerald-500 pointer-events-none" viewBox="0 0 300 16" preserveAspectRatio="none" fill="none" stroke="currentColor" strokeLinecap="round" aria-hidden="true">
+    <svg className="absolute left-0 -bottom-1 md:-bottom-2 w-full h-1.5 md:h-3 text-emerald-500 pointer-events-none" viewBox="0 0 300 16" preserveAspectRatio="none" fill="none" stroke="currentColor" strokeLinecap="round" aria-hidden="true">
       <path d="M4 7 C 52 2 104 10 152 6 S 254 3 296 7" strokeWidth="3.5" />
       <path d="M46 13 C 100 9 170 14 256 11" strokeWidth="2" opacity="0.6" />
     </svg>
@@ -367,25 +367,25 @@ export default function KhetFlowFullPortfolio() {
         
         {/* --- NAVBAR --- */}
         <div className="fixed top-4 left-0 right-0 z-50 flex justify-center px-2 md:px-4 pointer-events-none">
-          <nav className={`pointer-events-auto flex items-center justify-between transition-all duration-700 ${scrolled ? 'w-full md:w-[750px] bg-white/40 backdrop-blur-xl py-2 px-3 md:px-4 rounded-full border border-white/50 shadow-2xl' : 'w-full max-w-7xl bg-white py-3 px-4 md:px-6 rounded-2xl border border-slate-100 shadow-sm'}`}>
+          <nav className={`pointer-events-auto flex items-center justify-between transition-all duration-700 ${scrolled ? 'w-full md:w-[750px] bg-white/40 backdrop-blur-xl py-2 px-3 md:px-4 rounded-full border border-white/50 shadow-2xl' : 'w-full max-w-7xl bg-white py-2 md:py-3 px-3 md:px-6 rounded-2xl border border-slate-100 shadow-sm'}`}>
             <div className="flex items-center gap-1 md:gap-2 cursor-pointer" onClick={() => window.scrollTo({top: 0, behavior: 'smooth'})}>
               <Leaf className="w-5 h-5 md:w-8 md:h-8 text-emerald-600 animate-pulse" />
               <span className="text-lg md:text-2xl font-black tracking-tighter text-slate-900">KhetFlow</span>
             </div>
-            <div className="flex items-center gap-2 md:gap-6">
+            <div className="flex items-center gap-3 md:gap-6">
                <button onClick={() => scrollTo('portals')} className="hidden sm:block text-xs font-bold text-slate-500 hover:text-emerald-600 transition-colors">Portals</button>
               
-               <button onClick={() => scrollTo('khetscore')} className="text-[10px] md:text-xs font-bold text-slate-500 hover:text-emerald-600 transition-colors">Fintech</button>
+               <button onClick={() => scrollTo('khetscore')} className="max-[350px]:hidden text-[10px] md:text-xs font-bold text-slate-500 hover:text-emerald-600 transition-colors">Fintech</button>
                {/* ---- NEW: Price Discovery navbar button ---- */}
                <button onClick={() => scrollTo('pricediscovery')} className="hidden sm:block text-[10px] md:text-xs font-bold text-slate-500 hover:text-violet-600 transition-colors">Price Discovery</button>
                <button onClick={() => scrollTo('Achievements')} className="text-[10px] md:text-xs font-bold text-slate-500 hover:text-emerald-600 transition-colors">Achievements</button>
-               <button onClick={() => scrollTo('portals')} className="bg-emerald-600 text-white px-3 md:px-8 py-2 md:py-2.5 rounded-full text-[10px] md:text-xs font-black shadow-lg hover:bg-emerald-700 transition-all active:scale-95">Click for Portals</button>
+               <button onClick={() => scrollTo('portals')} className="bg-emerald-600 text-white px-4 md:px-8 py-2 md:py-2.5 rounded-full text-[11px] md:text-xs font-black shadow-lg hover:bg-emerald-700 transition-all active:scale-95 whitespace-nowrap"><span className="hidden md:inline">Click for </span>Portals</button>
             </div>
           </nav>
         </div>
 
         {/* --- HERO SECTION --- */}
-        <section className="pt-32 pb-12 px-6 bg-slate-50 relative overflow-hidden">
+        <section className="pt-[92px] md:pt-32 pb-7 md:pb-12 px-4 md:px-6 bg-slate-50 relative overflow-hidden">
           
           {/* --- BACKGROUND VIDEO (PRELOADED & BUFFERED) --- */}
           <video 
@@ -403,44 +403,44 @@ export default function KhetFlowFullPortfolio() {
           <div className="absolute inset-0 bg-gradient-to-b from-white/75 via-white/25 to-transparent pointer-events-none z-0" />
 
           <div className="max-w-7xl mx-auto relative z-10 text-center animate-fade-in-up">
-            <div className="mb-4 md:mb-6 inline-block">
-              <p className="text-xs sm:text-sm md:text-base lg:text-lg font-extrabold tracking-normal text-slate-800">
+            <div className="mb-2.5 md:mb-6 inline-block">
+              <p className="text-xs sm:text-sm md:text-base lg:text-lg font-extrabold tracking-normal text-slate-800 text-balance leading-[1.7] sm:leading-5 md:leading-6 lg:leading-7">
                 Transforming{' '}
                 <span className="text-emerald-700 font-black relative inline-block mx-0.5">
                   ₹90,000+ Crore
-                  <svg className="absolute -bottom-1.5 left-0 w-full h-2 md:h-2.5 text-emerald-500" viewBox="0 0 100 8" preserveAspectRatio="none">
+                  <svg className="absolute -bottom-1 md:-bottom-1.5 left-0 w-full h-1.5 md:h-2.5 text-emerald-500" viewBox="0 0 100 8" preserveAspectRatio="none">
                     <path d="M0 4 Q 25 1 50 4 T 100 4" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" />
                   </svg>
                 </span>{' '}
                 of India's Food Waste into Farmer Wealth
               </p>
             </div>
-            <h1 className="text-4xl md:text-8xl font-black tracking-tighter mb-4 leading-[1.1] relative inline-block">
+            <h1 className="text-[clamp(1.7rem,8.8vw,2.6rem)] md:text-8xl font-black tracking-tighter mb-2 md:mb-4 leading-[1.1] relative inline-block whitespace-nowrap md:whitespace-normal">
               Kisaan Se <span className="text-emerald-600 relative inline-block whitespace-nowrap">Kitchen Tak
                 <svg className="absolute -bottom-2 left-0 w-full h-3 text-emerald-400/60" viewBox="0 0 100 10" preserveAspectRatio="none">
                   <path d="M0 5 Q 25 0 50 5 T 100 5" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" />
                 </svg>
               </span>
             </h1>
-            <h2 className="text-xl md:text-[clamp(1.05rem,2.4vw,2.25rem)] font-extrabold text-slate-800 mb-2 mt-4 text-center leading-relaxed md:leading-snug text-balance md:whitespace-nowrap">
-              भारत की पहली <span className="text-slate-950 uppercase tracking-tighter"><HandUnderline>Voice Enabled</HandUnderline> Imperfect Produce - Ai Driven </span> B2B Supply Chain.
+            <h2 className="text-[clamp(0.85rem,4vw,1.25rem)] md:text-[clamp(1.05rem,2.4vw,2.25rem)] font-extrabold text-slate-800 mb-1.5 md:mb-2 mt-2.5 md:mt-4 text-center leading-[1.7] md:leading-snug text-balance md:whitespace-nowrap">
+              भारत की पहली <span className="text-slate-950 uppercase tracking-tighter"><HandUnderline>Voice Enabled</HandUnderline> Imperfect Produce - <span className="whitespace-nowrap">Ai Driven</span> </span> B2B Supply Chain.
             </h2>
-            <p className="text-base md:text-2xl font-semibold text-slate-700 leading-relaxed mt-3 md:mt-5 mb-6 md:mb-8 text-center text-balance">
+            <p className="text-[13px] sm:text-base md:text-2xl font-semibold text-slate-700 leading-[1.8] md:leading-8 mt-1 md:mt-5 mb-3 md:mb-8 text-center text-balance">
               Connecting <span className="text-emerald-700"><HandUnderline>Farmers&rsquo;</HandUnderline></span> Imperfect Grade B/C Produce{' '}
               <span className="text-emerald-700"><HandUnderline>Directly to HoReCa Kitchens</HandUnderline></span>
             </p>
-            <p className="text-sm md:text-lg font-black text-emerald-700 italic mb-8 md:mb-12 text-center">
+            <p className="text-[clamp(0.6rem,2.9vw,0.875rem)] md:text-lg font-black text-emerald-700 italic mb-4 md:mb-12 text-center text-balance">
               (फेंकने वाले Grade B & C फल और सब्जियों का सबसे बड़ा मार्केटप्लेस)
             </p>
 
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 md:gap-6 max-w-5xl mx-auto px-2 relative z-10">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 md:gap-6 max-w-5xl mx-auto md:px-2 relative z-10">
               {stats.map((stat, i) => (
                 <div 
                   key={i} 
                   style={{ backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }}
-                  className="bg-white/10 hover:bg-white/20 p-3.5 md:p-8 rounded-2xl md:rounded-[2.5rem] shadow-[0_8px_32px_0_rgba(0,0,0,0.06)] border border-white/50 flex flex-col items-center hover:scale-[1.02] transition-all duration-300"
+                  className="bg-white/10 hover:bg-white/20 px-2 py-2.5 md:p-8 rounded-2xl md:rounded-[2.5rem] shadow-[0_8px_32px_0_rgba(0,0,0,0.06)] border border-white/50 flex flex-col items-center hover:scale-[1.02] transition-all duration-300"
                 >
-                  <div className={`mb-1.5 md:mb-4 p-2 md:p-3 rounded-xl ${
+                  <div className={`hidden md:block md:mb-4 md:p-3 rounded-xl ${
                     i === 0 ? 'bg-rose-500/20 text-rose-800 border border-rose-300/40' :
                     i === 1 ? 'bg-emerald-500/20 text-emerald-800 border border-emerald-300/40' :
                     i === 2 ? 'bg-amber-500/20 text-amber-800 border border-amber-300/40' :
