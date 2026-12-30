@@ -4,8 +4,8 @@ import process from 'node:process';
 import { before, test } from 'node:test';
 import { call, ok, people, store } from './helpers.mjs';
 import { chanceBad, exam, fit, groupLookalikes } from '../api/_lib/learner.js';
-import { openPhoto } from '../api/_lib/picture.js';
-import { judgePieces, together, verdict } from '../api/_lib/quality.js';
+import { cut, openPhoto } from '../api/_lib/picture.js';
+import { CLEAR, judgePieces, together, verdict, withNewest } from '../api/_lib/quality.js';
 import { askSheet, readLetters } from '../api/_lib/sheet.js';
 import { graderKey, joinGrades, outOfTen } from '../shared/gradeCheck.js';
 
@@ -145,6 +145,31 @@ test('grader: an expert that knows only rot cannot make a sprouted onion sure', 
   assert.deepEqual(verdict(together(0.1, 0.9)), { good: false, sure: true }, 'one alarm is enough');
   assert.deepEqual(verdict(together(0.1, 0.2)), { good: true, sure: true });
   assert.deepEqual(verdict(together(0.38, undefined)), { good: true, sure: false }, 'crops with one expert stay as they were');
+});
+test('grader: healthy brown and red potatoes are not called damaged', async () => {
+  // The first lessons had only clean yellow potatoes, so the skin itself looked like damage.
+  for (const [name, good] of [['potato-red', true], ['potato-brown', true], ['potato-red-sprouted', false]]) {
+    const [v] = await judgePieces('Potato', openPhoto(photo(name), { maxChars: 9e6 }), [[0, 0, 224, 224]]);
+    assert.equal(v.good, good, name);
+  }
+  assert.ok(Math.abs(withNewest(0.9, 0) - 0.3) < 1e-9, 'the newest expert counts double');
+  assert.equal(withNewest(0.4, undefined), 0.4, 'other crops stay as they were');
+});
+test('grader: a tomato with a hole, a shrivelled one and a sprouted onion are found', async () => {
+  for (const [crop, name] of [['Tomato', 'tomato-hole'], ['Tomato', 'tomato-shrivelled'], ['Onion', 'onion-heap-sprouted']]) {
+    const [v] = await judgePieces(crop, openPhoto(photo(name), { maxChars: 9e6 }), [[0, 0, 224, 224]]);
+    assert.deepEqual([v.good, v.sure], [false, true], name);
+  }
+});
+test('grader: the newest experts leave small pieces of a far heap to the older ones', async () => {
+  // They never learned from such small pieces, and took healthy market tomatoes for bad ones.
+  const img = openPhoto(photo('tomato-hole'), { maxChars: 9e6 });
+  const side = CLEAR - 1;
+  const rgb = cut(img, [0, 0, 224, 224], side);
+  const data = new Uint8Array(side * side * 4).fill(255);
+  for (let i = 0; i < side * side; i++) for (let c = 0; c < 3; c++) data[i * 4 + c] = rgb[i * 3 + c];
+  const [far] = await judgePieces('Tomato', { width: side, height: side, data }, [[0, 0, side, side]]);
+  assert.ok(far.good || !far.sure, 'the older experts were not sure about this one');
 });
 test('second opinion: a short answer, no example to copy, and patience for single pieces', async () => {
   const [real, key] = [globalThis.fetch, process.env.GROQ_API_KEY];

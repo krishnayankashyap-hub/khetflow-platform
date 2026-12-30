@@ -29,7 +29,7 @@ When the grader is not sure, it uses its best guess. In a heap, only sure answer
 
 ## 3. The KhetFlow grader
 
-The grader is built from two open vision models (DINOv2-small and MobileNetV4-small) that turn a piece into 4,160 numbers. KhetFlow's own learned weights turn those numbers into a decision. For each crop, a crop expert and a general grader decide together. Onions have a second expert, see below.
+The grader is built from two open vision models (DINOv2-small and MobileNetV4-small) that turn a piece into 4,160 numbers. KhetFlow's own learned weights turn those numbers into a decision. For each crop, a crop expert and a general grader decide together. Onions, tomatoes and potatoes have newer experts, see below.
 
 It answers only for crops that it has learned. On crops it was never taught, it was often wrong, so for those it never guesses.
 
@@ -74,6 +74,42 @@ All Pune onions together: 4,055 of 4,266 right (95.1%).
 
 Limits: 1 in 10 bad onions inside a pile is still missed. The exam cloths were never in the lessons, but some of the same onions seem to have been photographed on more than one cloth, so the result can be a little too kind. About 1 in 100 cut-out pieces is not an onion. Only 12 pieces are checked in each Heap Pass photo. No photo in these lessons comes from a farm in Assam.
 
+### The newest experts for onion, tomato and potato
+
+The first lessons came from few places. On photos from new places the grader took brown and red potatoes for damaged ones, and missed many shrivelled tomatoes and sprouted onions. On 30 December 2026 three new experts were trained, on old and new open photos together, each piece also closer, farther, blurred, in other light and (for onion and tomato) in front of other backgrounds.
+
+- `new:potato` and `new:tomato` count double (`withNewest` in `api/_lib/quality.js`).
+- `also:onion:heap` is one more voice for onions. The most worried expert decides (`together`).
+- They judge only pieces of 120 pixels or more in the photo (`CLEAR`). Their lessons have hardly any smaller ones, and on the small pieces of far market heaps they called healthy tomatoes and onions bad. There the older experts decide alone, as before.
+
+Exam on photos that were not in the lessons, KhetFlow's own grader without the second opinion:
+
+| Crop | Healthy, right before | Healthy, right now | Bad, found before | Bad, found now |
+|---|---|---|---|---|
+| Onion | 179 of 184 | 178 of 184 | 157 of 264 | 228 of 264 |
+| Tomato | 290 of 307 | 296 of 307 | 152 of 201 | 175 of 201 |
+| Potato | 28 of 81 | 65 of 81 | 55 of 68 | 51 of 68 |
+
+Part of these are 93 healthy pieces from markets in Assam: 86 right before, 86 now. On old lesson photos, 47 instead of 48 of 50 bad tomatoes and 39 instead of 44 of 65 damaged potatoes are found, and 61 instead of 65 of 65 healthy potatoes are right. For onions nothing changed there.
+
+Whole heaps through the real Heap Pass step (73 photos), share of the checked pieces that is called healthy:
+
+| Heaps | Before | Now |
+|---|---|---|
+| Healthy: Assam markets (6), Pune onions (10), tomato groups (8), Bangladesh potatoes (8) | 90% | 94% |
+| Old onions, sprouted and mouldy (15) | 45% | 21% |
+| Bad onions from Pune (10) | 1% | 1% |
+| Tomato groups with bad ones (8) | 81% | 12% |
+| Sprouted potatoes (8) | 32% | 46% |
+
+Limits:
+
+- Sprouted potatoes are found a little less often than before.
+- The rule about 120 pixels was added after the exam had shown the mistake in the Assam photos. The heap test was run after that, once. Its tomato groups come from the same photo set as some of the lessons, so that line is too kind.
+- Some potatoes from Bangladesh were photographed on more than one table. In some photo sets the same piece is seen several times.
+- No lesson comes from a farm in Assam.
+- New experts for apple, banana and lime did not pass their exams and are not used. The lime grader still misses scars on the skin: it found 5 of 91 scarred limes.
+
 ### Closed sacks
 
 The finder often took a closed sack for one big onion or potato. Such photos got a grade, and could even be sold as Grade B. Now a small extra check (`sack` in the learned weights, the same for every crop) knows closed sacks: jute, plastic, paper and nets. A sack gets no grade. If a photo shows mostly sacks and fewer than 5 clear pieces, the farmer is asked to open the sack and go closer.
@@ -116,6 +152,9 @@ To rebuild the built-in grader from a list of photos, use `scripts/train-grader.
 |---|---|---|
 | Potato photos | Štursa, Doležel, Ksiažek, *Potatoes Dataset*, [Zenodo 17494608](https://zenodo.org/records/17494608) | CC BY 4.0 |
 | Tomato photos | *Tomato Fruit Disease Dataset*, [tomatica on Hugging Face](https://huggingface.co/datasets/tomatica/tomato-fruit-disease) | CC BY 4.0 |
+| Newest potato expert | *Hybrid Potato Tuber Dataset*, [Zenodo 20616991](https://zenodo.org/records/20616991), 480 photos; *Vegetable Image Dataset for Classification Models: A Bangladeshi Perspective*, [Mendeley Data b9rvg4f2st](https://data.mendeley.com/datasets/b9rvg4f2st/4) | CC BY 4.0 |
+| Newest tomato expert | Khatun and others, *An extensive real-world in field tomato image dataset*, [through AgML on Hugging Face](https://huggingface.co/datasets/Project-AgML/tomato_quality_classification); *Spoiled and fresh fruit inspection dataset*, [Mendeley Data 6ps7gtp2wg](https://data.mendeley.com/datasets/6ps7gtp2wg/1); the Bangladeshi vegetable set and the tomato set of this table | CC BY 4.0 |
+| Third onion expert | Anas Kadiri, *onion disease*, [Roboflow Universe](https://universe.roboflow.com/anas-kadiri-ffnxr/onion-disease); onions from Zenodo 20254934 | CC BY 4.0 |
 | Market tomatoes and potatoes | *India, Koyambedu Market, Tomatoes 02* and *06* (McKay Savage), *Patates.jpg*, *Potato with sprouts.jpg* (ZooFari) and *Sprouted potatoes of salem.jpg* (Thamizhpparithi Maari), Wikimedia Commons | CC BY 2.0, public domain, CC BY-SA 4.0 |
 | Onion photos | 54 photos, listed in [GRADING-PHOTOS.md](GRADING-PHOTOS.md) | Creative Commons |
 | Second onion expert | 1,040 of the 16,300 photos in Kulkarni, Pawale, Suryawanshi, *Image Dataset of Red and White Onion Bulbs and Leaves*, [Zenodo 20254934](https://zenodo.org/records/20254934) | CC BY 4.0 |
@@ -125,7 +164,7 @@ To rebuild the built-in grader from a list of photos, use `scripts/train-grader.
 | Vision model | [DINOv2-small](https://huggingface.co/facebook/dinov2-small), Meta. Weights stored as 8-bit numbers | Apache 2.0 |
 | Vision model | [MobileNetV4-small](https://huggingface.co/timm/mobilenetv4_conv_small.e2400_r224_in1k), timm. Inner layers added as outputs | Apache 2.0 |
 
-The small pictures in `tests/fixtures` are cut from the first three sets. `onion-mould.jpg` is from the second onion set. `sack-closed.jpg` (Aloo in Plastic Sack, Kolkata, Biswarup Ganguly, CC BY 3.0) and `sack-open.jpg` (Cochabamba, Wochenmarkt feria2, kiki-bolivien, CC BY-SA 2.0) are from Wikimedia Commons, resized. `potato-pile.jpg` (Patates.jpg) and `potato-sprouted.jpg` (Potato with sprouts.jpg) are public domain photos from Wikimedia Commons.
+The small pictures in `tests/fixtures` are cut from the first three sets. `potato-red.jpg`, `potato-brown.jpg` and `potato-red-sprouted.jpg` are from the Hybrid Potato Tuber Dataset, `tomato-hole.jpg` and `tomato-shrivelled.jpg` from the set of Khatun and others, `onion-heap-sprouted.jpg` from *onion disease*. `onion-mould.jpg` is from the second onion set. `sack-closed.jpg` (Aloo in Plastic Sack, Kolkata, Biswarup Ganguly, CC BY 3.0) and `sack-open.jpg` (Cochabamba, Wochenmarkt feria2, kiki-bolivien, CC BY-SA 2.0) are from Wikimedia Commons, resized. `potato-pile.jpg` (Patates.jpg) and `potato-sprouted.jpg` (Potato with sprouts.jpg) are public domain photos from Wikimedia Commons.
 
 ## Heap Pass
 

@@ -20,6 +20,9 @@ export const PASS_MARK = 0.9;
 const MAX_SAMPLES = 600;
 // From here on, a piece counts as a closed sack.
 const SACK = 0.6;
+// The newest experts learned from pieces that are at least about this many pixels wide in the photo. On the small pieces
+// of a heap that is far away, they took healthy tomatoes and onions for bad ones. So there the older experts decide alone.
+export const CLEAR = 120;
 
 const file = (name) => new URL(`../_models/${name}`, import.meta.url);
 let eyes = null;
@@ -125,10 +128,14 @@ async function taughtCrops() {
 }
 export const forgetTaught = () => { taught = { at: 0, crops: new Map() }; };
 
-// Some crops have a second expert, trained on another kind of damage: for onions the first one knows sprouts, the second
-// one rot and black mould. The more worried of the two decides. So one alarm is enough, and a piece is surely good only
-// when both are sure: an expert must not calm the other one down about damage that it has never learned.
-export const together = (one, two) => (two === undefined ? one : Math.max(one, two));
+// Some crops have more experts, trained on other kinds of damage. Their names begin with "also:". For onions the first one
+// knows sprouts, the second one rot and black mould, the third one real old heaps. The most worried one decides. So one
+// alarm is enough, and a piece is surely good only when all are sure: an expert must not calm the other one down about damage that it has never learned.
+export const together = (...marks) => Math.max(...marks.filter((m) => m !== undefined));
+
+// The newest expert of a crop learned the old and many new photos together, from other cameras, tables and places. It
+// knows what the older ones know, so here an average is safe. It counts double.
+export const withNewest = (older, newest) => (newest === undefined ? older : (older + 2 * newest) / 3);
 
 export const verdict = (bad) => ({ good: bad <= LIKELY, sure: Math.max(bad, 1 - bad) >= SURE });
 
@@ -151,9 +158,12 @@ export async function judgePieces(crop, img, squares) {
   const out = [];
   // For some crops it has also learned to tell rotten from damaged but edible.
   const rot = heads[`rot:${key}`];
+  const newer = Object.keys(heads).filter((name) => name.startsWith(`also:${key}:`));
   for (let i = 0; i < inputs.length; i += 8) {
-    (await look(inputs.slice(i, i + 8))).forEach((f) => {
-      const v = verdict(extra.has(key) ? judge(extra.get(key), unpack(pack(f))) : together((judge(heads[key], f) + judge(heads.general, f)) / 2, heads[`also:${key}`] && judge(heads[`also:${key}`], f)));
+    (await look(inputs.slice(i, i + 8))).forEach((f, k) => {
+      const by = (name) => heads[name] && judge(heads[name], f);
+      const clear = squares[i + k][2] >= CLEAR;
+      const v = verdict(extra.has(key) ? judge(extra.get(key), unpack(pack(f))) : withNewest(together((by(key) + by('general')) / 2, by(`also:${key}`), ...(clear ? newer.map(by) : [])), clear ? by(`new:${key}`) : undefined));
       out.push({ ...v, rotten: !v.good && Boolean(rot) && judge(rot, f) > 0.5, sack: isSack(f) });
     });
   }
