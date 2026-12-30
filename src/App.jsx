@@ -404,7 +404,7 @@ export default function KhetFlowFullPortfolio() {
 
           <div className="max-w-7xl mx-auto relative z-10 text-center animate-fade-in-up">
             <div className="mb-2.5 md:mb-6 inline-block">
-              <p className="-mx-1 sm:mx-0 whitespace-nowrap text-[2.3vw] sm:text-sm md:text-base lg:text-lg font-semibold sm:font-extrabold sm:tracking-normal text-slate-500 sm:text-slate-800 leading-[1.7] sm:leading-5 md:leading-6 lg:leading-7">
+              <p className="-mx-1 sm:mx-0 whitespace-nowrap text-[2.05vw] sm:text-sm md:text-base lg:text-lg font-semibold sm:font-extrabold sm:tracking-normal text-slate-500 sm:text-slate-800 leading-[1.7] sm:leading-5 md:leading-6 lg:leading-7">
                 Transforming{' '}
                 <span className="text-emerald-700 font-bold sm:font-black opacity-80 sm:opacity-100 relative inline-block mx-0.5">
                   ₹90,000+ Crore
