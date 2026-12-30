@@ -126,10 +126,11 @@ async function taughtCrops() {
 export const forgetTaught = () => { taught = { at: 0, crops: new Map() }; };
 
 // Some crops have a second expert, trained on another kind of damage: for onions the first one knows sprouts, the second
-// one rot and black mould. One alarm is enough. When neither of them is alarmed, both count the same.
-const together = (one, two) => (two === undefined ? one : Math.max(one, two) > LIKELY ? Math.max(one, two) : (one + two) / 2);
+// one rot and black mould. The more worried of the two decides. So one alarm is enough, and a piece is surely good only
+// when both are sure: an expert must not calm the other one down about damage that it has never learned.
+export const together = (one, two) => (two === undefined ? one : Math.max(one, two));
 
-const verdict = (bad) => ({ good: bad <= LIKELY, sure: Math.max(bad, 1 - bad) >= SURE });
+export const verdict = (bad) => ({ good: bad <= LIKELY, sure: Math.max(bad, 1 - bad) >= SURE });
 
 // A closed sack is not a piece of produce, but the finder often takes it for one big onion or potato. The head "sack"
 // has learned the difference. It is the same for every crop.

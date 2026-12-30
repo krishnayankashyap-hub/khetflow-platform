@@ -7,7 +7,7 @@
 3. Checks every sack with the Heap Pass, described at the end.
 4. Lists the heap with Price Discovery. The grade stays locked there too.
 
-If the AI cannot grade a photo, the farmer takes a closer one. Nothing can be listed by hand or by voice without a scan. The photo of single pieces is a demo that an admin turns on in the System page, and its listings are marked as demo.
+If the AI cannot grade a photo, the farmer takes a closer one. Nothing can be listed by hand or by voice without a scan. The photo of single pieces is a demo that an admin turns on in the System page. It only shows how many pieces there are and the grade of each. Nothing is sold from it.
 
 The lock is in the farmer app. The database does not check it yet, so it stops mistakes, not a determined cheat.
 
@@ -17,7 +17,7 @@ It is free for farmers and works without any outside service.
 
 1. **Finding and counting.** An open model (D-FINE) runs on our own server. It looks at the whole photo, and for piles also at four overlapping quarters. Double counts, other crops and background are removed (`api/_lib/finder.js`).
 2. **Good or bad.** The KhetFlow grader checks up to 24 of the clearest pieces, for the crops it has learned (`api/_lib/quality.js`).
-3. **A bonus opinion.** One numbered sheet of cut-out pieces goes to an outside AI, for crops that are not learned yet and to tell damaged from rotten. If it is busy or over its free limit, learned crops are graded as usual, and other crops cannot be graded until later.
+3. **A bonus opinion.** One numbered sheet of cut-out pieces goes to an outside AI, for crops that are not learned yet and to tell damaged from rotten. If it is busy or over its free limit, learned crops are graded as usual, and other crops cannot be graded until later. It must answer in letters only, and gets no example answer, because it copied the example instead of looking. On a mixed sheet of 7 sprouted and 8 healthy onions it found 5 and 4 of the sprouted ones in two tries, and all healthy ones were right. So a small sprout can still be missed.
 
 When the grader is not sure, it uses its best guess. In a heap, only sure answers count when there are enough of them. If a sure grader and the outside AI disagree, the lower grade is used.
 
@@ -60,7 +60,7 @@ The crop rows use the middle distance. "All pictures" also includes near and far
 
 ### The second onion expert
 
-The first onion expert learned from only 33 bad onions, most of them sprouted. On 1,006 photos from markets in Pune, it passed most onions with rot or black mould. So a second expert was trained on those photos. If either of them is alarmed, the onion is bad (`together` in `api/_lib/quality.js`). One single expert for everything was worse: it forgot the sprouted ones (94% to 67%).
+The first onion expert learned from only 33 bad onions, most of them sprouted. On 1,006 photos from markets in Pune, it passed most onions with rot or black mould. So a second expert was trained on those photos. If either of them is alarmed, the onion is bad (`together` in `api/_lib/quality.js`). The more worried one decides, also about how sure the grader is: on 30 December 2026 the second expert, which does not know sprouts, calmed the first one down about a sprouted onion, and no second opinion was asked for. That was a mistake and is corrected. One single expert for everything was worse: it forgot the sprouted ones (94% to 67%).
 
 | Exam, on photos that were not in the lessons | First expert | Both together |
 |---|---|---|

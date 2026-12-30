@@ -19,7 +19,7 @@ export default function PhotoWithGrades({ photo, fit }) {
             className={`absolute rounded-lg flex items-center justify-center ${many ? 'border' : 'border-2'} ${item.checked ? style.box : 'border-white/60'}`}
             style={{ left: `${x1 / 10}%`, top: `${y1 / 10}%`, width: `${(x2 - x1) / 10}%`, height: `${(y2 - y1) / 10}%`, zIndex: 100 - Math.round(((x2 - x1) * (y2 - y1)) / 10000) }}
           >
-            {item.checked && (many ? <span className={`w-2 h-2 rounded-full border border-white shadow ${style.dot}`} /> : <span className={`w-5 h-5 rounded-full border-2 border-white text-[9px] font-black text-white flex items-center justify-center shadow-lg ${style.dot}`}>{item.grade}</span>)}
+            {item.checked && (many ? <span className={`w-2 h-2 rounded-full border border-white shadow ${style.dot}`} /> : <span className={`w-5 h-5 rounded-full border-2 border-white text-[9px] font-black text-white flex items-center justify-center shadow-lg ${style.dot}`}>{item.grade}{item.look ? '?' : ''}</span>)}
           </div>
         );
       })}

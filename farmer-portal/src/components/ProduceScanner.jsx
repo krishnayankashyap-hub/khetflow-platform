@@ -1,19 +1,16 @@
-// Photo of a few pieces: the grade comes from the photo, the number of sacks from the farmer. A whole heap goes to Heap Pass.
+// Photo of a few pieces: shows how many there are and the grade of each. Nothing is sold here. A whole heap goes to Heap Pass.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, Aperture, Apple, CheckCircle2, Info, Layers, Lock, ScanLine, UploadCloud, X } from 'lucide-react';
 import { GRADE_STYLE } from '../lib/gradeStyle';
 import { scanPhoto } from '../lib/scanApi';
 import { tx } from '../lib/text';
-import { useVoiceScreen, voiceScreen } from '../lib/voiceScreen';
-import { captureVisibleFrame, compressImageFile, shrinkDataUrl } from '../../../shared/imageTools.js';
+import { useVoiceScreen } from '../lib/voiceScreen';
+import { captureVisibleFrame, compressImageFile } from '../../../shared/imageTools.js';
 import { CROP_DATA } from '../../../shared/cropData.js';
-import { splitSacks, USUAL_SACK_KG } from '../../../shared/orderRules.js';
 import HeapPass from './HeapPass';
 import PhotoWithGrades from './PhotoWithGrades';
-import SackInput, { Count } from './SackInput';
 
 const SCAN_PHOTO = { maxSide: 1280, quality: 0.85, maxChars: 2_400_000 };
-const LISTING_PHOTO = { maxSide: 800, quality: 0.75, maxChars: 130_000 };
 
 // demo: the photo of single pieces only shows how the grading works. Real selling always goes through the Heap Pass.
 export default function ProduceScanner({ lang, demo = false, onClose, onComplete }) {
@@ -24,8 +21,6 @@ export default function ProduceScanner({ lang, demo = false, onClose, onComplete
   const wholeHeap = !(demo && few);
   const [photo, setPhoto] = useState(null);
   const [cropChoice, setCropChoice] = useState('');
-  const [sackKg, setSackKg] = useState(USUAL_SACK_KG);
-  const [sacks, setSacks] = useState({ B: '1', C: '1' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -47,7 +42,6 @@ export default function ProduceScanner({ lang, demo = false, onClose, onComplete
   const counts = { B: count('B'), C: count('C'), R: count('R') };
   const crop = cropChoice ? CROP_DATA[cropChoice].crop : '';
   const checked = graded.length > 0;
-  const sellable = ['B', 'C'].filter((g) => counts[g] > 0);
 
   const scan = useCallback(async (image, chosen = '') => {
     setBusy(true);
@@ -57,10 +51,6 @@ export default function ProduceScanner({ lang, demo = false, onClose, onComplete
       if (closedRef.current) return;
       setPhoto({ image, items: found.items });
       setCropChoice(chosen || found.crop);
-      const bad = found.items.filter((it) => it.checked);
-      // One sack for every grade that was found. The farmer changes the number if there are more.
-      const one = (g) => (bad.some((it) => it.grade === g) ? '1' : '0');
-      setSacks({ B: one('B'), C: one('C') });
     } catch (err) {
       if (!closedRef.current) setError(err.message);
     } finally {
@@ -79,18 +69,6 @@ export default function ProduceScanner({ lang, demo = false, onClose, onComplete
   };
   const restart = () => { setPhoto(null); setCropChoice(''); setError(''); };
 
-  const confirm = async () => {
-    if (!cropChoice) return setError('Choose the crop first.');
-    if (!(sackKg > 0)) return setError('Say how many kg are in one sack.');
-    const lots = sellable.filter((g) => Number(sacks[g]) > 0).map((grade) => ({ name: crop, grade, sacks: Number(sacks[grade]), sackKg, demo: true }));
-    if (!lots.length) return setError(sellable.length ? 'Say how many sacks you have.' : 'Rejected produce cannot be sold.');
-    setError('');
-    try {
-      const image = await shrinkDataUrl(photo.image, LISTING_PHOTO);
-      return onComplete(lots.map((l) => ({ ...l, image })));
-    } catch (err) { return setError(err.message); }
-  };
-
   // What the farmer can say here. After a photo, the grades are read out.
   const now = useRef({});
   useEffect(() => { now.current = { error, checked, crop, n: photo?.items.length || 0, b: counts.B, c: counts.C, r: counts.R }; });
@@ -99,14 +77,7 @@ export default function ProduceScanner({ lang, demo = false, onClose, onComplete
   useVoiceScreen(wholeHeap ? null : photo ? {
     again: () => { restart(); return { key: 'sayScan' }; },
     close: () => { onClose(); return { key: 'stopped' }; },
-    next: async () => { await confirm(); await settle(); return closedRef.current ? (voiceScreen() ? { key: 'sayPrice' } : null) : problem(); },
-    fill: (r) => {
-      const got = r.sacks > 0 ? { sacks: Math.round(r.sacks), sackKg: r.sackKg || sackKg } : r.kg > 0 ? splitSacks(r.kg, sackKg) : r.price > 0 ? { sacks: Math.round(r.price), sackKg } : null;
-      if (!got) return null;
-      setSackKg(got.sackKg);
-      setSacks((s) => ({ ...s, [sellable[0] || 'B']: String(got.sacks) }));
-      return { key: 'sayWeight', vars: { sacks: got.sacks, size: got.sackKg } };
-    }
+    next: () => { onClose(); return { key: 'ended' }; }
   } : {
     capture: async () => { await takePhoto(); await settle(); const s = now.current; return problem() || (s.checked && s.crop ? { key: 'sayGrades', vars: s } : { key: 'sayCannot' }); },
     heap: () => { setFew(false); return { key: 'askCrop' }; },
@@ -147,7 +118,7 @@ export default function ProduceScanner({ lang, demo = false, onClose, onComplete
   return (
     <div className="fixed inset-0 z-[150] bg-slate-950 flex flex-col">
       <div className="px-4 py-2.5 flex justify-between items-center bg-slate-900 text-white border-b border-white/10 shrink-0">
-        <div className="flex items-center gap-2.5"><Aperture className="w-5 h-5 text-emerald-400" /><div><span className="font-extrabold text-sm md:text-base block leading-tight">Photo check</span><span className="text-[11px] text-emerald-400 font-bold block">{busy ? 'Checking each piece…' : `About ${photo.items.length} pieces`}</span></div></div>
+        <div className="flex items-center gap-2.5"><Aperture className="w-5 h-5 text-emerald-400" /><div><span className="font-extrabold text-sm md:text-base block leading-tight">Photo check</span><span className="text-[11px] text-emerald-400 font-bold block">{busy ? 'Checking each piece…' : `${photo.items.length} ${photo.items.length === 1 ? 'piece' : 'pieces'}`}</span></div></div>
         <button type="button" aria-label="Close scanner" onClick={onClose} className="w-10 h-10 grid place-items-center bg-white/10 rounded-full"><X className="w-5 h-5" /></button>
       </div>
       {/* The photo takes exactly the room above the panel, so the panel never covers it. */}
@@ -158,17 +129,14 @@ export default function ProduceScanner({ lang, demo = false, onClose, onComplete
           {problemBox}
           <label className={`flex items-center justify-between gap-3 px-3 py-1.5 rounded-xl border text-xs font-bold ${cropChoice ? 'bg-slate-50 border-slate-200 text-slate-700' : 'bg-amber-50 border-amber-200 text-amber-800'}`}>{tx(lang, cropChoice ? 'crop' : 'askCrop')}<select value={cropChoice} disabled={busy} onChange={(e) => scan(photo.image, e.target.value)} className="rounded-lg px-2 min-h-[40px] text-sm font-black text-slate-900">{!cropChoice && <option value="">{tx(lang, 'choose')}</option>}{Object.entries(CROP_DATA).map(([key, c]) => <option key={key} value={key}>{c.crop}</option>)}</select></label>
           {!cropChoice ? <p className="text-xs font-medium text-slate-600">Choose the crop, and the quality check starts.</p> : busy ? <p className="text-xs font-bold text-emerald-700">Checking each piece…</p> : !checked ? <div className="bg-amber-50 border border-amber-200 text-amber-800 px-3 py-2 rounded-xl text-xs font-bold flex items-start gap-2"><Info className="w-4 h-4 shrink-0" /><span>We could not grade this photo. Take a closer one in good light.</span></div> : <>
-            <p className="text-xs font-bold text-emerald-700 flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4 shrink-0" /> {graded.length} {graded.length === 1 ? 'piece' : 'pieces'} checked, sure about {sure}</p>
-            <SackInput lang={lang} sackKg={sackKg} onChange={(v) => setSackKg(v.sackKg)}>
-              <div className="space-y-2">
-                <span className="kl">{tx(lang, 'howMany')}</span>
-                {sellable.map((g) => <div key={g} className={`flex items-center justify-between gap-3 px-3 py-2 rounded-2xl border ${g === 'B' ? 'bg-emerald-50/50 border-emerald-300' : 'bg-amber-50/50 border-amber-300'}`}><div><p className={`font-black text-sm ${GRADE_STYLE[g].text}`}>{GRADE_STYLE[g].label}</p><p className="text-[11px] font-medium text-slate-600">est. {counts[g]} {counts[g] === 1 ? 'piece' : 'pieces'}, {GRADE_STYLE[g].use}</p></div><Count label={`${GRADE_STYLE[g].label}, ${tx(lang, 'howMany')}`} value={sacks[g]} onChange={(v) => setSacks({ ...sacks, [g]: v })} /></div>)}
-                {counts.R > 0 && <p className="bg-rose-50 border border-rose-200 text-rose-800 px-3 py-2 rounded-xl text-xs font-bold">{counts.R} {counts.R === 1 ? 'piece looks' : 'pieces look'} rotten. Please take out what is rotten. It cannot be sold.</p>}
-              </div>
-            </SackInput>
+            {sure === graded.length ? <p className="text-xs font-bold text-emerald-700 flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4 shrink-0" /> {tx(lang, 'allSure', { n: graded.length })}</p>
+              : <p className="bg-amber-50 border border-amber-200 text-amber-900 px-3 py-2 rounded-xl text-xs font-bold flex items-start gap-2"><Info className="w-4 h-4 shrink-0" /><span>{tx(lang, 'notSure', { n: graded.length - sure })}</span></p>}
+            <div className="space-y-2">
+              {['B', 'C', 'R'].map((g) => <div key={g} className={`flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl border ${counts[g] ? { B: 'bg-emerald-50/50 border-emerald-300', C: 'bg-amber-50/50 border-amber-300', R: 'bg-rose-50 border-rose-200' }[g] : 'bg-slate-50 border-slate-200 opacity-60'}`}><div><p className={`font-black text-sm ${GRADE_STYLE[g].text}`}>{GRADE_STYLE[g].label}</p><p className="text-[11px] font-medium text-slate-600">{tx(lang, `means${g}`)}</p></div><span className="text-2xl font-black text-slate-900 num">{counts[g]}</span></div>)}
+            </div>
           </>}
         </div>
-        <div className="flex gap-2.5"><button type="button" onClick={restart} className="kb soft">Retake</button><button type="button" onClick={confirm} disabled={busy || !checked || !cropChoice} className="kb flex-1"><CheckCircle2 className="w-4 h-4" /> {tx(lang, 'setPrice')}</button></div>
+        <div className="flex gap-2.5"><button type="button" onClick={restart} className="kb soft">Retake</button><button type="button" onClick={onClose} disabled={busy} className="kb flex-1"><CheckCircle2 className="w-4 h-4" /> {tx(lang, 'doneBtn')}</button></div>
       </div></div>
     </div>
   );

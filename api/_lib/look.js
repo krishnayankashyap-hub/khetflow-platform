@@ -33,7 +33,7 @@ export async function lookAt(img, crop, { quick = false } = {}) {
   // The sheet is only asked about pieces that our grader does not know, is not sure about, or calls bad
   // (to tell damaged from rotten).
   const ask = clear.map((_, k) => k).filter((k) => !sacks[k] && (!own || !own[k].good || !own[k].sure)).slice(0, SHEET_MAX);
-  const letters = await askSheet(name, ask.map((k) => cut(img, squares[k], SHEET_SIDE)));
+  const letters = await askSheet(name, ask.map((k) => cut(img, squares[k], SHEET_SIDE)), { patient: !quick });
   const sheet = new Map(ask.map((k, j) => [k, letters[j]]));
 
   const graded = pieces.map(({ box }) => ({ box, grade: null, look: false }));

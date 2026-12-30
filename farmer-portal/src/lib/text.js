@@ -1,5 +1,5 @@
 // Words for orders, sound, trucks and voice in every app language.
-import { BH, BN, BN_CROPS, TALK } from './moreWords.js';
+import { BH, BN, BN_CROPS, CHECK, TALK } from './moreWords.js';
 const T = {
   en: {
     soundOn: 'Sound alerts on', soundOff: 'Turn on order sound', soundTap: 'Tap to allow sound', newOrder: 'New order', answerIn: 'Answer within', accept: 'Accept order', reject: 'Reject', silence: 'Stop sound', youEarn: 'You earn', deliverTo: 'Deliver to', onlinePaid: 'Payment is held by KhetFlow', cod: 'Pay on delivery',
@@ -64,7 +64,7 @@ Object.entries(SCREEN_WORDS).forEach(([lang, words]) => { T[lang] = { ...T[lang]
 
 T.bn = BN;
 T.bh = { ...T.hi, ...BH };
-['en', 'hi', 'as', 'bn', 'bh'].forEach((lang) => { T[lang] = { ...T[lang], ...TALK[lang] }; });
+['en', 'hi', 'as', 'bn', 'bh'].forEach((lang) => { T[lang] = { ...T[lang], ...TALK[lang], ...CHECK[lang] }; });
 
 export function tx(lang, key, vars = {}) {
   const line = T[lang]?.[key] ?? T.en[key] ?? key;

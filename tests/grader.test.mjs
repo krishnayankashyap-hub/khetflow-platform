@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import process from 'node:process';
 import { before, test } from 'node:test';
 import { call, ok, people, store } from './helpers.mjs';
 import { chanceBad, exam, fit, groupLookalikes } from '../api/_lib/learner.js';
 import { openPhoto } from '../api/_lib/picture.js';
-import { judgePieces } from '../api/_lib/quality.js';
-import { readLetters } from '../api/_lib/sheet.js';
+import { judgePieces, together, verdict } from '../api/_lib/quality.js';
+import { askSheet, readLetters } from '../api/_lib/sheet.js';
 import { graderKey, joinGrades, outOfTen } from '../shared/gradeCheck.js';
 
 const photo = (name) => `data:image/jpeg;base64,${fs.readFileSync(new URL(`fixtures/${name}.jpg`, import.meta.url)).toString('base64')}`;
@@ -137,4 +138,33 @@ test('scan: a closed sack is refused, an open one is graded', async () => {
   }
   const open = await ok(p.farmer, 'scan', { action: 'look', image: photo('sack-open'), crop: 'Potato' });
   assert.ok(open.checked >= 5, `${open.checked} checked`);
+});
+test('grader: an expert that knows only rot cannot make a sprouted onion sure', () => {
+  // A real case: the first expert had doubts about a sprout (0.38), the second one saw no rot (0.03).
+  assert.deepEqual(verdict(together(0.38, 0.03)), { good: true, sure: false }, 'so a second opinion is asked for');
+  assert.deepEqual(verdict(together(0.1, 0.9)), { good: false, sure: true }, 'one alarm is enough');
+  assert.deepEqual(verdict(together(0.1, 0.2)), { good: true, sure: true });
+  assert.deepEqual(verdict(together(0.38, undefined)), { good: true, sure: false }, 'crops with one expert stay as they were');
+});
+test('second opinion: a short answer, no example to copy, and patience for single pieces', async () => {
+  const [real, key] = [globalThis.fetch, process.env.GROQ_API_KEY];
+  const piece = new Uint8ClampedArray(168 * 168 * 3);
+  const asked = [];
+  const answers = [];
+  globalThis.fetch = async (url, init) => { asked.push(JSON.parse(init.body)); const [status, content] = answers.shift(); return new Response(JSON.stringify({ choices: [{ message: { content } }] }), { status, headers: { 'retry-after': '1' } }); };
+  process.env.GROQ_API_KEY = 'test';
+  try {
+    answers.push([429, ''], [200, '1 D\n2 G']);
+    assert.deepEqual(await askSheet('onion', [piece, piece], { patient: true }), ['C', 'B'], 'it waits and asks again');
+    const [order, question] = asked[1].messages;
+    assert.match(order.content, /never with words/);
+    assert.doesNotMatch(question.content[0].text, /1G|2D|3G/, 'an example would be copied');
+    assert.match(question.content[0].text, /Odd shape/);
+    answers.push([429, '']);
+    assert.deepEqual(await askSheet('onion', [piece]), [null], 'a sack photo does not wait');
+    assert.equal(asked.length, 3);
+  } finally {
+    globalThis.fetch = real;
+    if (key === undefined) delete process.env.GROQ_API_KEY; else process.env.GROQ_API_KEY = key;
+  }
 });
