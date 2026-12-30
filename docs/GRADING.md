@@ -7,7 +7,7 @@
 3. Checks every sack with the Heap Pass, described at the end.
 4. Lists the heap with Price Discovery. The grade stays locked there too.
 
-If the AI cannot grade a photo, the farmer takes a closer one. Nothing can be listed by hand or by voice without a scan. The photo of single pieces is a demo that an admin turns on in the System page. It only shows how many pieces there are and the grade of each. Nothing is sold from it.
+If the AI cannot grade a photo, the farmer takes a closer one. Nothing can be listed by hand or by voice without a scan. The photo of single pieces is a demo that an admin turns on in the System page. It shows how many pieces there are and the grade of each, then a price by the kilo, without sacks. Its listings are marked as demo.
 
 The lock is in the farmer app. The database does not check it yet, so it stops mistakes, not a determined cheat.
 

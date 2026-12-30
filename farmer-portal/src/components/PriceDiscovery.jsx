@@ -29,6 +29,8 @@ export default function PriceDiscovery({ lang, listing, setListing, mandi, locat
   }, []);
 
   const { mix, sackKg, heapPass } = listing;
+  // A few single pieces are sold by the kilo: one lot, without sacks.
+  const loose = Boolean(listing.demo);
   const rate = mandi?.rates.find((r) => r.key === cropKey(listing.name));
   const info = cropInfo(listing.name);
   const official = Boolean(rate?.official);
@@ -70,6 +72,11 @@ export default function PriceDiscovery({ lang, listing, setListing, mandi, locat
     },
     close: () => { onClose(); return { key: 'stopped' }; },
     fill: (r) => {
+      if (loose) {
+        const kilos = r.kg > 0 ? Math.min(100, Math.max(1, Math.round(r.kg))) : sackKg;
+        setListing({ ...listing, sacks: '1', sackKg: kilos, ...(r.price > 0 ? { price: String(r.price), priceEditedByUser: true } : {}) });
+        return { key: 'sayPriceIs', vars: { price: r.price || price, sacks: 1 } };
+      }
       const got = r.sacks > 0 ? { sacks: Math.round(r.sacks), sackKg: r.sackKg || sackKg } : r.kg > 0 ? splitSacks(r.kg, sackKg) : { sacks, sackKg };
       const size = heapPass ? sackKg : got.sackKg;
       setListing({ ...listing, sacks: String(heapPass ? Math.min(listing.heapSacks, got.sacks) : got.sacks), sackKg: size, ...(r.price > 0 ? { price: String(r.price), priceEditedByUser: true } : {}) });
@@ -115,17 +122,18 @@ export default function PriceDiscovery({ lang, listing, setListing, mandi, locat
             <div className="flex gap-3 items-end">
               <div className="w-[68px] h-[68px] rounded-xl overflow-hidden shrink-0 bg-slate-100 border border-slate-200 grid place-items-center">{listing.imagePreview ? <img src={listing.imagePreview} alt="" className="w-full h-full object-cover" /> : <Camera className="w-6 h-6 text-slate-300" />}</div>
               <label className="flex-1 min-w-0"><span className="kl !text-emerald-700 flex items-center gap-1"><Wand2 className="w-3.5 h-3.5" /> Your price (you can change it)</span>
-                <span className="relative block"><input type="number" inputMode="decimal" min="1" max="5000" step="0.5" aria-label="Price per kg" value={listing.price} onChange={(e) => setListing({ ...listing, price: e.target.value, priceEditedByUser: true })} className="w-full h-[46px] rounded-xl px-3.5 !text-xl font-black text-emerald-950 !bg-emerald-50/50 !border-emerald-300 num" /><span className="absolute right-3 top-1/2 -translate-y-1/2 text-emerald-700 font-bold text-xs num">/kg = {rupees(perSack)} a sack</span></span>
+                <span className="relative block"><input type="number" inputMode="decimal" min="1" max="5000" step="0.5" aria-label="Price per kg" value={listing.price} onChange={(e) => setListing({ ...listing, price: e.target.value, priceEditedByUser: true })} className="w-full h-[46px] rounded-xl px-3.5 !text-xl font-black text-emerald-950 !bg-emerald-50/50 !border-emerald-300 num" /><span className="absolute right-3 top-1/2 -translate-y-1/2 text-emerald-700 font-bold text-xs num">{loose ? '/kg' : `/kg = ${rupees(perSack)} a sack`}</span></span>
               </label>
             </div>
-            <SackInput lang={lang} sacks={listing.sacks} sackKg={sackKg} locked={Boolean(heapPass)} max={heapPass ? listing.heapSacks : undefined} onChange={(v) => setListing({ ...listing, ...v })} />
-            {kg > 0 && kg < MOQ_KG && <p className="text-xs text-sky-800 font-bold">Kitchens usually order {MOQ_KG} kg or more, so bigger lots sell faster.</p>}
+            {loose ? <label className="block"><span className="kl">{tx(lang, 'howManyKg')}</span><input type="number" inputMode="numeric" min="1" max="100" step="1" value={sackKg} onChange={(e) => setListing({ ...listing, sacks: '1', sackKg: e.target.value === '' ? '' : Math.min(100, Math.max(0, Math.round(Number(e.target.value)))) })} className="ki num" /></label>
+              : <SackInput lang={lang} sacks={listing.sacks} sackKg={sackKg} locked={Boolean(heapPass)} max={heapPass ? listing.heapSacks : undefined} onChange={(v) => setListing({ ...listing, ...v })} />}
+            {!loose && kg > 0 && kg < MOQ_KG && <p className="text-xs text-sky-800 font-bold">Kitchens usually order {MOQ_KG} kg or more, so bigger lots sell faster.</p>}
           </div>
         </div>
 
         <div className="px-4 pt-2.5 pb-[calc(12px+env(safe-area-inset-bottom))] border-t border-slate-100 shrink-0">
           <p className="flex justify-between gap-2 mb-2 text-xs font-bold text-slate-500 num"><span>All sold: <b className="text-slate-900">{rupees(total)}</b></span><span>You get after {PLATFORM_FEE_RATE * 100}% fee: <b className="text-emerald-700">{rupees(Math.round(total * (1 - PLATFORM_FEE_RATE)))}</b></span></p>
-          <button type="button" onClick={onConfirm} disabled={busy || !(price > 0) || !(kg > 0)} className="kb full !min-h-[48px]"><UploadCloud className="w-4 h-4" />{busy ? 'Publishing…' : tx(lang, 'sellAt', { n: perSack.toLocaleString('en-IN') })}</button>
+          <button type="button" onClick={onConfirm} disabled={busy || !(price > 0) || !(kg > 0)} className="kb full !min-h-[48px]"><UploadCloud className="w-4 h-4" />{busy ? 'Publishing…' : tx(lang, loose ? 'sellLoose' : 'sellAt', { n: (loose ? price : perSack).toLocaleString('en-IN') })}</button>
         </div>
       </div>
     </div>

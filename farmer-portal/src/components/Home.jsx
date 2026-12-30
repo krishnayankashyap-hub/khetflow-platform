@@ -32,7 +32,7 @@ function Lot({ l, lang, onPrice, onStock, onToggle, onCode, onRemove }) {
       <div className="px-2.5 pb-2.5 md:px-4 md:pb-4 flex-1 flex flex-col gap-2">
         <div><h3 className="font-extrabold text-slate-900 text-sm md:text-base leading-tight truncate">{cropIn(lang, l.name)}</h3><p className="hidden md:block text-slate-500 font-medium text-xs mt-0.5 line-clamp-2 leading-snug">{l.description}</p></div>
         {l.mix && <><ShareBar mix={l.mix} /><p className="text-[11px] md:text-xs font-bold text-slate-800 leading-snug num">{gradeText(l)}</p></>}
-        <div className="mt-auto"><div className="h-1.5 bg-slate-200 rounded-full overflow-hidden"><div className="h-full bg-emerald-500 rounded-full transition-all" style={{ width: `${Math.min(100, ((l.quantity || 0) / all) * 100)}%` }} /></div><p className="text-[11px] font-bold text-slate-600 mt-1 num">{l.sackKg ? tx(lang, 'sacksLeft', { n: n(l.quantity), all: n(all) }) : `${l.quantity} kg`}</p></div>
+        <div className="mt-auto"><div className="h-1.5 bg-slate-200 rounded-full overflow-hidden"><div className="h-full bg-emerald-500 rounded-full transition-all" style={{ width: `${Math.min(100, ((l.quantity || 0) / all) * 100)}%` }} /></div><p className="text-[11px] font-bold text-slate-600 mt-1 num">{l.sackKg && !l.demo ? tx(lang, 'sacksLeft', { n: n(l.quantity), all: n(all) }) : `${l.quantity} kg`}</p></div>
         <div className="flex gap-1.5">
           {/* What this lot needs most, and the rest one tap away. */}
           {state && !l.hiddenByAdmin

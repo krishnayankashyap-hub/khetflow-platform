@@ -1,16 +1,17 @@
-// Photo of a few pieces: shows how many there are and the grade of each. Nothing is sold here. A whole heap goes to Heap Pass.
+// Photo of a few pieces: shows how many there are and the grade of each, and then the price. No sacks here. A whole heap goes to Heap Pass.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, Aperture, Apple, CheckCircle2, Info, Layers, Lock, ScanLine, UploadCloud, X } from 'lucide-react';
 import { GRADE_STYLE } from '../lib/gradeStyle';
 import { scanPhoto } from '../lib/scanApi';
 import { tx } from '../lib/text';
-import { useVoiceScreen } from '../lib/voiceScreen';
-import { captureVisibleFrame, compressImageFile } from '../../../shared/imageTools.js';
+import { useVoiceScreen, voiceScreen } from '../lib/voiceScreen';
+import { captureVisibleFrame, compressImageFile, shrinkDataUrl } from '../../../shared/imageTools.js';
 import { CROP_DATA } from '../../../shared/cropData.js';
 import HeapPass from './HeapPass';
 import PhotoWithGrades from './PhotoWithGrades';
 
 const SCAN_PHOTO = { maxSide: 1280, quality: 0.85, maxChars: 2_400_000 };
+const LISTING_PHOTO = { maxSide: 800, quality: 0.75, maxChars: 130_000 };
 
 // demo: the photo of single pieces only shows how the grading works. Real selling always goes through the Heap Pass.
 export default function ProduceScanner({ lang, demo = false, onClose, onComplete }) {
@@ -69,6 +70,18 @@ export default function ProduceScanner({ lang, demo = false, onClose, onComplete
   };
   const restart = () => { setPhoto(null); setCropChoice(''); setError(''); };
 
+  // One lot for every grade that was found. The price screen asks for the kilos.
+  const confirm = async () => {
+    if (!cropChoice) return setError('Choose the crop first.');
+    const lots = ['B', 'C'].filter((g) => counts[g] > 0).map((grade) => ({ name: crop, grade, sacks: 1, sackKg: 1, demo: true }));
+    if (!lots.length) return setError('Rejected produce cannot be sold.');
+    setError('');
+    try {
+      const image = await shrinkDataUrl(photo.image, LISTING_PHOTO);
+      return onComplete(lots.map((l) => ({ ...l, image })));
+    } catch (err) { return setError(err.message); }
+  };
+
   // What the farmer can say here. After a photo, the grades are read out.
   const now = useRef({});
   useEffect(() => { now.current = { error, checked, crop, n: photo?.items.length || 0, b: counts.B, c: counts.C, r: counts.R }; });
@@ -77,7 +90,7 @@ export default function ProduceScanner({ lang, demo = false, onClose, onComplete
   useVoiceScreen(wholeHeap ? null : photo ? {
     again: () => { restart(); return { key: 'sayScan' }; },
     close: () => { onClose(); return { key: 'stopped' }; },
-    next: () => { onClose(); return { key: 'ended' }; }
+    next: async () => { await confirm(); await settle(); return closedRef.current ? (voiceScreen() ? { key: 'sayPrice' } : null) : problem(); }
   } : {
     capture: async () => { await takePhoto(); await settle(); const s = now.current; return problem() || (s.checked && s.crop ? { key: 'sayGrades', vars: s } : { key: 'sayCannot' }); },
     heap: () => { setFew(false); return { key: 'askCrop' }; },
@@ -136,7 +149,7 @@ export default function ProduceScanner({ lang, demo = false, onClose, onComplete
             </div>
           </>}
         </div>
-        <div className="flex gap-2.5"><button type="button" onClick={restart} className="kb soft">Retake</button><button type="button" onClick={onClose} disabled={busy} className="kb flex-1"><CheckCircle2 className="w-4 h-4" /> {tx(lang, 'doneBtn')}</button></div>
+        <div className="flex gap-2.5"><button type="button" onClick={restart} className="kb soft">Retake</button><button type="button" onClick={confirm} disabled={busy || !checked || !cropChoice} className="kb flex-1"><CheckCircle2 className="w-4 h-4" /> {tx(lang, 'setPrice')}</button></div>
       </div></div>
     </div>
   );
