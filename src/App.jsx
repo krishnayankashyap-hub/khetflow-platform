@@ -425,12 +425,9 @@ export default function KhetFlowFullPortfolio() {
             <h2 className="text-[clamp(0.85rem,4vw,1.25rem)] md:text-[clamp(1.05rem,2.4vw,2.25rem)] font-extrabold text-slate-800 mb-1.5 md:mb-2 mt-2.5 md:mt-4 text-center leading-[1.7] md:leading-snug text-balance md:whitespace-nowrap">
               भारत की पहली <span className="text-slate-950 uppercase tracking-tighter"><HandUnderline>Voice Enabled</HandUnderline> Imperfect Produce - <span className="whitespace-nowrap">Ai Driven</span> </span> B2B Supply Chain.
             </h2>
-            <p className="text-[13px] sm:text-base md:text-2xl font-semibold text-slate-700 leading-[1.8] md:leading-8 mt-1 md:mt-5 mb-3 md:mb-8 text-center text-balance">
+            <p className="text-[13px] sm:text-base md:text-2xl font-semibold text-slate-700 leading-[1.8] md:leading-8 mt-1 md:mt-5 mb-5 md:mb-12 text-center text-balance">
               Connecting <span className="text-emerald-700"><HandUnderline>Farmers&rsquo;</HandUnderline></span> Imperfect Grade B/C Produce{' '}
               <span className="text-emerald-700"><HandUnderline>Directly to HoReCa Kitchens</HandUnderline></span>
-            </p>
-            <p className="text-[clamp(0.6rem,2.9vw,0.875rem)] md:text-lg font-black text-emerald-700 italic mb-4 md:mb-12 text-center text-balance">
-              (फेंकने वाले Grade B & C फल और सब्जियों का सबसे बड़ा मार्केटप्लेस)
             </p>
 
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 md:gap-6 max-w-5xl mx-auto md:px-2 relative z-10">
