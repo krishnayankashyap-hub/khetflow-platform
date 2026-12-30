@@ -10,13 +10,14 @@ const SPEECH_MODELS = ['whisper-large-v3', 'whisper-large-v3-turbo'];
 const TEXT_MODEL = 'openai/gpt-oss-20b';
 const MAX_AUDIO_CHARS = 1_600_000;
 const DAILY_LIMIT = 30;
-const EXPECT = ['crop', 'kg', 'sacks', 'price', 'confirm', 'sheet'];
-const LANG_CODE = { en: 'en', hi: 'hi', hr: 'hi', as: 'as', pa: 'pa', ur: 'ur' };
+const EXPECT = ['crop', 'kg', 'sacks', 'price', 'confirm', 'sheet', 'offer'];
+const LANG_CODE = { en: 'en', hi: 'hi', bh: 'hi', hr: 'hi', as: 'as', bn: 'bn', pa: 'pa', ur: 'ur' };
 // Correctly spelled words the farmer is likely to say. This steers spelling, one language at a time.
 const HINT = {
   en: 'I want to sell 50 kilos of onion at 20 rupees per kilo. Potato, tomato, ginger. Show my orders. Open the camera. Take the photo. My earnings. Mandi rate.',
   hi: 'मुझे पचास किलो प्याज बीस रुपये किलो में बेचना है। टमाटर, आलू, अदरक। मेरे ऑर्डर दिखाओ। कैमरा खोलो। फोटो खींचो। मेरी कमाई बताओ। माल तैयार है। मंडी का भाव।',
   as: 'মই পঞ্চাশ কেজি পিয়াজ বিশ টকাত বেচিব খোজোঁ। বিলাহী, আলু, আদা। মোৰ অৰ্ডাৰ দেখুৱাওক। কেমেৰা খোলক। ফটো তোলক। মোৰ উপাৰ্জন। মাল সাজু আছে। বজাৰৰ দৰ।',
+  bn: 'আমি পঞ্চাশ কেজি পেঁয়াজ বিশ টাকায় বেচব। টমেটো, আলু, আদা। আমার অর্ডার দেখাও। ক্যামেরা খোলো। ছবি তোলো। আমার আয়। মাল তৈরি। বাজারের দাম।',
   pa: 'ਮੈਂ ਪੰਜਾਹ ਕਿਲੋ ਪਿਆਜ਼ ਵੀਹ ਰੁਪਏ ਵਿੱਚ ਵੇਚਣੇ ਹਨ। ਟਮਾਟਰ, ਆਲੂ, ਅਦਰਕ। ਮੇਰੇ ਆਰਡਰ ਦਿਖਾਓ। ਕੈਮਰਾ ਖੋਲ੍ਹੋ। ਫੋਟੋ ਖਿੱਚੋ। ਮੇਰੀ ਕਮਾਈ। ਮਾਲ ਤਿਆਰ ਹੈ। ਮੰਡੀ ਦਾ ਭਾਅ।',
   ur: 'مجھے پچاس کلو پیاز بیس روپے کلو میں بیچنا ہے۔ ٹماٹر، آلو، ادرک۔ میرے آرڈر دکھاؤ۔ کیمرہ کھولو۔ تصویر لو۔ میری کمائی۔ مال تیار ہے۔ منڈی کا بھاؤ۔'
 };
@@ -33,7 +34,7 @@ async function transcribe(file, name, lang, hint) {
     form.append('file', file, name);
     form.append('response_format', 'verbose_json');
     form.append('temperature', '0');
-    form.append('prompt', hint);
+    if (hint) form.append('prompt', hint);
     if (lang) form.append('language', lang);
     const res = await fetch(`${GROQ}/audio/transcriptions`, { method: 'POST', headers: auth(), body: form, signal: AbortSignal.timeout(20_000) });
     if (res.ok) {
@@ -92,13 +93,15 @@ export default endpoint({
     const kind = audio[2] === 'x-wav' ? 'wav' : audio[2];
     const file = new Blob([Buffer.from(audio[3], 'base64')], { type: `audio/${kind}` });
     const lang = LANG_CODE[body.lang] || 'en';
-    // Short commands are heard best when the language is named.
-    let said = await transcribe(file, `voice.${kind}`, lang, HINT[lang]);
+    // Short commands are heard best when the language is named. English is only the start: while the app does not know
+    // the farmer's language yet, the speech model finds it by itself.
+    const open = lang === 'en';
+    let said = await transcribe(file, `voice.${kind}`, open ? null : lang, open ? '' : HINT[lang]);
     if (!said) return { said: '', result: { intent: 'nothing' }, lang: body.lang || 'en' };
     let result = understand(said, expect);
     if (result.intent === 'unknown') {
       // Perhaps another language was spoken. Bengali is tried for Assamese, which the speech model knows less well.
-      const second = await transcribe(file, `voice.${kind}`, lang === 'as' ? 'bn' : null, HINT[lang]).catch(() => '');
+      const second = await transcribe(file, `voice.${kind}`, open ? 'en' : lang === 'as' ? 'bn' : null, open || lang === 'as' ? HINT[lang] : '').catch(() => '');
       const other = second ? understand(second, expect) : result;
       if (other.intent !== 'unknown') { said = second; result = other; }
     }

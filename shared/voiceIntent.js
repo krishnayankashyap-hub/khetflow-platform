@@ -44,42 +44,42 @@ const TWO_WORD_CROPS = [[/bitter gourd|कड़वा करेला/, 'Bitter
 
 const has = (words) => new RegExp(`(^|[^\\p{L}\\p{M}])(${words.replace(/ /g, '|')})`, 'u');
 const WORDS = {
-  yes: /^(yes|yeah|ok|okay|sure|confirm|haan?|han|ha|ji|theek|thik|hoi|hobo|हाँ|हां|हा|जी|ठीक|सही|হয়|হয়|হ'ব|হব|হ্যাঁ|ঠিক|ਹਾਂ|ਠੀਕ|ہاں|جی|ٹھیک)(?=$|[^\p{L}\p{M}])/u,
-  no: /^(no|nope|cancel|stop|nahi|nahin|nai|mat|naa|नहीं|नही|ना|मत|रद्द|নহয়|নালাগে|নাই|না|বাতিল|ਨਹੀਂ|ਨਾ|نہیں|نہ)(?=$|[^\p{L}\p{M}])/u,
-  sell: has('sell selling list listing bech bikri bechibo bechim daal बेच बिक्री लिस्ट डाल বেচ বিক্ৰী বিক্রি ਵੇਚ بیچ لسٹ'),
-  ask: has('what how kya kitna kitne kiman kot क्या कितन कैसा কিমান কত কি ਕੀ ਕਿੰਨ کیا کتن show dikhao दिखा দেখুৱা ਦਿਖਾ دکھا'),
-  change: has('change set update badal kar(o|do)? बदल कर सलाও সলনি ਬਦਲ بدل'),
+  yes: /^(yes|yeah|ok|okay|sure|confirm|haan?|han|ha|ji|theek|thik|hoi|hobo|हाँ|हां|हा|जी|ठीक|सही|হয়|হয়|হ'ব|হব|হ্যাঁ|ঠিক|ਹਾਂ|ਠੀਕ|ہاں|جی|ٹھیک|हँ|हं|ह|ठीके|जरूर|আচ্ছা|হ্যা|হাঁ)(?=$|[^\p{L}\p{M}])/u,
+  no: /^(no|nope|cancel|stop|nahi|nahin|nai|mat|naa|नहीं|नही|ना|मत|रद्द|নহয়|নালাগে|নাই|না|বাতিল|ਨਹੀਂ|ਨਾ|نہیں|نہ|नइखे|नाहीं|ना|নেই|নয়|চাই না|লাগবে না)(?=$|[^\p{L}\p{M}])/u,
+  sell: has('sell selling list listing bech bikri bechibo bechim daal बेच बिक्री लिस्ट डाल বেচ বিক্ৰী বিক্রি ਵੇਚ بیچ لسٹ बेचे बेचब বেচব বেচতে'),
+  ask: has('what how kya kitna kitne kiman kot क्या कितन कैसा কিমান কত কি ਕੀ ਕਿੰਨ کیا کتن show dikhao दिखा দেখুৱা ਦਿਖਾ دکھا केतना কেমন কোথায়'),
+  change: has('change set update badal kar(o|do)? बदल कर सलाও সলনি ਬਦਲ بدل बदलीं বদলা'),
   price: has('price rate bhav bhaav daam dor mandi market भाव दाम रेट मंडी बाजार দাম দৰ দর বজাৰ বাজার মণ্ডি ਭਾਅ ਰੇਟ ਮੰਡੀ بھاؤ دام ریٹ منڈی'),
-  accept: has('accept manjoor manzoor lelo स्वीकार मंजूर मंज़ूर গ্ৰহণ গ্রহণ ਮਨਜ਼ੂਰ منظور قبول'),
-  reject: has('reject refuse mana अस्वीकार मना নাকচ ਰੱਦ مسترد'),
-  ready: has('ready packed taiyar taiyaar tayar pack तैयार पैक সাজু প্ৰস্তুত প্রস্তুত ਤਿਆਰ تیار'),
-  remove: has('remove delete hata हटा मिटा আঁতৰ মচি মুছে ਹਟਾ ہٹا'),
+  accept: has('accept manjoor manzoor lelo स्वीकार मंजूर मंज़ूर গ্ৰহণ গ্রহণ ਮਨਜ਼ੂਰ منظور قبول নিয়ে নাও নিয়ে নিন নিন'),
+  reject: has('reject refuse mana अस्वीकार मना নাকচ ਰੱਦ مسترد ফিরিয়ে ফেরত বাতিল'),
+  ready: has('ready packed taiyar taiyaar tayar pack तैयार पैक সাজু প্ৰস্তুত প্রস্তুত ਤਿਆਰ تیار तइयार তৈরি রেডি'),
+  remove: has('remove delete hata हटा मिटा আঁতৰ মচি মুছে ਹਟਾ ہٹا हटाव সরিয়ে সরাও সরান'),
   order: has('order orders ऑर्डर आर्डर অৰ্ডাৰ অর্ডার ਆਰਡਰ آرڈر'),
-  earnings: has('earn earning earnings income money payment kamai paisa upojon कमाई पैसा पैसे पेमेंट আয় উপাৰ্জন পইচা টাকাপয়সা ਕਮਾਈ ਪੈਸੇ کمائی پیسے'),
+  earnings: has('earn earning earnings income money payment kamai paisa upojon कमाई पैसा पैसे पेमेंट আয় উপাৰ্জন পইচা টাকাপয়সা ਕਮਾਈ ਪੈਸੇ کمائی پیسے पइसा टাকাপয়সা রোজগার উপার্জন টাকা'),
   score: has('score khetscore loan credit karz स्कोर लोन कर्ज স্ক\'ৰ স্কোৰ স্কোর ঋণ ਸਕੋਰ ਲੋਨ اسکور قرض'),
   truck: has('truck tempo transport vehicle gaadi gadi milk ट्रक गाड़ी टेंपो टेम्पो ট্ৰাক ট্রাক গাড়ী গাড়ি ਟਰੱਕ ਗੱਡੀ ٹرک گاڑی'),
-  scan: has('scan camera photo स्कैन कैमरा फोटो স্কেন কেমেৰা ফটো ਸਕੈਨ ਕੈਮਰਾ اسکین کیمرہ'),
-  complaint: has('complaint complain problem shikayat dikkat शिकायत दिक्कत समस्या অভিযোগ সমস্যা ਸ਼ਿਕਾਇਤ شکایت'),
+  scan: has('scan camera photo स्कैन कैमरा फोटो স্কেন কেমেৰা ফটো ਸਕੈਨ ਕੈਮਰਾ اسکین کیمرہ ক্যামেরা স্ক্যান'),
+  complaint: has('complaint complain problem shikayat dikkat शिकायत दिक्कत समस्या অভিযোগ সমস্যা ਸ਼ਿਕਾਇਤ شکایت दिक्कति অসুবিধা নালিশ'),
   help: has('help madad मदद সহায় সাহায্য ਮਦਦ مدد')
 };
 // Keywords that move around the app. Short words must match whole, so that they do not fire inside other words.
 const whole = (words) => new RegExp(`(^|[^\\p{L}\\p{M}])(${words.replace(/ /g, '|')})(?=$|[^\\p{L}\\p{M}])`, 'u');
 const NAV = {
-  quiet: whole('stop bas bus ruko chup quiet sleep बस रुको रुक चुप থওক ৰখক ৰওক থামক মনে ਬੱਸ ਰੁਕੋ ਰੁਕ ਚੁੱਪ بس رکو رک چپ'),
-  close: whole('close back exit band bandh wapas vapas peeche piche बंद बन्द वापस वापिस पीछे পিছলৈ উভতি বন্ধ ਬੰਦ ਵਾਪਸ ਪਿੱਛੇ بند واپس پیچھے'),
-  next: whole('next publish submit continue aage aagey आगे पब्लिश जमा আগলৈ প্ৰকাশ আগবাঢ়ক পাব্লিচ ਅੱਗੇ ਪਬਲਿਸ਼ آگے شائع پبلش'),
-  again: whole('again retake dobara dubara phirse दोबारा दुबारा फिर আকৌ পুনৰ ਦੁਬਾਰਾ ਫਿਰ ਮੁੜ دوبارہ پھر'),
-  done: whole('finish finished done khatam khatm खत्म ख़त्म पूरा শেষ হ\'ল ਖ਼ਤਮ ਖਤਮ ਪੂਰਾ ختم پورا'),
-  heap: whole('heap pile dher dheri ढेर ढेरी দ\'ম দম ঢেৰ দ’ম ਢੇਰ ڈھیر'),
+  quiet: whole('stop bas bus ruko chup quiet sleep बस रुको रुक चुप থওক ৰখক ৰওক থামক মনে ਬੱਸ ਰੁਕੋ ਰੁਕ ਚੁੱਪ بس رکو رک چپ थाम থামো থামুন চুপ'),
+  close: whole('close back exit band bandh wapas vapas peeche piche बंद बन्द वापस वापिस पीछे পিছলৈ উভতি বন্ধ ਬੰਦ ਵਾਪਸ ਪਿੱਛੇ بند واپس پیچھے पाछे बन ফিরে পেছনে'),
+  next: whole('next publish submit continue aage aagey आगे पब्लिश जमा আগলৈ প্ৰকাশ আগবাঢ়ক পাব্লিচ ਅੱਗੇ ਪਬਲਿਸ਼ آگے شائع پبلش आगा এগিয়ে এগোও এগোন পরের পাবলিশ প্রকাশ পরবর্তী'),
+  again: whole('again retake dobara dubara phirse दोबारा दुबारा फिर আকৌ পুনৰ ਦੁਬਾਰਾ ਫਿਰ ਮੁੜ دوبارہ پھر फेर फेरू আবার'),
+  done: whole('finish finished done khatam khatm खत्म ख़त्म पूरा শেষ হ\'ল ਖ਼ਤਮ ਖਤਮ ਪੂਰਾ ختم پورا खतम ख़तम'),
+  heap: whole('heap pile dher dheri ढेर ढेरी দ\'ম দম ঢেৰ দ’ম ਢੇਰ ڈھیر ঢিপি গাদা'),
   few: whole('few items thode थोड़े थोड़ा অলপ কেইটামান ਥੋੜ੍ਹੇ ਥੋੜੇ تھوڑے'),
   photo: has('photo picture tasveer tasvir फोटो फ़ोटो तस्वीर ফটো ছবি ਫੋਟੋ ਤਸਵੀਰ فوٹو تصویر'),
-  take: whole('take click capture lo le lelo kheecho khicho khencho लो ले लें लीजिए खींचो खींच खींचें क्लिक खिंचो তোলক তোলা লওক ল\'ব ਖਿੱਚੋ ਖਿੱਚ ਲਓ ਲਵੋ لو لیں کھینچو کھینچیں کلک'),
-  home: has('home dashboard produce harvest crops fasal upaj listings फसल उपज होम माल শস্য খেতি উৎপাদন হোম ਫਸਲ ਉਪਜ ਹੋਮ فصل پیداوار ہوم'),
+  take: whole('take click capture lo le lelo kheecho khicho khencho लो ले लें लीजिए खींचो खींच खींचें क्लिक खिंचो তোলক তোলা লওক ল\'ব ਖਿੱਚੋ ਖਿੱਚ ਲਓ ਲਵੋ لو لیں کھینچو کھینچیں کلک लीं खींचीं তোলো তুলুন তোল তোলেন'),
+  home: has('home dashboard produce harvest crops fasal upaj listings फसल उपज होम माल শস্য খেতি উৎপাদন হোম ਫਸਲ ਉਪਜ ਹੋਮ فصل پیداوار ہوم ফসল'),
   pause: has('pause hold rok रोक বন্ধ ৰখা ਰੋਕ روک'),
   resume: has('resume start chalu चालू शुरू আৰম্ভ চলাওক ਚਾਲੂ ਸ਼ੁਰੂ چالو شروع'),
-  weather: has('weather mausam barish rain मौसम बारिश বতৰ বৰষুণ ਮੌਸਮ ਮੀਂਹ ਬਾਰਿਸ਼ موسم بارش')
+  weather: has('weather mausam barish rain मौसम बारिश বতৰ বৰষুণ ਮੌਸਮ ਮੀਂਹ ਬਾਰਿਸ਼ موسم بارش मउसम बरखा আবহাওয়া বৃষ্টি')
 };
-const LANGUAGE_NAMES = [[/haryanvi|हरियाणवी|হাৰিয়ানভী|ਹਰਿਆਣਵੀ|ہریانوی/, 'hr'], [/hindi|हिंदी|हिन्दी|হিন্দী|হিন্দি|ਹਿੰਦੀ|ہندی/, 'hi'], [/english|angrezi|अंग्रेज़ी|अंग्रेजी|इंग्लिश|ইংৰাজী|ইংৰেজী|ਅੰਗਰੇਜ਼ੀ|انگریزی|انگلش/, 'en'], [/assamese|ax[ao]miya|asamiya|असमिया|অসমীয়া|অসমিয়া|ਅਸਾਮੀ|آسامی/, 'as'], [/punjabi|panjabi|पंजाबी|পাঞ্জাবী|ਪੰਜਾਬੀ|پنجابی/, 'pa'], [/urdu|उर्दू|উৰ্দু|ਉਰਦੂ|اردو/, 'ur']];
+const LANGUAGE_NAMES = [[/bhojpuri|bihari|भोजपुरी|बिहारी|ভোজপুৰী|ভোজপুরি|বিহাৰী|বিহারি/, 'bh'], [/bengali|bangla|बंगाली|बांग्ला|बंगला|বাংলা|বাঙালি|বাঙালী|বঙালী/, 'bn'], [/haryanvi|हरियाणवी|হাৰিয়ানভী|ਹਰਿਆਣਵੀ|ہریانوی/, 'hr'], [/hindi|हिंदी|हिन्दी|হিন্দী|হিন্দি|ਹਿੰਦੀ|ہندی/, 'hi'], [/english|angrezi|अंग्रेज़ी|अंग्रेजी|इंग्लिश|ইংৰাজী|ইংৰেজী|ਅੰਗਰੇਜ਼ੀ|انگریزی|انگلش/, 'en'], [/assamese|ax[ao]miya|asamiya|असमिया|অসমীয়া|অসমিয়া|ਅਸਾਮੀ|آسامی/, 'as'], [/punjabi|panjabi|पंजाबी|পাঞ্জাবী|ਪੰਜਾਬੀ|پنجابی/, 'pa'], [/urdu|उर्दू|উৰ্দু|ਉਰਦੂ|اردو/, 'ur']];
 
 export function normalizeSpeech(input = '') {
   let out = String(input).normalize('NFC').toLowerCase();
@@ -210,6 +210,11 @@ export function understand(speech, expect = null) {
       if (NAV.again.test(s)) return { intent: 'again' };
     }
   }
+  // The app has just offered something, such as "shall I accept it?". A command still counts as a command.
+  if (expect === 'offer') {
+    const r = understand(speech);
+    return r.intent === 'unknown' && !hasNumber && !crop && WORDS.yes.test(s) ? { intent: 'yes' } : r;
+  }
   if (expect === 'sheet') {
     if (hasNumber && !crop) return { intent: 'fill', ...slots, price: price ?? (kg === null && sacks === null ? loose[0] : null) };
     if (WORDS.no.test(s) && !crop) return { intent: 'no' };
@@ -256,17 +261,102 @@ export function understand(speech, expect = null) {
   return { intent: (s.split(' ').length <= 5 && misheard(s)) || 'unknown' };
 }
 
-export function guessLanguage(textIn = '', fallback = 'en') {
-  if (/[ৰৱ]/.test(textIn)) return 'as';
-  if (/[\u0980-\u09FF]/.test(textIn)) return 'as';
-  if (/[\u0A00-\u0A7F]/.test(textIn)) return 'pa';
-  if (/[\u0600-\u06FF]/.test(textIn)) return 'ur';
-  if (/[\u0900-\u097F]/.test(textIn)) return fallback === 'hr' ? 'hr' : 'hi';
-  if (/\b(hai|mera|mere|bechna|kilo|rupaye|karo|kya|kitna|dikhao|chahiye)\b/i.test(textIn)) return fallback === 'hr' ? 'hr' : 'hi';
-  if (/\b(mur|moi|bechibo|khujo|kiman|asene|toka)\b/i.test(textIn)) return 'as';
-  return /[a-z]/i.test(textIn) ? 'en' : fallback;
+// Which language is spoken? Everyday words decide. English speech engines write the other languages in English letters,
+// so those spellings are here too. Words that belong to only one language count double.
+const TELLS = {
+  en: ['my i the have want sell show open price please what is and account order number yes am'],
+  hi: ['mera meri mere mujhe hai hain nahi nahin kya kitna kitne kitni bechna chahiye haan karo dikhao batao kholo bolo aap hoon मेरा मेरी मेरे मुझे है हैं नहीं क्या कितना कितने कितनी बेचना चाहिए हाँ हां करो दिखाओ बताओ खोलो आप हूँ हूं', 'बेचना'],
+  bh: ['ba हम के', 'hamar hamaar humar hamra bani baani rauwa raua rauaa naikhe kaisan bechab batav dekhav baate khatir हमार हमरा बा बानी रउआ रउवा राउर नइखे कइसन कइसे बेचब बेचे बताव बताईं देखाव देखाईं बाटे बाटी बड़ुए खातिर कवन केतना'],
+  as: ['ase asey nai apuni', 'mur moi moy nohoi kiman bechim bechibo khujo khuju dekhuwaok khulok asene toka মোৰ মোর মই কিমান বেচিম বেচিব আছোঁ নালাগে নহয় আপোনাৰ কওক খোলক দেখুৱাওক বিলাহী পিয়াজ'],
+  bn: ['ache nei', 'amar ami apni amake koto bikri korbo korun dekhao dekhan kholo bolun hyan আমার আমি আমাকে আপনি আপনার কত করব করবো করুন দেখান দেখাও বিক্রি হ্যাঁ নেই খুলুন খোলো বলুন চাই টাকায় পেঁয়াজ দিন']
+};
+const TELL = Object.fromEntries(Object.entries(TELLS).map(([lang, [one, two = '']]) => [lang, new Map([...one.split(' ').map((w) => [w, 1]), ...two.split(' ').filter(Boolean).map((w) => [w, 2])].map(([w, n]) => [w.normalize('NFC'), n]))]));
+
+// Gives a language, or null when the words do not tell.
+export function detectLanguage(speech, now = 'en') {
+  const s = normalizeSpeech(speech);
+  const words = s.split(' ').filter(Boolean);
+  const points = Object.fromEntries(Object.entries(TELL).map(([lang, map]) => [lang, words.reduce((sum, w) => sum + (map.get(w) || 0), 0)]));
+  // These two letters exist only in Assamese.
+  if (/[ৰৱ]/.test(s)) points.as += 3;
+  const [best, score] = Object.entries(points).sort((a, b) => b[1] - a[1] || Number(b[0] === now) - Number(a[0] === now))[0];
+  if (score > 0) return best;
+  if (/[\u0980-\u09FF]/.test(s)) return ['as', 'bn'].includes(now) ? now : null;
+  if (/[\u0900-\u097F\u0600-\u06FF\u0A00-\u0A7F]/.test(s)) return ['hi', 'bh', 'hr'].includes(now) ? now : 'hi';
+  return null;
 }
 
-// These need nothing more, so the app can act as soon as the keyword is heard, before the sentence ends.
+export function guessLanguage(textIn = '', fallback = 'en') {
+  const found = detectLanguage(textIn, fallback);
+  // Haryanvi is written like Hindi.
+  if (found) return found === 'hi' && fallback === 'hr' ? 'hr' : found;
+  return /[\u0980-\u09FF]/.test(textIn) ? 'as' : fallback;
+}
+
 const AT_ONCE = new Set(['orders', 'earnings', 'score', 'transport', 'complaint', 'scan', 'capture', 'home', 'weather', 'quiet', 'close', 'next', 'again', 'heap', 'few', 'language', 'done']);
 export const canActNow = (result) => AT_ONCE.has(result.intent);
+
+// Friendly talk that is not a command. Gives hello, thanks, who, or ''.
+const CHAT = [
+  ['thanks', /thank|shukriya|dhanyava?a?d|dhonnobad|धन्यवाद|शुक्रिया|ধন্যবাদ|ধন্যবাদ|ਧੰਨਵਾਦ|شکریہ/],
+  ['who', /who are you|your name|what can you do|what are you|कौन हो|कौन हैं|कौन है तू|नाम क्या है|क्या नाम है|क्या कर सकते|के हईं|के हव|राउर नाम|का कर सक|আপুনি কোন|তুমি কোন|আপোনাৰ নাম|তোমাৰ নাম|কি কৰিব পাৰ|আপনি কে|তুমি কে|আপনার নাম|তোমার নাম|কী করতে পার|কি করতে পার/],
+  ['hello', /^(hello|hi|hey)( |$)|good (morning|evening|afternoon)|how are you|namaste|namask|pranam|नमस्ते|नमस्कार|प्रणाम|राम राम|हेलो|हैलो|कैसे हो|कैसे हैं|कैसा है तू|क्या हाल|का हाल|कइसन बानी|नोमोस्कार|নমস্কাৰ|নমস্কার|হেল্ল|হ্যালো|হেলো|কেনে আছ|কেমন আছ|কি খবৰ|কি খবর|ਸਤ ਸ੍ਰੀ|ਕੀ ਹਾਲ|سلام|نمستے|کیا حال/]
+].map(([name, re]) => [name, new RegExp(re.source.normalize('NFC'), 'u')]);
+export const smallTalk = (speech) => { const s = normalizeSpeech(speech); return CHAT.find(([, re]) => re.test(s))?.[0] || ''; };
+
+// ---------- Logging in by voice ----------
+const ZERO = new Set('zero oh shunya sunya shunyo sifar शून्य जीरो ज़ीरो शुन्य শূন্য শুন্য জিৰো জিরো ਜ਼ੀਰੋ ਜੀਰੋ ਸਿਫਰ ਸਿਫ਼ਰ زیرو صفر'.split(' ').map((w) => w.normalize('NFC')));
+// English digits are often written as the word that sounds the same.
+const SAME_SOUND = { won: 1, to: 2, too: 2, tree: 3, for: 4, fore: 4, ate: 8 };
+const TWICE = new Map(Object.entries({ 2: 'double dabal डबल ডাবল ডবল ਡਬਲ ڈبل', 3: 'triple tripal ट्रिपल ট্ৰিপল ট্রিপল ਟ੍ਰਿਪਲ ٹرپل' }).flatMap(([n, words]) => words.split(' ').map((w) => [w.normalize('NFC'), Number(n)])));
+
+// The digits of a phone number, in the order they were said: "98765 43210", "nine eight double seven", "नौ आठ सात".
+export function readDigits(speech) {
+  let out = '';
+  let times = 1;
+  for (const w of normalizeSpeech(speech).split(' ')) {
+    if (TWICE.has(w)) { times = TWICE.get(w); continue; }
+    const value = /^\d+$/.test(w) ? w : ZERO.has(w) ? '0' : String(WORD_VALUE.get(w) ?? SAME_SOUND[w] ?? '');
+    if (value) out += value[0].repeat(times - 1) + value;
+    times = 1;
+  }
+  return out;
+}
+// An Indian mobile number has 10 digits. +91 or 0 in front is left out.
+export const mobileFrom = (digits) => { const d = digits.replace(/^(?:0?91|0)(?=[6-9]\d{9}$)/, ''); return /^[6-9]\d{9}$/.test(d) ? d : ''; };
+
+const LOGIN = {
+  fresh: has('natun nutan new register signup create first pehli pehla nayi naya notun नया नयी नई पहली पहला रजिस्टर নতুন প্ৰথম প্রথম ৰেজিষ্টাৰ রেজিস্টার ਨਵਾਂ ਨਵੀਂ ਪਹਿਲੀ ਰਜਿਸਟਰ نیا نئی پہلی رجسٹر'),
+  login: has('login log signin sign already old purana लॉगिन लॉग लोगिन पुराना पहले লগ লগইন পুৰণি আগৰে পুরনো ਲਾਗਇਨ ਲੌਗਇਨ ਲਾਗ ਪੁਰਾਣਾ ਪਹਿਲਾਂ لاگ پرانا پہلے')
+};
+const NOT = whole("नइखे नाहीं not don't dont without nahi nahin nehi nai nei naai noy nohoi naikhe naikhey koni kono नहीं नही नई कोनी নাই নহয় নাইকিয়া নেই ਨਹੀਂ ਨਹੀ نہیں نہی".normalize('NFC'));
+const RIGHT = has('right correct sahi bilkul thik theek सही बिल्कुल बिलकुल ठीक শুদ্ধ ঠিক সঠিক ਸਹੀ ਬਿਲਕੁਲ ਠੀਕ صحیح بالکل ٹھیک');
+const WRONG = has('wrong galat bhul गलत ग़लत ভুল ਗਲਤ ਗ਼ਲਤ غلط');
+// Answers on the login page: yes, no, new account, log in, another language, or stop.
+export function understandLogin(speech) {
+  const s = normalizeSpeech(speech);
+  if (!s) return { intent: 'nothing' };
+  const named = s.split(' ').length <= 5 && LANGUAGE_NAMES.find(([re]) => re.test(s))?.[1];
+  if (named) return { intent: 'language', lang: named };
+  if (s.split(' ').length <= 3 && (NAV.quiet.test(s) || NAV.close.test(s))) return { intent: 'quiet' };
+  if (LOGIN.fresh.test(s)) return { intent: 'fresh' };
+  // "I do not have an account": the no can stand anywhere in the sentence.
+  if (WORDS.no.test(s) || NOT.test(s) || WRONG.test(s)) return { intent: 'no' };
+  if (LOGIN.login.test(s)) return { intent: 'login' };
+  if (WORDS.yes.test(s) || RIGHT.test(s)) return { intent: 'yes' };
+  // "I have one", "there is one": a yes in the languages of the app.
+  if (/(^| )(have|है|हैं|सै|बा|बाटे|আছে|ਹੈ|ہے|hai|ase|asey|ache|achhe|ba|hoy|hyan|haa)( |$)/u.test(s)) return { intent: 'yes' };
+  return { intent: 'unknown' };
+}
+
+// "My name is Khogen Bora" gives "Khogen Bora".
+const TALK = /^(?:(?:my|the)(?: farm)?(?: name)?(?: is)?|i am|i live in|(?:mera|mere|meri)(?: naam| khet| gaon)?(?: ka naam)?|(?:मेरा|मेरे|मेरी|म्हारा)(?: नाम| खेत| गांव| गाँव)?(?: का नाम)?|(?:amar|mur|hamar)(?: naam| nam)|(?:हमार|हमरा)(?: नाम| खेत| गाँव| गांव)?(?: के नाम)?|(?:আমার|আমাদের)(?: নাম| খামারের নাম| খামার| গ্রামের নাম| গ্রাম| বাড়ি)?|(?:মোৰ|আমাৰ)(?: নাম| খেতিৰ নাম| পামৰ নাম| পাম| গাওঁ)?|(?:ਮੇਰਾ|ਮੇਰੇ|ਮੇਰੀ)(?: ਨਾਮ| ਨਾਂ| ਖੇਤ| ਪਿੰਡ)?(?: ਦਾ ਨਾਮ| ਦਾ ਨਾਂ)?|(?:میرا|میرے|میری)(?: نام| کھیت| گاؤں)?(?: کا نام)?)(?= )/iu;
+const TAIL = /(?:^| )(?:hai|है|हैं|सै|हूँ|हूं|बा|ह|हवे|ਹੈ|ہے)$/iu;
+export function spokenName(speech) {
+  const s = String(speech || '').normalize('NFC').replace(/[।,!?;:"()|.]/g, ' ').replace(/\s+/g, ' ').trim();
+  const name = s.replace(TALK, '').trim().replace(TAIL, '').trim();
+  return (name || '').slice(0, 60).replace(/^\p{Ll}/u, (c) => c.toUpperCase());
+}
+
+const VEHICLES = [['Tractor Trolley', has('tractor trolley ट्रैक्टर ट्रॉली ট্ৰেক্টৰ ট্রাক্টর ਟਰੈਕਟਰ ٹریکٹر')], ['Pickup Van', has('pickup pick van पिकअप वैन পিকআপ ভেন ਪਿਕਅੱਪ ਵੈਨ پک وین')], ['3-Wheeler Cargo', has('three wheeler auto rickshaw teen थ्री तीन ऑटो থ্ৰী তিনি অটো ਥ੍ਰੀ ਤਿੰਨ ਆਟੋ تھری تین آٹو')], ['Mini Truck / Tempo', has('mini truck tempo chota मिनी ट्रक टेंपो टेम्पो छोटा মিনি ট্ৰাক টেম্পো ਮਿਨੀ ਟਰੱਕ ਟੈਂਪੋ منی ٹرک ٹیمپو')]];
+export const findVehicle = (speech) => VEHICLES.find(([, re]) => re.test(normalizeSpeech(speech)))?.[0] || '';

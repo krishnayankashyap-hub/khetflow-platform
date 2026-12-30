@@ -143,8 +143,8 @@ export default function HeapPass({ lang, onClose, onComplete, onFew }) {
   const afterPhoto = (p) => (now.current.step === 'between' ? { key: 'saySackDone', vars: { n: p.done.length } } : { key: 'sayFillSacks' });
   const canDo = {
     setup: {
-      crop: (r) => { const key = Object.keys(CROP_DATA).find((k) => CROP_DATA[k].crop === r.crop); if (key) setForm((f) => ({ ...f, crop: key })); return { key: 'sayStartHeap' }; },
-      fill: (r) => { const kg = r.sackKg || r.kg || r.price; if (kg > 0) setForm((f) => ({ ...f, sackKg: Math.min(100, Math.round(kg)) })); return { key: 'sayStartHeap' }; },
+      crop: (r) => { const key = Object.keys(CROP_DATA).find((k) => CROP_DATA[k].crop === r.crop); if (key) setForm((f) => ({ ...f, crop: key })); return key ? { key: 'sayKg', vars: { crop: r.crop, kg: form.sackKg } } : { key: 'whyCrop' }; },
+      fill: (r) => { const kg = r.sackKg || r.kg || r.price; if (kg > 0) setForm((f) => ({ ...f, sackKg: Math.min(100, Math.round(kg)) })); return form.crop ? { key: 'sayKg', vars: { crop: CROP_DATA[form.crop].crop, kg: kg > 0 ? Math.min(100, Math.round(kg)) : form.sackKg } } : { key: 'whyCrop' }; },
       next: () => said(begin, () => ({ key: 'sayWalk' }))
     },
     ground: { capture: () => said(walk, () => ({ key: 'sayFillSacks' })), next: () => said(walk, () => ({ key: 'sayFillSacks' })) },
@@ -152,7 +152,13 @@ export default function HeapPass({ lang, onClose, onComplete, onFew }) {
     between: { next: () => { setLast(null); return { key: 'sayWalk' }; }, done: () => said(finish, (p) => ({ key: 'sayReport', vars: { b: p.report.percent.B, c: p.report.percent.C, r: p.report.percent.R } })) },
     report: { next: async () => { await list(); await new Promise((r) => { setTimeout(r, 150); }); return alive.current ? { key: 'failed', vars: { why: now.current.error } } : { key: 'sayPrice' }; } }
   }[step];
-  useVoiceScreen({ ...canDo, close: () => { onClose(); return { key: 'stopped' }; } });
+  // What the farmer has to do now. It is said when this screen opens, on "help", and when nothing is heard for a while.
+  const guide = () => ({
+    loading: null, setup: form.crop ? { key: 'sayKg', vars: { crop: CROP_DATA[form.crop].crop, kg: form.sackKg } } : { key: 'sayHeap' }, ground: { key: 'sayWalk' }, fill: { key: 'sayFillSacks' },
+    between: { key: 'saySackDone', vars: { n: pass?.done.length } }, report: { key: 'sayReport', vars: { b: pass?.report?.percent.B, c: pass?.report?.percent.C, r: pass?.report?.percent.R } }
+  })[step];
+  const before = { ground: 'sayWalkNow' }[step];
+  useVoiceScreen({ ...canDo, guide, before, busy: step === 'loading' || Boolean(busy), close: () => { onClose(); return { key: 'stopped' }; } });
 
   const errorBox = error && <div role="alert" className="bg-rose-50 border border-rose-200 text-rose-700 px-3 py-2 rounded-xl text-xs font-bold flex items-start gap-2 text-left"><AlertCircle className="w-4 h-4 shrink-0" /> <span>{error}</span></div>;
   const filming = busy === 'walk';

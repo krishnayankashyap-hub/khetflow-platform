@@ -1,0 +1,26 @@
+// Screen words for Bengali and Bihari. Bihari is written like Hindi, so only the words that differ are here.
+export const BN_SCREENS = {
+  heroSubtitle: 'খুঁতওয়ালা ফসল থেকেও ভালো লাভ', heroDesc: 'গ্রেড B আর C ফসল বেচুন, যা না হলে নষ্ট হতো। কম অপচয়, বেশি আয়।', startSelling: 'এখনই বেচা শুরু করুন', betterPrices: 'ভালো দাম', zeroWaste: 'অপচয় নেই', happyBuyers: 'খুশি ক্রেতা',
+  brandDesc: 'আপনার কাছের হোটেল আর রেস্তোরাঁর কাটা, গ্রেভি আর পিউরির জন্য গ্রেড B আর C সবজি দরকার। সরাসরি তাদের কাছে বস্তা হিসেবে বেচুন।', statIncome: 'কৃষকের আয়', statZeroWaste: 'অপচয় নেই', statLanguages: 'ভাষা',
+  welcomeBack: 'আবার স্বাগতম', joinKhetFlow: 'অ্যাকাউন্ট খুলুন', loginDesc: 'বাজারে ঢুকতে আপনার তথ্য দিন', regDesc: 'আয় শুরু করতে আপনার খামারের তথ্য দিন', yourName: 'আপনার নাম', farmName: 'খামারের নাম', email: 'ইমেল', identifier: 'ইমেল বা মোবাইল নম্বর', identifierPlaceholder: 'ইমেল বা ১০ সংখ্যার মোবাইল',
+  namePlaceholder: 'রমেশ শইকীয়া', farmPlaceholder: 'সবুজ খামার', locationPlaceholder: 'শহর, জেলা, রাজ্য', phonePlaceholder: '১০ সংখ্যার মোবাইল নম্বর', optionalPhone: 'যোগাযোগের মোবাইল (গাড়ির চালকের জন্য)', password: 'পাসওয়ার্ড / পিন', phone: 'মোবাইল নম্বর', location: 'খামারের জায়গা', login: 'লগ ইন', createAccount: 'অ্যাকাউন্ট খুলুন', dontHaveAcc: 'খেতফ্লোতে নতুন?', alreadyHaveAcc: 'আগে থেকে অ্যাকাউন্ট আছে?', createFarmerAcc: 'অ্যাকাউন্ট খুলুন', loginHere: 'এখানে লগ ইন করুন',
+  ownTransport: 'আমার নিজের মালের গাড়ি আছে', vehicleType: 'গাড়ির ধরন', selectVehicle: 'গাড়ি বাছুন', vehiclePlate: 'গাড়ির নম্বর', vehiclePlatePlaceholder: 'যেমন AS-01-AB-1234', learnMore: 'খেতফ্লো কীভাবে চলে', invalidIdentifier: 'ঠিক ১০ সংখ্যার মোবাইল নম্বর বা ইমেল দিন।', invalidCreds: 'মোবাইল, ইমেল বা পাসওয়ার্ড ভুল।', alreadyRegistered: 'এই অ্যাকাউন্ট আগে থেকেই আছে।', missingTransportDetails: 'গাড়ির ধরন বাছুন আর তার নম্বর লিখুন।',
+  listings: 'আমার ফসল', orders: 'অর্ডার', payments: 'আয়', active: 'চালু', earned: 'পাওয়া', pending: 'বাকি', yourHarvest: 'আপনার ফসল', addProduct: 'ফসল যোগ করুন', addNewListing: 'নতুন ফসল যোগ করুন', prodName: 'ফসলের নাম', qty: 'পরিমাণ (কেজি)', price: 'দাম / কেজি (₹)', grade: 'গ্রেড', desc: 'বিবরণ', publish: 'বিক্রিতে দিন', noListings: 'এখনও কোনো ফসল নেই', createFirst: 'প্রথম ফসল যোগ করুন',
+  receivedOrders: 'পাওয়া অর্ডার', paymentHistory: 'টাকার হিসাব', farmerDash: 'কৃষক ড্যাশবোর্ড', aiScan: 'AI স্ক্যান', scanProduce: 'ফসল স্ক্যান করুন', khetScore: 'খেত স্কোর', creditHistory: 'ঋণের ইতিহাস', loanEligible: 'ঋণের যোগ্যতা', scoreGood: 'ভালো', scoreLow: 'উন্নতি দরকার', scoreExcellent: 'খুব ভালো', buildScore: 'স্কোর বাড়াতে আরও বেচুন', transport: 'গাড়ি ভাগাভাগি', shareTruck: 'গাড়ি ভাগ করুন', availablePools: 'পাওয়া যাচ্ছে এমন গাড়ি', joinPool: 'যোগ দিন', capacityLeft: 'বাকি জায়গা',
+  mandiRates: 'বাজার দর', mandi: 'মণ্ডি', searchCrop: 'ফসল খুঁজুন...', priceTrend: 'দামের ওঠানামা', confirmDeleteTitle: 'এই ফসল সরাবেন?', confirmDeleteDesc: 'এই ফসল বাজার থেকে সরে যাবে।', cancel: 'বাতিল', confirmDeleteBtn: 'সরিয়ে দিন'
+};
+export const BH_SCREENS = {
+  startSelling: 'अब बेचल शुरू करीं', betterPrices: 'बढ़िया दाम', brandDesc: 'रउआ लगे के होटल आ रेस्टोरेंट के ग्रेड B आ C सब्जी चाहीं। उनका के सीधे बोरी में बेचीं।', welcomeBack: 'फेर से स्वागत बा', joinKhetFlow: 'खाता बनाईं', loginDesc: 'बाजार खोले खातिर आपन जानकारी भरीं', regDesc: 'कमाई शुरू करे खातिर खेत के जानकारी भरीं', yourName: 'राउर नाम', farmName: 'खेत के नाम', createAccount: 'खाता बनाईं', dontHaveAcc: 'खेतफ्लो पर नया बानी?', alreadyHaveAcc: 'पहिले से खाता बा?', createFarmerAcc: 'खाता बनाईं', loginHere: 'इहाँ लॉग इन करीं', location: 'खेत के जगह', ownTransport: 'हमरा लगे आपन गाड़ी बा', learnMore: 'खेतफ्लो कइसे चलेला', invalidCreds: 'मोबाइल, ईमेल चाहे पासवर्ड गलत बा।', alreadyRegistered: 'ई खाता पहिले से बा।',
+  listings: 'हमार फसल', yourHarvest: 'राउर फसल', noListings: 'अबहीं कवनो फसल नइखे', createFirst: 'पहिला फसल जोड़ीं', cancel: 'रद्द करीं', confirmDeleteTitle: 'ई फसल हटावल जाव?', confirmDeleteBtn: 'हटाईं'
+};
+export const BN_BOT = {
+  title: 'খেতফ্লো গাইড', welcome: 'নমস্কার! আমি খেতফ্লোতে আপনাকে সাহায্য করতে এখানে আছি। আজ কী সাহায্য লাগবে?', placeholder: 'আপনার প্রশ্ন লিখুন...',
+  options: [{ id: 'sell', text: 'ফসল কীভাবে বেচব?' }, { id: 'score', text: 'খেত স্কোর কী?' }, { id: 'loan', text: 'ঋণ কীভাবে পাব?' }, { id: 'payment', text: 'টাকা কোথায় দেখব?' }, { id: 'support', text: 'সাহায্য' }, { id: 'scan', text: 'AI স্ক্যান কীভাবে করব?' }],
+  answers: {
+    sell: "'AI Scan' টিপুন, ফসল আর এক বস্তার কেজি বাছুন। প্রতি বস্তার জন্য মাটিতে রাখা ফসলের চারপাশে হাঁটুন, তারপর ভরার সময় ৩ বা ৫টি ছবি তুলুন। শেষে 'বেচুন' টিপে দাম দিন।",
+    score: 'খেত স্কোর আপনার ডিজিটাল পরিচয়, শুরু ৩০০ থেকে। প্রতি ডেলিভারিতে ২৫, প্রতি ₹১,০০০ আয়ে ৫ আর প্রতি নতুন ফসলে ১০ পয়েন্ট যোগ হয় (সর্বোচ্চ ৯০০)।',
+    loan: 'ঋণ এখনও চালু হয়নি, কারণ কোনো ব্যাংক এখনও যুক্ত নয়। চালু হলে ৬৫০ বা তার বেশি স্কোর কাজে লাগবে।',
+    payment: "ডেলিভারি নিশ্চিত হলেই ১০% ফি বাদ দিয়ে ৯০% টাকা 'আয়' পাতায় দেখা যায়।", support: "'Support' পাতা খুলে 'Report a problem' বাছুন। খেতফ্লো সেখানেই উত্তর দেয়।",
+    scan: 'প্রতি বস্তার জন্য: ১. ফসল মাটিতে রেখে ৮ সেকেন্ড চারপাশে হাঁটুন। ২. বস্তা ভরুন আর প্রতি দাগে একটি ছবি তুলুন। ৩. পরের বস্তা করুন। অ্যাপ প্রতি ছবির গ্রেড দেয়, আর ক্রেতা রিপোর্ট দেখে।', default: 'নিচের একটি প্রশ্ন বাছুন বা সাহায্য পাতায় লিখুন।'
+  }
+};

@@ -8,6 +8,9 @@ import {
   AlertCircle, BarChart3, Bot, Check, CheckCircle2, ChevronDown, ChevronRight, CloudRain, CreditCard, Download, Droplets, Globe, HelpCircle, IndianRupee, Info, Landmark, LogOut, Mail, MapPin, Menu, Package, Phone, QrCode, ScanLine, Search, Send, ShieldCheck, ShoppingBag, Sprout, Sun, Trash2, TrendingUp, Truck, Wind, X, Zap
 } from 'lucide-react';
 import FarmerVoiceAssistant from './components/FarmerVoiceAssistant.jsx';
+import LoginVoice from './components/LoginVoice.jsx';
+import { LANGUAGES, offered } from './lib/languages';
+import { BH_SCREENS, BN_BOT, BN_SCREENS } from './lib/moreScreens';
 import Home from './components/Home.jsx';
 import ProduceScanner from './components/ProduceScanner.jsx';
 import Mark from '../../shared/ui/Mark.jsx';
@@ -35,15 +38,6 @@ import { mandiBadge } from '../../shared/mandiBadge.js';
 import { farmerEarning, gradeText, isActiveOrder, isListingLive, normalizeOrder, ORDER_STATUS, sackCount, statusLabel, USUAL_SACK_KG } from '../../shared/orderRules.js';
 
 // ==================== 0. LANGUAGE SYSTEM ====================
-
-const LANGUAGES = [
-  { code: 'en', name: 'English' },
-  { code: 'hi', name: 'हिंदी' },
-  { code: 'as', name: 'অসমীয়া' },
-  { code: 'pa', name: 'ਪੰਜਾਬੀ' },
-  { code: 'ur', name: 'اردو' },
-  { code: 'hr', name: 'हरियाणवी' }
-];
 
 const TRANSLATIONS = {
   en: {
@@ -715,18 +709,23 @@ async function generateSHA256Seal(payloadObj) {
 
 const LanguageContext = createContext();
 
+TRANSLATIONS.bn = BN_SCREENS;
+TRANSLATIONS.bh = { ...TRANSLATIONS.hi, ...BH_SCREENS };
+BOT_TRANSLATIONS.bn = BN_BOT;
+BOT_TRANSLATIONS.bh = BOT_TRANSLATIONS.hi;
+
 function LanguageProvider({ children }) {
   const [lang, setLangState] = useState(() => {
     try {
       const saved = window.localStorage.getItem('khetflow_farmer_lang');
-      return saved && TRANSLATIONS[saved] ? saved : 'en';
+      return offered(saved);
     } catch {
       return 'en';
     }
   });
 
   const setLang = useCallback((nextLang) => {
-    const valid = TRANSLATIONS[nextLang] ? nextLang : 'en';
+    const valid = offered(nextLang);
     setLangState(valid);
     try {
       window.localStorage.setItem('khetflow_farmer_lang', valid);
@@ -1252,7 +1251,7 @@ function FarmerLanding() {
 // --- Auth Page ---
 function AuthPage({ isLogin }) {
   const navigate = useNavigate();
-  const { t, lang } = useContext(LanguageContext);
+  const { t, lang, setLang } = useContext(LanguageContext);
   const [form, setForm] = useState({
     identifier: '',
     password: '',
@@ -1268,8 +1267,9 @@ function AuthPage({ isLogin }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
+  // Gives '' when it worked, or what went wrong, so that the voice helper can say it.
   const handleSubmit = async (e) => {
-    e.preventDefault();
+    e?.preventDefault();
     setLoading(true);
     setError('');
     try {
@@ -1312,11 +1312,13 @@ function AuthPage({ isLogin }) {
         });
         navigate('/dashboard');
       }
+      return '';
     } catch (err) {
       let errorMsg = (err.message || '').replace('Firebase: ', '').replace('auth/', '');
       if (errorMsg.includes('invalid-credential')) errorMsg = t('invalidCreds');
       if (errorMsg.includes('email-already-in-use')) errorMsg = t('alreadyRegistered');
       setError(errorMsg);
+      return errorMsg;
     } finally {
       setLoading(false);
     }
@@ -1361,6 +1363,7 @@ function AuthPage({ isLogin }) {
                 <p className="text-slate-500 font-medium text-xs">{isLogin ? t('loginDesc') : t('regDesc')}</p>
               </div>
               {error && <div className="bg-rose-50 border border-rose-200 text-rose-600 px-3.5 py-2.5 rounded-xl mb-4 flex items-center gap-2 text-xs font-bold"><AlertCircle className="w-4 h-4 shrink-0" />{error}</div>}
+              <LoginVoice lang={lang} setLang={setLang} isLogin={isLogin} form={form} fill={(part) => setForm((f) => ({ ...f, ...part }))} pickPlace={(p) => setForm((f) => ({ ...f, location: p.text, pin: pinOf(p) }))} submit={handleSubmit} open={(page) => { setError(''); navigate(`/${page}`); }} />
               <form onSubmit={handleSubmit} className="space-y-3.5">
                 {!isLogin && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -1650,6 +1653,7 @@ function Dashboard() {
     setPrice: (l, price) => changeListing(l, { price, originalPrice: price })
   };
   const voiceInfo = {
+    name: farmerData?.farmerName?.trim().split(/\s+/)[0] || '',
     advice: (crop, grade) => suggestedPrice(mandi, crop, grade),
     firstOrder: (status) => orders.filter((o) => o.status === status).at(-1),
     listing: (crop, hidden = false) => (hidden ? listings.find((l) => l.status === 'paused' && cropKey(l.name) === cropKey(crop)) : liveListings.find((l) => cropKey(l.name) === cropKey(crop))),

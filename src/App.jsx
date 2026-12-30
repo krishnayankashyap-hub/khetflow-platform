@@ -61,6 +61,17 @@ const BrandLoader = () => {
   );
 };
 
+// Words with a line under them, as if drawn by hand. The words stay together, so the line is never broken on a phone.
+const HandUnderline = ({ children }) => (
+  <span className="relative inline-block whitespace-nowrap">
+    {children}
+    <svg className="absolute left-0 -bottom-1.5 md:-bottom-2 w-full h-2 md:h-3 text-emerald-500 pointer-events-none" viewBox="0 0 300 16" preserveAspectRatio="none" fill="none" stroke="currentColor" strokeLinecap="round" aria-hidden="true">
+      <path d="M4 7 C 52 2 104 10 152 6 S 254 3 296 7" strokeWidth="3.5" />
+      <path d="M46 13 C 100 9 170 14 256 11" strokeWidth="2" opacity="0.6" />
+    </svg>
+  </span>
+);
+
 export default function KhetFlowFullPortfolio() {
   const [isLoading, setIsLoading] = useState(true);
   const [redirecting, setRedirecting] = useState(null);
@@ -405,15 +416,19 @@ export default function KhetFlowFullPortfolio() {
               </p>
             </div>
             <h1 className="text-4xl md:text-8xl font-black tracking-tighter mb-4 leading-[1.1] relative inline-block">
-              Kisaan Se <span className="text-emerald-600 relative">Kitchen Tak
+              Kisaan Se <span className="text-emerald-600 relative inline-block whitespace-nowrap">Kitchen Tak
                 <svg className="absolute -bottom-2 left-0 w-full h-3 text-emerald-400/60" viewBox="0 0 100 10" preserveAspectRatio="none">
                   <path d="M0 5 Q 25 0 50 5 T 100 5" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" />
                 </svg>
               </span>
             </h1>
-            <h2 className="text-xl md:text-4xl font-extrabold text-slate-800 mb-2 mt-4 text-center">
-              भारत की पहली <span className="text-slate-950 uppercase tracking-tighter">Imperfect Produce - Ai Driven </span> B2B Supply Chain.
+            <h2 className="text-xl md:text-[clamp(1.05rem,2.4vw,2.25rem)] font-extrabold text-slate-800 mb-2 mt-4 text-center leading-relaxed md:leading-snug text-balance md:whitespace-nowrap">
+              भारत की पहली <span className="text-slate-950 uppercase tracking-tighter"><HandUnderline>Voice Enabled</HandUnderline> Imperfect Produce - Ai Driven </span> B2B Supply Chain.
             </h2>
+            <p className="text-base md:text-2xl font-semibold text-slate-700 leading-relaxed mt-3 md:mt-5 mb-6 md:mb-8 text-center text-balance">
+              Connecting <span className="text-emerald-700"><HandUnderline>Farmers&rsquo;</HandUnderline></span> Imperfect Grade B/C Produce{' '}
+              <span className="text-emerald-700"><HandUnderline>Directly to HoReCa Kitchens</HandUnderline></span>
+            </p>
             <p className="text-sm md:text-lg font-black text-emerald-700 italic mb-8 md:mb-12 text-center">
               (फेंकने वाले Grade B & C फल और सब्जियों का सबसे बड़ा मार्केटप्लेस)
             </p>

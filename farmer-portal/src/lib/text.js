@@ -1,4 +1,5 @@
-// Words for orders, sound, trucks and voice in the six app languages.
+// Words for orders, sound, trucks and voice in every app language.
+import { BH, BN, BN_CROPS, TALK } from './moreWords.js';
 const T = {
   en: {
     soundOn: 'Sound alerts on', soundOff: 'Turn on order sound', soundTap: 'Tap to allow sound', newOrder: 'New order', answerIn: 'Answer within', accept: 'Accept order', reject: 'Reject', silence: 'Stop sound', youEarn: 'You earn', deliverTo: 'Deliver to', onlinePaid: 'Payment is held by KhetFlow', cod: 'Pay on delivery',
@@ -61,6 +62,10 @@ const SCREEN_WORDS = {
 };
 Object.entries(SCREEN_WORDS).forEach(([lang, words]) => { T[lang] = { ...T[lang], ...words }; });
 
+T.bn = BN;
+T.bh = { ...T.hi, ...BH };
+['en', 'hi', 'as', 'bn', 'bh'].forEach((lang) => { T[lang] = { ...T[lang], ...TALK[lang] }; });
+
 export function tx(lang, key, vars = {}) {
   const line = T[lang]?.[key] ?? T.en[key] ?? key;
   // English: "1 sack", not "1 sacks".
@@ -73,4 +78,5 @@ const CROP_NAMES = {
   pa: { Onion: 'ਪਿਆਜ਼', Tomato: 'ਟਮਾਟਰ', Potato: 'ਆਲੂ', Ginger: 'ਅਦਰਕ', Garlic: 'ਲਸਣ', Carrot: 'ਗਾਜਰ', Cauliflower: 'ਗੋਭੀ', Cabbage: 'ਬੰਦਗੋਭੀ', Spinach: 'ਪਾਲਕ', Brinjal: 'ਬੈਂਗਣ', Okra: 'ਭਿੰਡੀ', Chilli: 'ਮਿਰਚ', Peas: 'ਮਟਰ', Banana: 'ਕੇਲਾ', Mango: 'ਅੰਬ', Guava: 'ਅਮਰੂਦ', Apple: 'ਸੇਬ' },
   ur: { Onion: 'پیاز', Tomato: 'ٹماٹر', Potato: 'آلو', Ginger: 'ادرک', Garlic: 'لہسن', Carrot: 'گاجر', Cauliflower: 'گوبھی', Spinach: 'پالک', Brinjal: 'بینگن', Okra: 'بھنڈی', Chilli: 'مرچ', Peas: 'مٹر', Banana: 'کیلا', Mango: 'آم', Guava: 'امرود', Apple: 'سیب' }
 };
-export const cropIn = (lang, name) => CROP_NAMES[lang === 'hr' ? 'hi' : lang]?.[name] || name;
+CROP_NAMES.bn = BN_CROPS;
+export const cropIn = (lang, name) => CROP_NAMES[['hr', 'bh'].includes(lang) ? 'hi' : lang]?.[name] || name;

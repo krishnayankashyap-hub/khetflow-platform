@@ -54,8 +54,20 @@ export default function PriceDiscovery({ lang, listing, setListing, mandi, locat
   // This screen closes by itself once the listing is saved.
   const closed = useRef(false);
   useEffect(() => { closed.current = false; return () => { closed.current = true; }; }, []);
+  const latest = useRef(listing);
+  useEffect(() => { latest.current = listing; });
+  const guide = () => ({ key: 'sayPriceIs', vars: { price: latest.current.price || fair, sacks: latest.current.sacks } });
   useVoiceScreen({
-    next: async () => { if (!(price > 0) || !(kg > 0)) return { key: 'sayPrice' }; await onConfirm(); await new Promise((r) => { setTimeout(r, 150); }); return closed.current ? { key: 'listed', vars: { sacks, crop: listing.name } } : null; },
+    guide,
+    no: () => ({ key: 'sayNewPrice' }),
+    next: async () => {
+      if (!(price > 0) || !(kg > 0)) return guide();
+      await onConfirm();
+      await new Promise((r) => { setTimeout(r, 300); });
+      if (closed.current) return { key: 'listed', vars: { sacks, crop: listing.name }, more: true };
+      // Still open: either the next lot is waiting for its price, or it could not be saved.
+      return latest.current.grade !== listing.grade ? guide() : { key: 'sayTryAgain' };
+    },
     close: () => { onClose(); return { key: 'stopped' }; },
     fill: (r) => {
       const got = r.sacks > 0 ? { sacks: Math.round(r.sacks), sackKg: r.sackKg || sackKg } : r.kg > 0 ? splitSacks(r.kg, sackKg) : { sacks, sackKg };
